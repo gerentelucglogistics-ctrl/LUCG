@@ -237,6 +237,7 @@ test-scripts:
 	bash scripts/tests/contrato-api.test.sh
 	bash scripts/tests/respaldo.test.sh
 	bash scripts/tests/sembrar-practica.test.sh
+	bash scripts/tests/compuerta-4-4.test.sh
 
 # Auditoría de solo lectura de GitHub (entornos, bot, dev, main)
 auditar-github:

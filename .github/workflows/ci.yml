@@ -193,6 +193,7 @@ jobs:
           bash scripts/tests/contrato-api.test.sh
           bash scripts/tests/respaldo.test.sh
           bash scripts/tests/sembrar-practica.test.sh
+          bash scripts/tests/compuerta-4-4.test.sh
 
   e2e-preview:
     # Check exigido por fusionar-dev.sh (D-14); no es requerido por la protección de dev.
