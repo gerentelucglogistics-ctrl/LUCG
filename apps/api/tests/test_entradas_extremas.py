@@ -1225,3 +1225,189 @@ def test_filtro_extremo_del_tablero_y_los_indicadores_422(
 
     assert r.status_code == 422, r.text
     assert "MARCA-SECRETA" not in r.text
+
+
+# --- cruce diario (fase 4.4) ------------------------------------------------------------------------------
+
+_CRUCE = "/api/v1/cruce"
+_RUTAS_4_4: list[tuple[str, str]] = [
+    ("GET", f"{_CRUCE}/avance"),
+    ("GET", f"{_CRUCE}/dias"),
+    ("GET", f"{_CRUCE}/dias/{{dia}}"),
+    ("GET", f"{_CRUCE}/dias/{{dia}}/diferencias"),
+    ("GET", f"{_CRUCE}/causas"),
+    ("POST", f"{_CRUCE}/dias/{{dia}}/causas"),
+    ("POST", f"{_CRUCE}/causas/{{causa_id}}/correccion"),
+    ("POST", f"{_CRUCE}/dias/{{dia}}/error-corregido"),
+    ("POST", f"{_CRUCE}/inicio"),
+]
+_DIA_CRUCE = "2026-12-15"
+_NOTA_CRUCE = "Nota de diez caracteres o más"
+#: Un cuerpo válido por escritura, por el último tramo de su ruta.
+_CUERPOS_CRUCE: dict[str, dict[str, Any]] = {
+    "causas": {"medicion_id": _NADIE, "causa": "OTRA", "nota": _NOTA_CRUCE, "filtro": {}},
+    "correccion": {"causa": "OTRA", "nota": _NOTA_CRUCE, "motivo": _NOTA_CRUCE},
+    "error-corregido": {"nota": _NOTA_CRUCE},
+    "inicio": {"dia": _DIA_CRUCE},
+}
+_ESCRITURAS_4_4 = [ruta for metodo, ruta in _RUTAS_4_4 if metodo == "POST"]
+
+
+def _pedir_4_4(
+    api: TestClient,
+    cabeceras: Cabeceras,
+    metodo: str,
+    ruta: str,
+    cuenta: uuid.UUID | str,
+    *,
+    dia: str = _DIA_CRUCE,
+    causa: str = _NADIE,
+    cuerpo: Any = None,
+    consulta: str = "",
+) -> httpx.Response:
+    url = ruta.format(dia=dia, causa_id=causa) + f"?cuenta_id={cuenta}{consulta}"
+    # El superadministrador puede las nueve.
+    h = cabeceras("superadministrador")
+    if metodo == "GET":
+        r: httpx.Response = api.get(url, headers=h)
+        return r
+    valido = _CUERPOS_CRUCE[ruta.rsplit("/", 1)[-1]]
+    return _enviar_json(api, metodo, url, h, valido if cuerpo is None else cuerpo)
+
+
+def test_la_tabla_cubre_todas_las_rutas_de_la_fase_4_4() -> None:
+    from app.main import app
+
+    rutas = {
+        (metodo.upper(), ruta)
+        for ruta, metodos in app.openapi()["paths"].items()
+        if ruta.startswith(f"{_CRUCE}/")
+        for metodo in metodos
+    }
+    assert rutas == set(_RUTAS_4_4)
+
+
+@pytest.mark.parametrize(("metodo", "ruta"), [r for r in _RUTAS_4_4 if "{dia}" in r[1]], ids=str)
+@pytest.mark.parametrize("dia", ["2026-13-45", "2026-02-30", "abc", "%00", "%ED%A0%80", "10000-01-01"])
+def test_dia_imposible_en_el_cruce_422(
+    api: TestClient, cabeceras: Cabeceras, cuenta_imile: uuid.UUID, metodo: str, ruta: str, dia: str
+) -> None:
+    r = _pedir_4_4(api, cabeceras, metodo, ruta, cuenta_imile, dia=dia)
+
+    assert r.status_code == 422, r.text
+
+
+@pytest.mark.parametrize(("metodo", "ruta"), [r for r in _RUTAS_4_4 if "{dia}" in r[1]], ids=str)
+@pytest.mark.parametrize("dia", ["0001-01-01", "9999-12-31"])
+def test_dia_sin_medicion_en_el_cruce_404(
+    api: TestClient, cabeceras: Cabeceras, cuenta_imile: uuid.UUID, metodo: str, ruta: str, dia: str
+) -> None:
+    r = _pedir_4_4(api, cabeceras, metodo, ruta, cuenta_imile, dia=dia)
+
+    assert r.status_code == 404, r.text
+
+
+@pytest.mark.parametrize(("causa", "esperado"), [(_NADIE, 404), ("abc", 422), ("%00", 422)])
+def test_causa_ajena_o_ilegible_en_el_cruce(
+    api: TestClient, cabeceras: Cabeceras, cuenta_imile: uuid.UUID, causa: str, esperado: int
+) -> None:
+    ruta = f"{_CRUCE}/causas/{{causa_id}}/correccion"
+
+    r = _pedir_4_4(api, cabeceras, "POST", ruta, cuenta_imile, causa=causa)
+
+    assert r.status_code == esperado, r.text
+
+
+@pytest.mark.parametrize(("metodo", "ruta"), _RUTAS_4_4[:4] + _RUTAS_4_4[5:], ids=str)
+@pytest.mark.parametrize("cuenta", [_NADIE, "abc", "%00"])
+def test_cuenta_ajena_o_ilegible_en_el_cruce_4xx_o_vacio(
+    api: TestClient, cabeceras: Cabeceras, metodo: str, ruta: str, cuenta: str
+) -> None:
+    r = _pedir_4_4(api, cabeceras, metodo, ruta, cuenta)
+
+    # Las lecturas de una cuenta sin nada responden vacío; lo demás, 4xx.
+    lista = ruta.endswith(("/avance", "/dias"))
+    assert r.status_code < 500, r.text
+    assert r.status_code >= 400 or (lista and cuenta == _NADIE), r.text
+
+
+@pytest.mark.parametrize(
+    "consulta",
+    ["posicion=-1", f"posicion={2**63}", "limite=0", "limite=501", "situacion=%00", "causa=abc"],
+)
+def test_filtro_extremo_del_cruce_422(
+    api: TestClient, cabeceras: Cabeceras, cuenta_imile: uuid.UUID, consulta: str
+) -> None:
+    ruta = f"{_CRUCE}/dias/{{dia}}/diferencias"
+
+    r = _pedir_4_4(api, cabeceras, "GET", ruta, cuenta_imile, consulta=f"&{consulta}")
+
+    assert r.status_code == 422, r.text
+
+
+@pytest.mark.parametrize("ruta", _ESCRITURAS_4_4)
+@pytest.mark.parametrize("malo", _EXTREMOS, ids=lambda v: repr(v)[:20])
+def test_cuerpo_extremo_en_el_cruce_nunca_5xx(
+    api: TestClient,
+    cabeceras: Cabeceras,
+    cuenta_imile: uuid.UUID,
+    ruta: str,
+    malo: Any,
+) -> None:
+    """Cada campo de cada cuerpo, uno por uno, y el cuerpo entero."""
+    valido = _CUERPOS_CRUCE[ruta.rsplit("/", 1)[-1]]
+    for cuerpo in [malo, *({**valido, campo: malo} for campo in valido)]:
+        if cuerpo is None:
+            continue
+        r = _pedir_4_4(api, cabeceras, "POST", ruta, cuenta_imile, cuerpo=cuerpo)
+        assert r.status_code < 500, f"{cuerpo!r:.200}: {r.text}"
+
+
+@pytest.mark.parametrize("ruta", _ESCRITURAS_4_4)
+@pytest.mark.parametrize("texto", [NUL, SUSTITUTO, "x" * 1001], ids=["nul", "sustituto", "enorme"])
+def test_nota_que_no_se_puede_guardar_en_el_cruce_422(
+    api: TestClient,
+    cabeceras: Cabeceras,
+    sesion_lucg: Session,
+    cuenta_imile: uuid.UUID,
+    ruta: str,
+    texto: str,
+) -> None:
+    campo = "motivo" if ruta.endswith(("/inicio", "/correccion")) else "nota"
+    cuerpo = {**_CUERPOS_CRUCE[ruta.rsplit("/", 1)[-1]], campo: texto}
+
+    r = _pedir_4_4(api, cabeceras, "POST", ruta, cuenta_imile, cuerpo=cuerpo)
+
+    # Una ruta que antes de guardar no encuentra lo que se le pide responde 404.
+    assert 400 <= r.status_code < 500, r.text
+    assert "MARCA-SECRETA" not in r.text
+    fijar_contexto(sesion_lucg, "lucg", None, ["coordinador"])
+    guardados = sesion_lucg.execute(
+        text("select count(*) from app.cruce_inicios where cuenta_id = :c"), {"c": cuenta_imile}
+    ).scalar_one()
+    assert guardados == 0
+
+
+@pytest.mark.parametrize("ruta", _ESCRITURAS_4_4)
+@pytest.mark.parametrize(
+    ("clave", "esperado"),
+    [(b"x" * 5000, 400), (b"", 400), (b"MARCA-SECRETA\x00", 422)],
+    ids=["larga", "vacia", "nul"],
+)
+def test_clave_extrema_en_el_cruce_4xx(
+    api: TestClient,
+    cabeceras: Cabeceras,
+    cuenta_imile: uuid.UUID,
+    ruta: str,
+    clave: bytes,
+    esperado: int,
+) -> None:
+    url = ruta.format(dia=_DIA_CRUCE, causa_id=_NADIE) + f"?cuenta_id={cuenta_imile}"
+    h: dict[str, Any] = {**cabeceras("superadministrador", clave=None), "Idempotency-Key": clave}
+
+    r = api.post(url, json=_CUERPOS_CRUCE[ruta.rsplit("/", 1)[-1]], headers=h)
+
+    # La corrección busca la causa antes de usar la clave.
+    ajena = ruta.endswith("/correccion") and esperado == 422
+    assert r.status_code == (404 if ajena else esperado), r.text
+    assert "MARCA-SECRETA" not in r.text

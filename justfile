@@ -121,6 +121,7 @@ test:
 	cd apps/api && uv run coverage report --include="app/modules/reportes/*" --fail-under=90
 	cd apps/api && uv run coverage report --include="app/modules/pqr/*" --fail-under=90
 	cd apps/api && uv run coverage report --include="app/modules/operacion/*" --fail-under=90
+	cd apps/api && uv run coverage report --include="app/modules/cruce/*" --fail-under=90
 	cd apps/api && uv run coverage report --include="app/core/auth.py,app/core/permisos.py" --fail-under=90
 	pnpm test
 
