@@ -3964,6 +3964,11 @@ export interface components {
          */
         AccionDiferencia: "ANOTAR_CAUSA" | "CORREGIR_CAUSA";
         /**
+         * AccionLote
+         * @enum {string}
+         */
+        AccionLote: "ANOTAR_CAUSAS";
+        /**
          * AceptacionIn
          * @description Qué texto, en qué versión y a qué hora lo aceptó el usuario en su dispositivo.
          */
@@ -6641,6 +6646,16 @@ export interface components {
             resultado?: components["schemas"]["Resultado"] | null;
             resultado_anterior?: components["schemas"]["Resultado"] | null;
             motivo_medicion?: components["schemas"]["MotivoMedicion"] | null;
+            /**
+             * Falta Reconteo
+             * @default false
+             */
+            falta_reconteo: boolean;
+            /**
+             * Faltaba Reconteo
+             * @default false
+             */
+            faltaba_reconteo: boolean;
             /** Cantidad */
             cantidad?: number | null;
             /** Guia */
@@ -8980,6 +8995,8 @@ export interface components {
             situaciones: components["schemas"]["SituacionCruce"][];
             /** Items */
             items: components["schemas"]["DiferenciaOut"][];
+            /** Acciones Permitidas */
+            acciones_permitidas: components["schemas"]["AccionLote"][];
         };
         /** PaginaEquivalenciasOut */
         PaginaEquivalenciasOut: {

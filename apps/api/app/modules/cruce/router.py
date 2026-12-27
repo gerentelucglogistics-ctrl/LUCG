@@ -21,7 +21,6 @@ from typing import Annotated, Any
 
 import sentry_sdk
 from fastapi import APIRouter, BackgroundTasks, Depends
-from procrastinate.exceptions import AlreadyEnqueued
 
 from app.core.auth import Principal, requiere_permiso
 from app.core.db import SesionDep
@@ -210,18 +209,13 @@ def registrar_inicio(
 
 
 async def _volver_a_medir(cuenta_id: uuid.UUID, dias: list[date]) -> None:
-    """Encola `medir_cruce` con los candados de `worker.encolar_medicion`, del día más antiguo al más nuevo.
+    """Encola la medición de cada día, del más antiguo al más nuevo.
 
     Nunca falla (Pitfall 6): reenviar la misma `Idempotency-Key` vuelve a encolar.
     """
-    cuenta = f"cruce:{cuenta_id}"
     for dia in dias:
         try:
-            await worker.medir_cruce.configure(
-                lock=cuenta, queueing_lock=f"{cuenta}:{dia.isoformat()}"
-            ).defer_async(cuenta_id=str(cuenta_id), dia=dia.isoformat(), motivo="MANUAL")
-        except AlreadyEnqueued:
-            continue
+            await worker.encolar_medicion_async(cuenta_id, dia, "MANUAL")
         except Exception as e:
             sentry_sdk.capture_message(
                 f"cruce: no se pudo encolar la medición ({type(e).__name__})", level="warning"

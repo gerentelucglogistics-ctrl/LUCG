@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 
 from app.core.db import fijar_contexto
 from app.modules.cruce.archivos import MAX_INTENTOS
-from app.modules.cruce.fuentes import HORA_DEL_HECHO, NO_ES_OPERACION
+from app.modules.cruce.fuentes import DE_OTRO_TIPO, ES_OPERACION, HORA_DEL_HECHO, NO_ES_OPERACION
 from app.modules.cruce.medicion import por_recontar
 from app.modules.cruce.tipos import dia_de_ilegibles
 from app.modules.envios.plazos import BOGOTA
@@ -48,8 +48,10 @@ _FALLIDOS = text(
     " where not exists (select 1 from public.procrastinate_jobs n where n.task_name = :tarea"
     " and n.queueing_lock = f.queueing_lock and n.id > f.id) order by u.id"
 )
+# Por tipo: así cada `min` lee una sola entrada del índice.
 _PRIMER_HECHO = text(
-    "select min(dia) from app.cruce_hechos where cuenta_id = :cuenta and tipo in ('LLEGADA', 'ENTREGAS')"
+    "select least((select min(dia) from app.cruce_hechos where cuenta_id = :cuenta and tipo = 'LLEGADA'),"
+    " (select min(dia) from app.cruce_hechos where cuenta_id = :cuenta and tipo = 'ENTREGAS'))"
 )
 _LEIDAS = text(
     "select distinct a.importacion_id from app.cruce_archivos a where a.importacion_id = any(:ids)"
@@ -61,21 +63,18 @@ _CON_ILEGIBLES = text(
 )
 _MEDIDOS = text("select distinct dia from app.cruce_mediciones where cuenta_id = :cuenta")
 _REVISIONES = text("select dia, marca, revisado_en from app.cruce_revisiones where cuenta_id = :cuenta")
-_ES_DE_OPERACION = "v.tipo <> all(cast(:fuera as app.tipo_evento[]))"
 # Los eventos registrados desde `:desde`, contados en el día de su hecho. Una CORRECCION pesa además en el
 # día del evento que corrige (ADR-038 §2).
 _EVENTOS_POR_DIA = text(
     "select (e.hora at time zone 'America/Bogota')::date as dia, count(*) as n,"  # noqa: S608 (constantes)
     " max(e.registrado) as registrado from ("
     f"  select {HORA_DEL_HECHO} as hora, v.hora_servidor as registrado from app.eventos v"
-    f"  where v.cuenta_id = :cuenta and v.hora_servidor >= :desde and {_ES_DE_OPERACION}"
-    "   and not (v.tipo = 'CORRECCION' and exists (select 1 from app.eventos c"
-    "     where c.id = v.corrige_evento_id and c.tipo = any(cast(:fuera as app.tipo_evento[]))))"
+    f"  where v.cuenta_id = :cuenta and v.hora_servidor >= :desde and {ES_OPERACION}"
     "  union all"
     f"  select {HORA_DEL_HECHO}, x.hora_servidor from app.eventos x"
     "   join app.eventos v on v.id = x.corrige_evento_id"
     f"  where x.cuenta_id = :cuenta and x.hora_servidor >= :desde and x.tipo = 'CORRECCION'"
-    f"   and {_ES_DE_OPERACION}"
+    f"   and {DE_OTRO_TIPO}"
     " ) e group by 1"
 )
 _MARCAR = text(

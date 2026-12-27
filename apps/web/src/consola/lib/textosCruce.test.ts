@@ -187,6 +187,13 @@ describe("aviso del día", () => {
       "info",
       "El error de la plataforma se corrigió el 24 dic 2026, 15:10. Los días volvieron a empezar.",
     ],
+    // El error sigue abierto aunque la diferencia ya no salga (ADR-038 §6).
+    [
+      dia({ error_plataforma: { corregido_en: null } }),
+      "error",
+      "Hay un error de la plataforma sin corregir. Los días vuelven a empezar cuando se corrija.",
+    ],
+    [dia({ error_plataforma: { corregido_en: HORA } }), "ok", "Todo coincide."],
     [dia({ resultado: "SIN_MOVIMIENTO" }), "info", "Ese día no hubo operación. No suma ni interrumpe los días seguidos."],
   ])("%#: %s", (d, tipo, texto) => {
     expect(avisoDelDia(d)).toEqual({ tipo, texto, cargar: false });
@@ -301,6 +308,15 @@ describe("historial", () => {
       entrada({ tipo: "MEDICION", resultado: "SIN_DIFERENCIAS", resultado_anterior: "POR_EXPLICAR", motivo_medicion: "X" })
         .detalle,
     ).toBe("X");
+  });
+
+  it("una espera por el reconteo no se cuenta como falta de archivos", () => {
+    const espera = { tipo: "MEDICION", resultado: "EN_ESPERA", falta_reconteo: true };
+    expect(entrada(espera).texto).toBe("Primera medición: Falta el reconteo");
+    const despues = { resultado: "SIN_DIFERENCIAS", resultado_anterior: "EN_ESPERA", faltaba_reconteo: true };
+    expect(entrada({ tipo: "MEDICION", ...despues }).texto).toBe(
+      "Nueva medición: Sin diferencias. Antes: Falta el reconteo.",
+    );
   });
 
   it("los resultados con contador van sin número", () => {

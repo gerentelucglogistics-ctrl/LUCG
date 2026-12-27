@@ -17,7 +17,7 @@ from typing import Any, Final
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from app.modules.cruce import fuentes
+from app.modules.cruce import fuentes, vigente
 from app.modules.cruce.avance import (
     CAUSA_ERROR_PLATAFORMA,
     DiaCruce,
@@ -39,7 +39,6 @@ from app.modules.cruce.tipos import (
 )
 from app.modules.envios.plazos import BOGOTA
 from app.modules.recepcion.contenido import huella
-from app.modules.reportes import diario
 
 #: Cuántos días atrás desde hoy se recuentan los anteriores al inicio registrado (ADR-038, «Volumen medido»).
 #: Con 2.000 guías al día, recontar un día de la carga inicial cuesta cerca de un minuto: con 35 la carga no
@@ -48,10 +47,6 @@ DIAS_RECONTEO: Final = 7
 
 _VALORES = ("valor_archivo", "valor_plataforma", "valor_propio")
 
-_BLOQUEAR = text("select pg_advisory_xact_lock(hashtextextended(:llave, 0))")
-_INICIO = text(
-    "select dia from app.cruce_inicios where cuenta_id = :cuenta order by registrado_en desc, id desc limit 1"
-)
 _ULTIMA = text(
     "select numero, huella from app.cruce_mediciones where cuenta_id = :cuenta and dia = :dia"
     " order by numero desc limit 1"
@@ -102,10 +97,6 @@ _LLAVES_DE_MEDICIONES = text(
     "select medicion_id, guia, concepto, situacion from app.cruce_diferencias"
     " where cuenta_id = :cuenta and medicion_id = any(:mediciones)"
 )
-_CORREGIDOS = text(
-    "select dia, max(corregido_en) as corregido_en from app.cruce_errores_corregidos"
-    " where cuenta_id = :cuenta group by dia"
-)
 # Desde el inicio un reconteo pendiente deja el día en espera, y antes puede dejar de hacerlo: en los dos
 # casos hay que volver a medir.
 _POR_RECONTAR = text(
@@ -126,10 +117,10 @@ def medir_dia(s: Session, cuenta_id: uuid.UUID, dia: date, *, motivo: str) -> bo
     Hoy y los días futuros no se miden. La primera medición de un día lleva el motivo PRIMERA. Un día sin
     cubrir queda EN_ESPERA y sin diferencias. El logro lo guarda después `guardar_logro`, en otra transacción.
     """
-    hoy = diario.hora_de_la_base(s).astimezone(BOGOTA).date()
+    hoy = vigente.hoy(s)
     if dia >= hoy:
         return False
-    s.execute(_BLOQUEAR, {"llave": f"cruce:{cuenta_id}:{dia.isoformat()}"})
+    vigente.bloquear(s, vigente.llave_dia(cuenta_id, dia))
     medicion = _medir(s, cuenta_id, dia, hoy)
     diferencias = [asdict(d) for d in medicion.diferencias]
     nueva = huella({"contenido": medicion.contenido, "diferencias": diferencias})
@@ -170,13 +161,14 @@ def medir_dia(s: Session, cuenta_id: uuid.UUID, dia: date, *, motivo: str) -> bo
 
 
 def _medir(s: Session, cuenta_id: uuid.UUID, dia: date, hoy: date) -> Medicion:
+    eventos = fuentes.eventos_del_dia(s, cuenta_id, dia)
     comparacion = comparar(
         dia,
         fuentes.archivos_del_dia(s, cuenta_id, dia),
-        fuentes.plataforma(s, cuenta_id, dia),
-        fuentes.propios(s, cuenta_id, dia),
+        fuentes.plataforma(s, cuenta_id, dia, eventos),
+        fuentes.propios(s, cuenta_id, dia, eventos),
     )
-    inicio: date | None = s.execute(_INICIO, {"cuenta": cuenta_id}).scalar_one_or_none()
+    inicio = vigente.inicio(s, cuenta_id)
     cubierto = comparacion.cobertura.estado is EstadoCobertura.CUBIERTO
     desde_el_inicio = inicio is not None and dia >= inicio
     reconteo: ReconteoDia | None = None
@@ -364,7 +356,7 @@ def _sin_causa(llaves: Collection[Llave], causas: dict[Llave, str]) -> int:
 
 def por_recontar(s: Session, cuenta_id: uuid.UUID) -> list[tuple[date, str]]:
     """(día, resultado) de los días con reconteo pendiente que el inicio vigente obliga a volver a medir."""
-    inicio: date | None = s.execute(_INICIO, {"cuenta": cuenta_id}).scalar_one_or_none()
+    inicio = vigente.inicio(s, cuenta_id)
     if inicio is None:
         return []
     filas = s.execute(_POR_RECONTAR, {"cuenta": cuenta_id, "inicio": inicio})
@@ -377,9 +369,8 @@ def guardar_logro(s: Session, cuenta_id: uuid.UUID) -> None:
     En `READ COMMITTED` y nunca dentro de la foto con la que se mide: tarda, y un error anotado entretanto no
     se vería. El logro no se retira.
     """
-    s.execute(_BLOQUEAR, {"llave": f"cruce:{cuenta_id}"})
-    hoy = diario.hora_de_la_base(s).astimezone(BOGOTA).date()
-    registrar_logro(s, cuenta_id, hoy - timedelta(days=1))
+    vigente.bloquear(s, vigente.llave_cuenta(cuenta_id))
+    registrar_logro(s, cuenta_id, vigente.hoy(s) - timedelta(days=1))
 
 
 def registrar_logro(s: Session, cuenta_id: uuid.UUID, hasta: date) -> None:
@@ -389,12 +380,12 @@ def registrar_logro(s: Session, cuenta_id: uuid.UUID, hasta: date) -> None:
     Por eso no se guarda mientras un día desde el inicio se vea comparado con el reconteo pendiente: lo
     guardará su nueva medición.
     """
-    inicio: date | None = s.execute(_INICIO, {"cuenta": cuenta_id}).scalar_one_or_none()
+    inicio = vigente.inicio(s, cuenta_id)
     if inicio is None or s.execute(_LOGRADO, {"cuenta": cuenta_id}).scalar_one():
         return
     if any(resultado != Resultado.EN_ESPERA for _, resultado in por_recontar(s, cuenta_id)):
         return
-    corregidos = {f.dia: f.corregido_en for f in s.execute(_CORREGIDOS, {"cuenta": cuenta_id})}
+    corregidos = vigente.errores_corregidos(s, cuenta_id)
     dias = dias_para_avance(s, cuenta_id, inicio, hasta)
     completado = avance(dias, inicio, corregidos, hasta=hasta).completado_el
     if completado is not None:

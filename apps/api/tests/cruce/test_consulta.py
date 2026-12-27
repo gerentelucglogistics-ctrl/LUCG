@@ -470,13 +470,19 @@ def test_lista_detalle_y_avance_distinguen_la_espera_por_reconteo(
     inicio(s, c, hace(0))
     medicion(s, c, hace(0), resultado, contenido=cobertura)
 
-    assert leer(f"/dias/{hace(0)}")["falta_reconteo"] is esperado
+    d = leer(f"/dias/{hace(0)}")
+    assert d["falta_reconteo"] is esperado
+    assert d["historial"][0]["falta_reconteo"] is esperado
     assert por_dia(leer("/dias"))[hace(0).isoformat()]["falta_reconteo"] is esperado
     aviso = leer("/avance")["aviso"]
     if resultado == "EN_ESPERA":
         assert (aviso["tipo"], aviso["falta_reconteo"]) == ("EN_ESPERA", esperado)
     else:
         assert aviso is None
+
+    medicion(s, c, hace(0), numero=2)
+    nueva = next(e for e in leer(f"/dias/{hace(0)}")["historial"] if e["resultado_anterior"])
+    assert (nueva["falta_reconteo"], nueva["faltaba_reconteo"]) == (False, esperado)
 
 
 def test_una_medicion_anterior_sin_las_claves_nuevas_se_lee(

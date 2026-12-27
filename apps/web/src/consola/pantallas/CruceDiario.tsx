@@ -178,10 +178,7 @@ function Diferencias({
   const filtrado = situacion !== undefined || causa !== undefined;
   const situaciones = [...(datos?.situaciones ?? [])];
   if (situacion && !situaciones.includes(situacion)) situaciones.push(situacion);
-  const enLote =
-    !midiendo && datos && datos.sin_causa > 1 && datos.items.some((d) => d.acciones_permitidas.includes("ANOTAR_CAUSA"))
-      ? datos
-      : null;
+  const enLote = !midiendo && datos?.acciones_permitidas.includes("ANOTAR_CAUSAS") ? datos : null;
 
   const columnas: ColumnaTabla<DiferenciaCruce>[] = [
     {

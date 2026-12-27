@@ -20,10 +20,8 @@ from sqlalchemy.orm import Session
 from app.core import storage
 from app.core.config import get_settings
 from app.modules.conectores.imile.errores import ImportacionNoEncontrada
-from app.modules.cruce import lector
+from app.modules.cruce import lector, vigente
 from app.modules.cruce.tipos import Hecho, TipoArchivoCruce, dia_de_ilegibles
-from app.modules.envios.plazos import BOGOTA
-from app.modules.reportes import diario
 
 #: Veces que se busca un original que Storage no encuentra; quien vuelve a llamar es el barrido.
 MAX_INTENTOS: Final = 5
@@ -168,7 +166,7 @@ def dias_afectados(
     dias = set(s.execute(_EN_ESPERA, {"cuenta": cuenta_id}).scalars())
     desde = [primer_dia, dia_de_ilegibles(ultimo_dia, cargado_en) if con_ilegibles else None]
     if primero := min((d for d in desde if d is not None), default=None):
-        ayer = diario.hora_de_la_base(s).astimezone(BOGOTA).date() - timedelta(days=1)
+        ayer = vigente.hoy(s) - timedelta(days=1)
         dias.update(primero + timedelta(days=k) for k in range((ayer - primero).days + 1))
     return sorted(dias)
 

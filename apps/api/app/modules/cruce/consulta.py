@@ -15,6 +15,7 @@ from sqlalchemy import RowMapping, text
 from sqlalchemy.orm import Session
 
 from app.core.errors import ErrorDominio
+from app.modules.cruce import vigente
 from app.modules.cruce.avance import (
     CAUSA_ERROR_PLATAFORMA,
     META,
@@ -28,6 +29,7 @@ from app.modules.cruce.esquemas import (
     AccionAvance,
     AccionDia,
     AccionDiferencia,
+    AccionLote,
     ArchivoDiaOut,
     AvanceOut,
     AvisoAvanceOut,
@@ -49,8 +51,6 @@ from app.modules.cruce.esquemas import (
 )
 from app.modules.cruce.medicion import dias_para_avance
 from app.modules.cruce.tipos import Concepto, Resultado, SituacionCruce
-from app.modules.envios.plazos import BOGOTA
-from app.modules.reportes import diario
 
 
 class DiaSinCruce(ErrorDominio):
@@ -60,26 +60,22 @@ class DiaSinCruce(ErrorDominio):
         super().__init__("CRUCE_DIA_NO_ENCONTRADO", "No hay cruce de ese día", status=404)
 
 
-_INICIO = text(
-    "select dia from app.cruce_inicios where cuenta_id = :cuenta order by registrado_en desc, id desc limit 1"
-)
-_CORREGIDOS = text(
-    "select dia, max(corregido_en) as corregido_en from app.cruce_errores_corregidos"
-    " where cuenta_id = :cuenta group by dia"
-)
 _LOGRO = text("select completado_el from app.cruce_logros where cuenta_id = :cuenta")
+# Un día en espera con sus archivos completos espera el reconteo.
+_ARCHIVOS_COMPLETOS = "coalesce(jsonb_array_length(m.contenido #> '{cobertura,faltan}') = 0, false)"
 # Las mediciones `:ids`, una por día. `primera_comparada`: el número de la primera medición del día, hasta
 # esa, que no quedó en espera.
 _VIGENTES = text(
-    "select m.dia, m.id, m.numero, m.diferencias, m.medido_en,"
+    "select m.dia, m.id, m.numero, m.diferencias, m.medido_en,"  # noqa: S608 (constantes)
     " (m.contenido ->> 'entregas_sin_hoja')::int as entregas_sin_hoja,"
-    " coalesce(jsonb_array_length(m.contenido #> '{cobertura,faltan}') = 0, false) as archivos_completos,"
+    f" {_ARCHIVOS_COMPLETOS} as archivos_completos,"
     " (select min(p.numero) from app.cruce_mediciones p where p.cuenta_id = m.cuenta_id and p.dia = m.dia"
     " and p.numero <= m.numero and p.resultado <> 'EN_ESPERA') as primera_comparada"
     " from app.cruce_mediciones m where m.cuenta_id = :cuenta and m.id = any(:ids)"
 )
 _MEDICIONES_DEL_DIA = text(
-    "select numero, resultado, motivo, medido_en from app.cruce_mediciones"
+    "select numero, resultado, motivo, medido_en,"  # noqa: S608 (constantes)
+    f" {_ARCHIVOS_COMPLETOS} as archivos_completos from app.cruce_mediciones m"
     " where cuenta_id = :cuenta and dia = :dia order by numero"
 )
 _CONTENIDO = text(
@@ -111,10 +107,6 @@ _CAUSAS_CORREGIDAS = text(
 _ERRORES_CORREGIDOS_DEL_DIA = text(
     "select e.nota, u.nombre as autor, e.corregido_en as hora from app.cruce_errores_corregidos e"
     " left join app.usuarios u on u.id = e.actor_id where e.cuenta_id = :cuenta and e.dia = :dia"
-)
-_MEDICION_VIGENTE = text(
-    "select id from app.cruce_mediciones where cuenta_id = :cuenta and dia = :dia"
-    " order by numero desc limit 1"
 )
 # Cada diferencia de la medición con su causa vigente: la que ninguna otra reemplaza (ADR-038 §6).
 _CON_CAUSA = (
@@ -162,13 +154,13 @@ class _Cruce:
 
 
 def _cruce(s: Session, cuenta_id: uuid.UUID) -> _Cruce:
-    ayer = diario.hora_de_la_base(s).astimezone(BOGOTA).date() - timedelta(days=1)
+    ayer = vigente.hoy(s) - timedelta(days=1)
     dias = dias_para_avance(s, cuenta_id, date.min, date.max)
     # Por id: el worker puede guardar otra medición entre las dos lecturas.
     ids = [d.medicion_id for d in dias]
     vigentes = {f["dia"]: f for f in s.execute(_VIGENTES, {"cuenta": cuenta_id, "ids": ids}).mappings()}
-    inicio: date | None = s.execute(_INICIO, {"cuenta": cuenta_id}).scalar_one_or_none()
-    corregidos = {f.dia: f.corregido_en for f in s.execute(_CORREGIDOS, {"cuenta": cuenta_id})}
+    inicio = vigente.inicio(s, cuenta_id)
+    corregidos = vigente.errores_corregidos(s, cuenta_id)
     # Nadie mide hoy, pero si hubiera un día posterior a ayer también se lista con su efecto.
     hasta = max([ayer, *vigentes])
     return _Cruce(
@@ -265,7 +257,7 @@ def leer_dia(s: Session, cuenta_id: uuid.UUID, dia: date, *, permisos: Collectio
 
     totales = {} if medido.resultado is Resultado.EN_ESPERA else contenido.get("totales", {})
     estado = contenido.get("reconteo")
-    candado = f"cruce:{cuenta_id}"
+    candados = {"cuenta": vigente.llave_cuenta(cuenta_id), "dia": vigente.llave_dia(cuenta_id, dia)}
     return DetalleDiaOut(
         **base.model_dump(),
         medicion_id=medicion_id,
@@ -274,7 +266,7 @@ def leer_dia(s: Session, cuenta_id: uuid.UUID, dia: date, *, permisos: Collectio
         comparacion=[ComparacionOut(concepto=c, **totales[c]) for c in Concepto if c in totales],
         reconteo=None if estado is None else ReconteoDiaOut(estado=estado, diferencias=del_reconteo),
         faltan=contenido.get("cobertura", {}).get("faltan", []),
-        midiendo=s.execute(_EN_COLA, {"cuenta": candado, "dia": f"{candado}:{dia.isoformat()}"}).scalar_one(),
+        midiendo=s.execute(_EN_COLA, candados).scalar_one(),
         error_plataforma=error,
         historial=_historial(s, cuenta_id, dia),
         acciones_permitidas=(
@@ -301,7 +293,9 @@ def _historial(s: Session, cuenta_id: uuid.UUID, dia: date) -> list[EntradaHisto
     filtros = {"cuenta": cuenta_id, "dia": dia}
     entradas: list[EntradaHistorialOut] = []
     anterior: str | None = None
+    faltaba_reconteo = False
     for m in s.execute(_MEDICIONES_DEL_DIA, filtros):
+        falta_reconteo = m.resultado == Resultado.EN_ESPERA and m.archivos_completos
         entradas.append(
             EntradaHistorialOut(
                 tipo=TipoEntrada.MEDICION,
@@ -309,9 +303,11 @@ def _historial(s: Session, cuenta_id: uuid.UUID, dia: date) -> list[EntradaHisto
                 resultado=m.resultado,
                 resultado_anterior=anterior,
                 motivo_medicion=m.motivo,
+                falta_reconteo=falta_reconteo,
+                faltaba_reconteo=faltaba_reconteo,
             )
         )
-        anterior = m.resultado
+        anterior, faltaba_reconteo = m.resultado, falta_reconteo
     entradas += [
         EntradaHistorialOut(
             tipo=TipoEntrada.CAUSA_ANOTADA,
@@ -354,7 +350,7 @@ def listar_diferencias(
     permisos: Collection[str],
 ) -> PaginaDiferencias:
     """Las de la medición vigente. 404 CRUCE_DIA_NO_ENCONTRADO."""
-    medicion_id = s.execute(_MEDICION_VIGENTE, {"cuenta": cuenta_id, "dia": dia}).scalar_one_or_none()
+    medicion_id = vigente.medicion(s, cuenta_id, dia)
     if medicion_id is None:
         raise DiaSinCruce()
     base = {"cuenta": cuenta_id, "medicion": medicion_id}
@@ -368,6 +364,9 @@ def listar_diferencias(
         posicion=posicion,
         limite=limite,
         situaciones=list(s.execute(_SITUACIONES, base).scalars()),
+        acciones_permitidas=(
+            [AccionLote.ANOTAR_CAUSAS] if sin_causa > 1 and "cruce.anotar" in permisos else []
+        ),
         items=[_diferencia(f, permisos) for f in filas],
     )
 

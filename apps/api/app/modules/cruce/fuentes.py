@@ -53,6 +53,16 @@ NO_ES_OPERACION: Final = {
     ),
 }
 
+#: La hora del hecho de un evento `v`, la de `pasos`: en DEVUELTO, la del recibo.
+HORA_DEL_HECHO: Final = f"case when v.tipo = 'DEVUELTO' then {_HORA_RECIBO} else {_HORA} end"
+#: Un evento `v` que no es de los tipos de `NO_ES_OPERACION` (parámetro `:fuera`).
+DE_OTRO_TIPO: Final = "v.tipo <> all(cast(:fuera as app.tipo_evento[]))"
+#: Un evento `v` de operación: tampoco la CORRECCION de uno que no lo es.
+ES_OPERACION: Final = (
+    f"{DE_OTRO_TIPO} and not (v.tipo = 'CORRECCION' and exists (select 1 from app.eventos c"  # noqa: S608
+    " where c.id = v.corrige_evento_id and c.tipo = any(cast(:fuera as app.tipo_evento[]))))"
+)
+
 # Nombrar los tipos deja que las búsquedas por guía o por día usen los índices de `cruce_hechos`.
 _DE_CUALQUIER_TIPO = "h.tipo in ('LLEGADA', 'ENTREGAS')"
 
@@ -110,13 +120,11 @@ def archivos_del_dia(s: Session, cuenta_id: uuid.UUID, dia: date) -> ArchivosDel
 _EVENTOS_DEL_DIA = text(
     "select envio_id, actor_tipo, hora, en_la_app from ("  # noqa: S608
     " select v.envio_id, v.actor_tipo::text as actor_tipo,"
-    f" case when v.tipo = 'DEVUELTO' then {_HORA_RECIBO} else {_HORA} end as hora,"
+    f" {HORA_DEL_HECHO} as hora,"
     f" (v.tipo = 'INTENTO_EXITOSO' or {ES_ENTREGA_DE_CONFLICTO_SQL})"
     "   and v.actor_tipo = 'USUARIO' and (v.payload -> :clave -> 'conflicto') is null as en_la_app"
     " from app.eventos v where v.cuenta_id = :cuenta and v.hora_servidor >= :desde"
-    " and v.tipo <> all(cast(:fuera as app.tipo_evento[]))"
-    " and not (v.tipo = 'CORRECCION' and exists (select 1 from app.eventos c"
-    "   where c.id = v.corrige_evento_id and c.tipo = any(cast(:fuera as app.tipo_evento[]))))"
+    f" and {ES_OPERACION}"
     " ) e where hora >= :inicio and hora < :fin order by hora"
 )
 # La guía con la que el envío sale en los archivos manda sobre sus otras referencias.
@@ -134,7 +142,9 @@ def _limites(dia: date) -> tuple[datetime, datetime]:
     return inicio, inicio + timedelta(days=1)
 
 
-def _eventos_del_dia(s: Session, cuenta_id: uuid.UUID, dia: date) -> Sequence[Row[Any]]:
+def eventos_del_dia(s: Session, cuenta_id: uuid.UUID, dia: date) -> Sequence[Row[Any]]:
+    """Los de operación, por hora del hecho. Los usan `plataforma` y `propios`: quien pide las dos los lee una
+    vez y se los pasa."""
     inicio, fin = _limites(dia)
     parametros = {
         "cuenta": cuenta_id,
@@ -160,8 +170,6 @@ def guias_de(s: Session, cuenta_id: uuid.UUID, envios: list[uuid.UUID]) -> dict[
 # al cargar meses de archivos todo se registra el mismo día, y cada día leería la cuenta entera. Un terminado
 # cuyo último hecho es anterior a la ventana no pesa en el día. `hora_servidor` solo recorta, como en los
 # eventos.
-#: La hora del hecho de un evento `v`, la de `pasos`: en DEVUELTO, la del recibo.
-HORA_DEL_HECHO: Final = f"case when v.tipo = 'DEVUELTO' then {_HORA_RECIBO} else {_HORA} end"
 _CANDIDATOS = text(
     "select e.id from app.envios e where e.cuenta_id = :cuenta and ("  # noqa: S608 (constantes)
     " ((e.estado_operativo <> all(cast(:terminales as app.estado_operativo[]))"
@@ -181,7 +189,9 @@ _GUIAS_DEL_DIA = text(
 )
 
 
-def plataforma(s: Session, cuenta_id: uuid.UUID, dia: date) -> EstadoPlataforma:
+def plataforma(
+    s: Session, cuenta_id: uuid.UUID, dia: date, del_dia: Sequence[Row[Any]] | None = None
+) -> EstadoPlataforma:
     """Cada envío de la cuenta que puede pesar en `dia`, por guía, y los eventos de operación del día.
 
     Una historia que no se puede derivar sale con su `error`: nunca se salta.
@@ -220,7 +230,9 @@ def plataforma(s: Session, cuenta_id: uuid.UUID, dia: date) -> EstadoPlataforma:
         guia_de[h.envio_id]: (_ilegible(h, p, dia) if isinstance(p, str) else _envio(h, p, quienes, cierre))
         for h, p in historias
     }
-    return EstadoPlataforma(envios, len(_eventos_del_dia(s, cuenta_id, dia)))
+    if del_dia is None:
+        del_dia = eventos_del_dia(s, cuenta_id, dia)
+    return EstadoPlataforma(envios, len(del_dia))
 
 
 def _llegada(h: Historia) -> datetime | None:
@@ -278,10 +290,14 @@ _LECTURAS = text(
 )
 
 
-def propios(s: Session, cuenta_id: uuid.UUID, dia: date) -> RegistrosPropios:
+def propios(
+    s: Session, cuenta_id: uuid.UUID, dia: date, del_dia: Sequence[Row[Any]] | None = None
+) -> RegistrosPropios:
     """Lo que registraron personas (no el conector) y lo leído en conteos ese día, por guía."""
     inicio, fin = _limites(dia)
-    eventos = [e for e in _eventos_del_dia(s, cuenta_id, dia) if e.actor_tipo != ActorTipo.CONECTOR]
+    if del_dia is None:
+        del_dia = eventos_del_dia(s, cuenta_id, dia)
+    eventos = [e for e in del_dia if e.actor_tipo != ActorTipo.CONECTOR]
     lecturas = s.execute(_LECTURAS, {"cuenta": cuenta_id, "inicio": inicio, "fin": fin}).all()
     envios = {f.envio_id for f in [*eventos, *lecturas] if f.envio_id is not None}
     guia_de = guias_de(s, cuenta_id, list(envios))

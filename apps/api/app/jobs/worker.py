@@ -19,7 +19,7 @@ from app.modules.conectores.imile import calidad_servicio
 from app.modules.conectores.imile.errores import StorageNoConfigurado, StorageNoDisponible
 from app.modules.conectores.imile.servicio import COMPLETADAS, marcar_fallida, procesar_importacion
 from app.modules.cruce import archivos as cruce_archivos
-from app.modules.cruce import barrido
+from app.modules.cruce import barrido, vigente
 from app.modules.cruce import medicion as cruce
 from app.modules.devoluciones import lotes as lotes_devolucion
 from app.modules.envios.plazos import BOGOTA
@@ -445,15 +445,29 @@ def medir_cruce(cuenta_id: str, dia: str, motivo: str) -> None:
         raise fallo
 
 
+def _medir_cruce_de(cuenta_id: uuid.UUID, dia: date) -> JobDeferrer:
+    return medir_cruce.configure(
+        lock=vigente.llave_cuenta(cuenta_id), queueing_lock=vigente.llave_dia(cuenta_id, dia)
+    )
+
+
 def encolar_medicion(cuenta_id: uuid.UUID, dia: date, motivo: str) -> bool:
     """Encola `medir_cruce`; True si encoló.
 
-    `queueing_lock` por cuenta y día: un día ya en cola no se duplica. `lock` por cuenta: una sola medición
-    de una cuenta a la vez.
+    Un día ya en cola no se duplica y de cada cuenta se mide un día a la vez. Síncrono, como
+    `encolar_cargos`: solo para las tareas del worker; la API usa `encolar_medicion_async`.
     """
-    cuenta = f"cruce:{cuenta_id}"
     try:
-        medir_cruce.configure(lock=cuenta, queueing_lock=f"{cuenta}:{dia.isoformat()}").defer(
+        _medir_cruce_de(cuenta_id, dia).defer(cuenta_id=str(cuenta_id), dia=dia.isoformat(), motivo=motivo)
+    except AlreadyEnqueued:
+        return False
+    return True
+
+
+async def encolar_medicion_async(cuenta_id: uuid.UUID, dia: date, motivo: str) -> bool:
+    """`encolar_medicion` para la API (como `encolar_cargos_async`)."""
+    try:
+        await _medir_cruce_de(cuenta_id, dia).defer_async(
             cuenta_id=str(cuenta_id), dia=dia.isoformat(), motivo=motivo
         )
     except AlreadyEnqueued:

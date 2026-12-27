@@ -20,6 +20,7 @@ from sqlalchemy.orm import Session
 from app.core.auditoria import auditar
 from app.core.auth import Principal
 from app.core.idempotency import idempotente
+from app.modules.cruce import vigente
 from app.modules.cruce.avance import CAUSA_ERROR_PLATAFORMA, correccion_vigente
 from app.modules.cruce.consulta import DiaSinCruce
 from app.modules.cruce.errores import (
@@ -47,19 +48,12 @@ from app.modules.cruce.esquemas import (
     InicioOut,
 )
 from app.modules.cruce.medicion import dias_para_avance, guardar_logro, por_recontar
-from app.modules.envios.plazos import BOGOTA
-from app.modules.reportes import diario
 
 #: Antes no había operación. Acota además el calendario que recorren las lecturas desde el inicio.
 FECHA_MINIMA = date(2020, 1, 1)
 
 OBJETO = "cruce"
 
-_BLOQUEAR = text("select pg_advisory_xact_lock(hashtextextended(:llave, 0))")
-_MEDICION_VIGENTE = text(
-    "select id from app.cruce_mediciones where cuenta_id = :cuenta and dia = :dia"
-    " order by numero desc limit 1"
-)
 _CAUSA_ACTIVA = text("select 1 from app.causas_cruce where codigo = :causa and activo")
 _DE_LA_MEDICION = (
     " from app.cruce_diferencias d where d.cuenta_id = :cuenta and d.medicion_id = :medicion"
@@ -95,9 +89,6 @@ _MARCAR_CORREGIDO = text(
     " values (:cuenta, :dia, :nota, :actor) returning id"
 )
 _HAY_CUENTA = text("select 1 from app.cuentas where id = :cuenta")
-_INICIO = text(
-    "select dia from app.cruce_inicios where cuenta_id = :cuenta order by registrado_en desc, id desc limit 1"
-)
 _REGISTRAR_INICIO = text(
     "insert into app.cruce_inicios (cuenta_id, dia, motivo, actor_id)"
     " values (:cuenta, :dia, :motivo, :actor) returning id"
@@ -155,7 +146,7 @@ def anotar_causas(
         guardar_logro(s, cuenta_id)
         return CausasAnotadasOut(medicion_id=datos.medicion_id, lote_id=lote, cantidad=len(anotadas))
 
-    _bloquear_dia(s, cuenta_id, dia)
+    vigente.bloquear(s, vigente.llave_dia(cuenta_id, dia))
     cuerpo = {"cuenta_id": cuenta_id, "dia": dia}
     return _una_vez(s, "cruce.causas", clave, cuerpo, datos, _ejecutar, CausasAnotadasOut)
 
@@ -214,7 +205,7 @@ def corregir_causa(
         guardar_logro(s, cuenta_id)
         return CausaCorregidaOut(id=nueva)
 
-    _bloquear_dia(s, cuenta_id, anterior.dia)
+    vigente.bloquear(s, vigente.llave_dia(cuenta_id, anterior.dia))
     cuerpo = {"cuenta_id": cuenta_id, "causa_id": causa_id}
     return _una_vez(s, "cruce.correccion", clave, cuerpo, datos, _ejecutar, CausaCorregidaOut)
 
@@ -246,7 +237,7 @@ def marcar_error_corregido(
         guardar_logro(s, cuenta_id)
         return ErrorCorregidoOut(id=nueva, dia=dia)
 
-    _bloquear_dia(s, cuenta_id, dia)
+    vigente.bloquear(s, vigente.llave_dia(cuenta_id, dia))
     cuerpo = {"cuenta_id": cuenta_id, "dia": dia}
     return _una_vez(s, "cruce.error_corregido", clave, cuerpo, datos, _ejecutar, ErrorCorregidoOut)
 
@@ -261,11 +252,11 @@ def registrar_inicio(
     """
 
     def _ejecutar() -> InicioOut:
-        if datos.dia > _hoy(s):
+        if datos.dia > vigente.hoy(s):
             raise FechaFutura()
         if datos.dia < FECHA_MINIMA:
             raise FechaAnterior()
-        anterior: date | None = s.execute(_INICIO, {"cuenta": cuenta_id}).scalar_one_or_none()
+        anterior = vigente.inicio(s, cuenta_id)
         if anterior is not None and datos.motivo is None:
             raise MotivoRequerido()
         actor = uuid.UUID(p.user_id)
@@ -286,9 +277,9 @@ def registrar_inicio(
 
     if s.execute(_HAY_CUENTA, {"cuenta": cuenta_id}).first() is None:
         raise CuentaNoEncontrada()
-    _bloquear_dia(s, cuenta_id, datos.dia)
+    vigente.bloquear(s, vigente.llave_dia(cuenta_id, datos.dia))
     # Dos inicios a la vez no pueden pasar los dos sin motivo.
-    _bloquear_cuenta(s, cuenta_id)
+    vigente.bloquear(s, vigente.llave_cuenta(cuenta_id))
     cuerpo = {"cuenta_id": cuenta_id}
     salida = _una_vez(s, "cruce.inicio", clave, cuerpo, datos, _ejecutar, InicioOut)
     return salida, [dia for dia, _ in por_recontar(s, cuenta_id)]
@@ -313,22 +304,8 @@ def _una_vez[Salida: BaseModel](
     return modelo.model_validate(respuesta)
 
 
-def _bloquear_dia(s: Session, cuenta_id: uuid.UUID, dia: date) -> None:
-    s.execute(_BLOQUEAR, {"llave": f"cruce:{cuenta_id}:{dia.isoformat()}"})
-
-
-def _bloquear_cuenta(s: Session, cuenta_id: uuid.UUID) -> None:
-    s.execute(_BLOQUEAR, {"llave": f"cruce:{cuenta_id}"})
-
-
-def _hoy(s: Session) -> date:
-    return diario.hora_de_la_base(s).astimezone(BOGOTA).date()
-
-
 def _medicion_vigente(s: Session, cuenta_id: uuid.UUID, dia: date) -> uuid.UUID:
-    id_: uuid.UUID | None = s.execute(
-        _MEDICION_VIGENTE, {"cuenta": cuenta_id, "dia": dia}
-    ).scalar_one_or_none()
+    id_ = vigente.medicion(s, cuenta_id, dia)
     if id_ is None:
         raise DiaSinCruce()
     return id_

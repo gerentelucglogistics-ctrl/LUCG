@@ -28,6 +28,10 @@ class AccionDiferencia(StrEnum):
     CORREGIR_CAUSA = "CORREGIR_CAUSA"
 
 
+class AccionLote(StrEnum):
+    ANOTAR_CAUSAS = "ANOTAR_CAUSAS"
+
+
 class FiltroCausa(StrEnum):
     SIN_CAUSA = "SIN_CAUSA"
     CON_CAUSA = "CON_CAUSA"
@@ -153,6 +157,9 @@ class EntradaHistorialOut(BaseModel):
     resultado: Resultado | None = None
     resultado_anterior: Resultado | None = None
     motivo_medicion: MotivoMedicion | None = None
+    #: Con EN_ESPERA en `resultado` o en `resultado_anterior`: los archivos ya estaban y faltaba el reconteo.
+    falta_reconteo: bool = False
+    faltaba_reconteo: bool = False
     cantidad: int | None = None
     guia: str | None = None
     causa: CausaCruceOut | None = None
@@ -226,6 +233,8 @@ class PaginaDiferencias(BaseModel):
     limite: int
     situaciones: list[SituacionCruce]
     items: list[DiferenciaOut]
+    #: Sobre todas las sin causa del filtro, estén o no en la página.
+    acciones_permitidas: list[AccionLote]
 
 
 # --- escrituras ------------------------------------------------------------------------------------------

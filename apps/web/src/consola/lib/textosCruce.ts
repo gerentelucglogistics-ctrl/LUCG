@@ -64,9 +64,11 @@ const RESULTADO: Record<ResultadoCruce, (diferencias: number | null) => Estado> 
   SIN_MOVIMIENTO: () => ({ texto: "Sin movimiento", punto: "bg-muted" }),
 };
 
+const FALTA_RECONTEO = "Falta el reconteo";
+
 /** `faltaReconteo`: el día espera con los archivos ya cargados (la UI-SPEC no traía este caso). */
 export function resultadoCruce(codigo: ResultadoCruce, cantidad: number | null, faltaReconteo = false): Estado {
-  if (codigo === "EN_ESPERA" && faltaReconteo) return { texto: "Falta el reconteo", punto: "bg-estado-info" };
+  if (codigo === "EN_ESPERA" && faltaReconteo) return { texto: FALTA_RECONTEO, punto: "bg-estado-info" };
   return RESULTADO[codigo]?.(cantidad) ?? RESULTADO_DESCONOCIDO;
 }
 
@@ -221,6 +223,11 @@ const FALTA: Record<Esquemas["TipoArchivoCruce"], string> = { LLEGADA: "llegada"
 /** El aviso bajo el título del día. `cargar`: ofrece el enlace «Cargar archivo». */
 export function avisoDelDia(d: DetalleDiaCruce): { tipo: TonoAviso; texto: string; cargar: boolean } {
   const aviso = (tipo: TonoAviso, texto: string, cargar = false) => ({ tipo, texto, cargar });
+  const { error_plataforma: error } = d;
+  // Sin corregir manda aunque la diferencia ya no salga (ADR-038 §6): el día sigue sin sumar.
+  if (error && !error.corregido_en && d.resultado !== "EN_ESPERA") {
+    return aviso("error", "Hay un error de la plataforma sin corregir. Los días vuelven a empezar cuando se corrija.");
+  }
   switch (d.resultado) {
     case "SIN_DIFERENCIAS":
       return aviso("ok", "Todo coincide.");
@@ -338,9 +345,11 @@ export function entradaHistorial(e: EntradaHistorialCruce): { texto: string; det
   const nota = e.nota ?? null;
   switch (e.tipo) {
     case "MEDICION": {
+      const resultado = e.falta_reconteo ? FALTA_RECONTEO : resultadoSinContador(e.resultado);
+      const anterior = e.faltaba_reconteo ? FALTA_RECONTEO : resultadoSinContador(e.resultado_anterior);
       const texto = e.resultado_anterior
-        ? `Nueva medición: ${resultadoSinContador(e.resultado)}. Antes: ${resultadoSinContador(e.resultado_anterior)}.`
-        : `Primera medición: ${resultadoSinContador(e.resultado)}`;
+        ? `Nueva medición: ${resultado}. Antes: ${anterior}.`
+        : `Primera medición: ${resultado}`;
       const motivo = e.motivo_medicion;
       if (!motivo) return { texto, detalle: null };
       return { texto, detalle: motivo in MOTIVO_MEDICION ? MOTIVO_MEDICION[motivo] : motivo };

@@ -87,6 +87,7 @@ def test_cada_fila_trae_sus_dos_lados_y_su_envio_si_existe(
     assert sin_guia["envio_id"] is None
     assert (sin_guia["archivo"][0]["fila"], sin_guia["archivo"][0]["motivo"]) == (7, "HORA_ILEGIBLE")
     assert all(f["causa"] is None and f["acciones_permitidas"] == ["ANOTAR_CAUSA"] for f in r["items"])
+    assert r["acciones_permitidas"] == ["ANOTAR_CAUSAS"]
 
 
 def test_la_causa_vigente_los_filtros_y_las_acciones_por_rol(
@@ -105,6 +106,7 @@ def test_la_causa_vigente_los_filtros_y_las_acciones_por_rol(
 
     assert [f["guia"] for f in r["items"]] == ["C-SIN", "A-ERROR", "B-CORREGIDA"]
     assert (r["total"], r["sin_causa"]) == (3, 1)
+    assert r["acciones_permitidas"] == []  # con una sola no hay lote
     anotada = r["items"][2]["causa"]
     assert (anotada["codigo"], anotada["nombre"]) == ("ERROR_IMILE", "Error en el archivo de IMILE")
     assert (anotada["nota"], bool(anotada["autor"])) == ("La nota que quedó", True)
@@ -138,6 +140,10 @@ def test_tres_paginas_de_200_no_repiten_ni_pierden_guias(
     guias = [f["guia"] for p in todas for f in p["items"]]
     assert len(guias) == 600 and set(guias) == {llave[0] for llave in llaves}
     assert guias[-3:] == ["G0000", "G0001", "G0002"]
+    # El lote cuenta las del filtro: sale también donde la página solo trae anotadas.
+    ultima = leer(RUTA, posicion=597, limite=200)
+    assert [f["acciones_permitidas"] for f in ultima["items"]] == [["CORREGIR_CAUSA"]] * 3
+    assert ultima["acciones_permitidas"] == ["ANOTAR_CAUSAS"]
 
 
 def test_solo_salen_las_de_la_medicion_vigente_y_ningun_dato_del_destinatario(

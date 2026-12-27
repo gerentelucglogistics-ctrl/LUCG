@@ -104,6 +104,7 @@ beforeEach(() => {
         limite: 50,
         situaciones: ["APP_SIN_ARCHIVO", "FILA_ILEGIBLE"],
         items,
+        acciones_permitidas: ["ANOTAR_CAUSAS"],
         ...pagina,
       });
     }
@@ -392,7 +393,16 @@ describe("cruce de un día", () => {
     });
   });
 
+  it("el lote sale aunque la página visible solo tenga diferencias con causa", async () => {
+    items = [diferencia("IM-051", { causa: CAUSA, acciones_permitidas: ["CORREGIR_CAUSA"] })];
+    pagina = { total: 80, sin_causa: 50 };
+    abrir();
+    await tabla();
+    expect(boton("Anotar causa a las 50")).toBeEnabled();
+  });
+
   it("con una sola sin causa no sale la acción en lote", async () => {
+    pagina = { acciones_permitidas: [] };
     items = [diferencia("IM-001"), diferencia("IM-002", { causa: CAUSA, acciones_permitidas: ["CORREGIR_CAUSA"] })];
     abrir();
     const t = await tabla();
@@ -406,6 +416,7 @@ describe("cruce de un día", () => {
 
   it("sin acciones permitidas no sale ningún botón de causa", async () => {
     items = [diferencia("IM-001", { acciones_permitidas: [] }), diferencia("IM-002", { acciones_permitidas: [] })];
+    pagina = { acciones_permitidas: [] };
     abrir();
     await tabla();
     expect(screen.queryByRole("button", { name: /causa/i })).not.toBeInTheDocument();
