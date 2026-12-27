@@ -186,6 +186,15 @@ recepcion-dev *args:
 reportes-dev *args:
 	./scripts/railway-dev.sh run --service worker -- sh -c 'cd apps/api && uv run python -m app.modules.reportes.cli "$@"' reportes {{args}}
 
+# Lee .env.dev; con --usuarios, además SUPABASE_SECRET_KEY y PRACTICA_USER_* / PRACTICA_PASS_*. Nunca prod
+# Jornada de práctica en dev con datos ficticios (D-12 de 4.4): just sembrar-practica-dev <carpeta fuera del repo>
+sembrar-practica-dev carpeta *args:
+	./scripts/sembrar-practica.sh dev "{{carpeta}}" {{args}}
+
+# La misma jornada en local, con la API y el worker arriba (variables: encabezado del script)
+sembrar-practica-local carpeta *args:
+	./scripts/sembrar-practica.sh local "{{carpeta}}" {{args}}
+
 # Humo contra un entorno: just smoke dev | prod
 smoke entorno:
 	./scripts/smoke.sh {{entorno}}
@@ -202,7 +211,7 @@ promover-prod titulo:
 fusionar-dev pr:
 	./scripts/fusionar-dev.sh {{pr}}
 
-# Pruebas de scripts (guardia, compuerta, fusionar-dev, clasificar-cambios, registro, artefactos, provisión y siembra de usuarios, workflow de usuarios, dominio, legal, glosario, importar-dev, contrato de API, copias)
+# Pruebas de scripts (guardia, compuerta, fusionar-dev, clasificar-cambios, registro, artefactos, provisión y siembra de usuarios, workflow de usuarios, dominio, legal, glosario, importar-dev, contrato de API, copias, siembra de práctica)
 test-scripts:
 	bash scripts/tests/guardia.test.sh
 	bash scripts/tests/compuerta.test.sh
@@ -226,6 +235,7 @@ test-scripts:
 	bash scripts/tests/importar-dev.test.sh
 	bash scripts/tests/contrato-api.test.sh
 	bash scripts/tests/respaldo.test.sh
+	bash scripts/tests/sembrar-practica.test.sh
 
 # Auditoría de solo lectura de GitHub (entornos, bot, dev, main)
 auditar-github:
