@@ -1082,7 +1082,7 @@ Plans:
 
   Compuerta del hito H4, **sin marcar al cerrar esta fase**: diez días reales de conciliación sin diferencias; MVP en prod. No frena H5 (D-20).
 
-**Plans**: 22/30 planes ejecutados, en 17 olas
+**Plans**: 23/30 planes ejecutados, en 17 olas
 Plans:
 **Wave 1**
 - [x] 04.4-01-PLAN.md — (ola 1) [BLOCKING] migraciones 0032 (cruce) y 0033 (rol de copias), RLS y tipos
@@ -1097,7 +1097,7 @@ Plans:
 - [x] 04.4-06-PLAN.md — (ola 3) lector completo: llegadas, filas ilegibles y archivos con problemas
 - [x] 04.4-07-PLAN.md — (ola 3) tres fuentes y su comparación
 - [x] 04.4-08-PLAN.md — (ola 3) resultado del día y días seguidos, como función pura
-- [ ] 04.4-09-PLAN.md — (ola 3) servicio de copias en Railway (sin horario aún), despliegue condicionado y runbook; punto de control condicional
+- [x] 04.4-09-PLAN.md — (ola 3) servicio de copias en Railway (sin horario aún), despliegue condicionado y runbook; punto de control condicional
 - [x] 04.4-10-PLAN.md — (ola 3) siembra de práctica repetible
 
 **Wave 4** *(blocked on Wave 3 completion)*
