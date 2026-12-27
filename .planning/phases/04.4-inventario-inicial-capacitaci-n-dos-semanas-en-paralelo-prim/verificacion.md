@@ -129,3 +129,37 @@ Tiempo total: 27 s (cada restauración; 9 s son levantar la pila y 9 s subir los
 - Tras cada corrida: sin contenedores ni volúmenes `lucg-restauracion`, sin carpetas temporales y el puerto 57800 libre.
 - **No probado:** una copia de dev o alojada (su esquema `auth` puede ser más nuevo que el local); `rezagados/`, marcas
   pendientes y un tamaño distinto con datos reales (solo en la prueba con falsos).
+
+## Revisión final
+
+Diff completo de la fase contra `origin/dev`, con `/code-review` (seis defectos, corregidos en `89bb17b3` con su prueba) y
+`/simplify` (`eeb0df13` y `8c30c5b4`). Lo que no se corrigió está en `deferred-items.md` con su motivo.
+
+| R | Pregunta | Respuesta | Archivo |
+|---|---|---|---|
+| R1 | ¿El cruce importa el conector o lee `importacion_filas`? | No. Del conector solo toma la clase de error `ImportacionNoEncontrada`. Una prueba revisa el árbol de código de todo el módulo | `apps/api/tests/cruce/test_independencia.py` |
+| R2 | ¿Hay una sola definición de resultado, de operación y de días seguidos, y ninguna diferencia queda detrás de SIN_MOVIMIENTO? | Sí. Resultado y días seguidos salen de `avance.py`; qué es operación, de `fuentes.ES_OPERACION`, que usan la medición y el barrido; los candados y lo vigente, de `vigente.py`. Una diferencia en un día quieto lo deja «Por explicar» | `apps/api/tests/cruce/test_avance.py`, `test_una_diferencia_en_un_dia_quieto_gana_sobre_sin_movimiento` |
+| R3 | ¿El cruce escribe reportes o notificaciones? | No. Solo inserta en tablas `app.cruce_*`. El reconteo se calcula sin guardar un reporte ni enviar correos | `apps/api/tests/cruce/test_reconteo_sin_correo.py` |
+| R4 | ¿Alguna nota va a auditoría, idempotencia o Sentry? | No. La auditoría lleva ids, códigos y fechas; la idempotencia guarda un hash del cuerpo y una respuesta sin la nota; Sentry recibe solo el tipo o el código del error | `apps/api/tests/cruce/test_api.py`, `test_cada_escritura_se_audita_sin_el_texto_de_las_notas` |
+| R5 | ¿Hay secretos o llaves en el diff? | No. La búsqueda dio una coincidencia, un valor inventado de una prueba, que se partió para que no se confunda con una llave | `scripts/tests/respaldo.test.sh` |
+| R6 | ¿S-1 a S-11 y los tres respaldos de la UI-SPEC tienen prueba? | Sí, en la tabla de abajo | `apps/api/tests/cruce/`, `e2e/cruce.spec.ts` |
+| R7 | ¿Se construyó algo aplazado en CONTEXT? | No. El diff solo agrega el cruce, las copias, la siembra de práctica, las guías y los scripts de la fase; los conteos solo se leen | `apps/api/app/modules/cruce/fuentes.py` |
+
+Pruebas de R6. Los archivos `test_*.py` están en `apps/api/tests/cruce/`; «e2e» es `e2e/cruce.spec.ts`:
+
+| Regla | Prueba |
+|---|---|
+| S-1 | `test_api.py`, `test_un_error_anotado_de_nuevo_vuelve_a_pedir_correccion`; e2e «con «Error de la plataforma» los días vuelven a empezar» |
+| S-2 | `test_api.py`, `test_corregir_deja_una_fila_nueva_y_la_ya_corregida_409` y `test_sacar_una_causa_de_error_de_la_plataforma_es_del_superadministrador` |
+| S-3 | `test_medicion.py`, `test_sin_el_archivo_de_entregas_el_dia_espera_y_al_cargarlo_queda_otra_medicion`; e2e «un archivo tardío mide otra vez y marca «Cambió después»» |
+| S-4 | `test_medicion.py`, `test_una_causa_sigue_vigente_en_la_medicion_siguiente` y `test_cuando_la_diferencia_desaparece_la_causa_queda_y_no_cuenta` |
+| S-5 | `test_api.py`, `test_cambiar_el_inicio_exige_motivo_y_quedan_las_dos_filas`; e2e «registrar el inicio y ver «1 de 10»» |
+| S-6 | `test_consulta.py`, `test_marcar_el_error_corregido_solo_lo_ofrece_al_superadministrador`; e2e con los dos roles |
+| S-7 | `test_avance.py`, `test_por_explicar_detiene_y_al_anotar_la_causa_suma` |
+| S-8 | `test_consulta.py`, `test_el_logro_guardado_no_desaparece_con_un_error_posterior` |
+| S-9 | `test_reconteo_sin_correo.py`, `test_una_cuenta_sin_tramo_recuenta_y_no_escribe_nada` |
+| S-10 | `test_comparacion.py`, `test_la_entrega_sin_hoja_se_cuenta_aparte_y_no_es_diferencia` |
+| S-11 | `test_avance.py`, `test_un_error_corregido_vuelve_a_empezar_el_dia_siguiente` |
+| Respaldo 1: 600 diferencias | e2e «con 600 diferencias: pagina, la guía queda fija y se anotan en una acción» |
+| Respaldo 2: ningún paso partido ni páginas de más | `bash scripts/guias-pdf.sh --comprobar`: las tres guías, sin problemas |
+| Respaldo 3: ningún texto de captura bajo 10 px | El mismo comprobador |
