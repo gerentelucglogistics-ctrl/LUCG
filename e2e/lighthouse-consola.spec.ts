@@ -25,8 +25,13 @@ const WEB_DEV = "https://app-dev.lucglogistics.com";
 const ESPERA: Record<string, (p: Page) => Locator> = {
   "/consola/imile": (p) => p.getByTestId("indicador-pendientes"),
   "/consola/operacion": (p) => p.getByRole("heading", { name: "Pide atención", exact: true }),
+  "/consola/imile/cruce": (p) => p.getByRole("table", { name: "Días del cruce" }),
+  "/consola/imile/cruce/:dia": (p) => p.getByRole("table", { name: "Comparación del día" }),
 };
+/** Puede llevar `?cuenta=<id>`. */
 const RUTA = process.env.LIGHTHOUSE_RUTA || "/consola/imile";
+const CAMINO = RUTA.split("?")[0]!;
+const PANTALLA = CAMINO.replace(/\/\d{4}-\d{2}-\d{2}$/, "/:dia");
 const LIGHTHOUSE = "lighthouse@13.7.0";
 const CATEGORIAS = ["performance", "accessibility", "best-practices"] as const;
 
@@ -70,7 +75,7 @@ async function medir(formato: "movil" | "escritorio", puerto: number): Promise<v
   const lhr = JSON.parse(fs.readFileSync(salida, "utf8")) as Lhr;
   const final = new URL(lhr.finalDisplayedUrl ?? "about:blank").pathname;
   if (final.endsWith("/login")) throw new Error("Lighthouse midió el ingreso: la sesión no se aplicó");
-  expect(final.replace(/\/$/, ""), "Lighthouse debe medir la pantalla pedida").toBe(RUTA);
+  expect(final.replace(/\/$/, ""), "Lighthouse debe medir la pantalla pedida").toBe(CAMINO);
   const puntajes = CATEGORIAS.map((c) => {
     const score = lhr.categories?.[c]?.score;
     if (score == null) throw new Error(`sin puntaje de ${c}`);
@@ -79,8 +84,8 @@ async function medir(formato: "movil" | "escritorio", puerto: number): Promise<v
   console.log(`lighthouse: ${formato} ${puntajes.join(" ")}`);
 }
 
-test(`Lighthouse de ${RUTA} con sesión en dev`, async () => {
-  if (!Object.hasOwn(ESPERA, RUTA)) throw new Error(`LIGHTHOUSE_RUTA solo admite ${Object.keys(ESPERA).join(" o ")}`);
+test(`Lighthouse de ${CAMINO} con sesión en dev`, async () => {
+  if (!Object.hasOwn(ESPERA, PANTALLA)) throw new Error(`LIGHTHOUSE_RUTA solo admite ${Object.keys(ESPERA).join(" o ")}`);
   test.skip(web.replace(/\/$/, "") !== WEB_DEV, "solo contra la web de dev");
   test.skip(salidaPrivada === "", "falta LIGHTHOUSE_SALIDA_PRIVADA");
   if (!fueraDelRepo(salidaPrivada)) throw new Error("LIGHTHOUSE_SALIDA_PRIVADA está dentro del repo");
@@ -109,8 +114,8 @@ test(`Lighthouse de ${RUTA} con sesión en dev`, async () => {
       for (const { name, value } of lista) localStorage.setItem(name, value);
     }, entradas);
     await pagina.goto(`${WEB_DEV}${RUTA}`);
-    await expect(ESPERA[RUTA]!(pagina)).toBeVisible({ timeout: 30_000 });
-    expect(new URL(pagina.url()).pathname).toBe(RUTA);
+    await expect(ESPERA[PANTALLA]!(pagina)).toBeVisible({ timeout: 30_000 });
+    expect(new URL(pagina.url()).pathname).toBe(CAMINO);
 
     await medir("movil", puerto);
     await medir("escritorio", puerto);
