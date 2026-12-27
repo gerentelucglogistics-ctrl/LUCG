@@ -145,7 +145,8 @@ def _eventos_del_dia(s: Session, cuenta_id: uuid.UUID, dia: date) -> Sequence[Ro
     return s.execute(_EVENTOS_DEL_DIA, parametros).all()
 
 
-def _guias(s: Session, cuenta_id: uuid.UUID, envios: list[uuid.UUID]) -> dict[uuid.UUID, str]:
+def guias_de(s: Session, cuenta_id: uuid.UUID, envios: list[uuid.UUID]) -> dict[uuid.UUID, str]:
+    """La guía con la que cada envío aparece en el cruce: la del aliado o, si no tiene, la de LUCG."""
     parametros = {"cuenta": cuenta_id, "tipo": _REFERENCIA_GUIA, "envios": envios}
     return {f.id: f.guia for f in s.execute(_GUIAS, parametros)}
 
@@ -184,7 +185,7 @@ def plataforma(s: Session, cuenta_id: uuid.UUID, dia: date) -> EstadoPlataforma:
         "dia": dia,
     }
     candidatos = list(s.execute(_CANDIDATOS, parametros).scalars())
-    guia_de = _guias(s, cuenta_id, candidatos)
+    guia_de = guias_de(s, cuenta_id, candidatos)
     en_archivos = set(s.execute(_GUIAS_DEL_DIA, {"cuenta": cuenta_id, "dia": dia}).scalars())
     facturable = facturable_por_fecha(s, cuenta_id)
     historias: list[tuple[Historia, tuple[Paso, ...] | str]] = []
@@ -270,7 +271,7 @@ def propios(s: Session, cuenta_id: uuid.UUID, dia: date) -> RegistrosPropios:
     eventos = [e for e in _eventos_del_dia(s, cuenta_id, dia) if e.actor_tipo != ActorTipo.CONECTOR]
     lecturas = s.execute(_LECTURAS, {"cuenta": cuenta_id, "inicio": inicio, "fin": fin}).all()
     envios = {f.envio_id for f in [*eventos, *lecturas] if f.envio_id is not None}
-    guia_de = _guias(s, cuenta_id, list(envios))
+    guia_de = guias_de(s, cuenta_id, list(envios))
 
     vistos: dict[str, Visto] = {}
     entregas: dict[str, Visto] = {}

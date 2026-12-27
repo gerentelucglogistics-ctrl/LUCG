@@ -93,12 +93,15 @@ def test_una_llegada_deja_sus_hechos_y_encola_con_su_motivo(
     assert encoladas == [(cuenta_imile, d, "ARCHIVO_LLEGADA") for d in hasta_ayer(sesion_lucg, DIA)]
 
 
-def test_un_dia_sin_nada_en_ninguna_fuente_no_estrena_medicion(
+def test_un_dia_sin_archivo_que_lo_cubra_queda_en_espera(
     sesion_lucg: Session, cuenta_imile: uuid.UUID, importar: Importar, cruzar: Cruzar
 ) -> None:
     cruzar(importar(cuenta_imile, [(guia_unica(), DIA)]).id)
 
-    assert mediciones(sesion_lucg, cuenta_imile) == [(DIA, 1, "SIN_DIFERENCIAS", 0)]
+    # Falta el archivo de llegadas: cada día hasta ayer se mide y espera.
+    assert mediciones(sesion_lucg, cuenta_imile) == [
+        (d, 1, "EN_ESPERA", 0) for d in hasta_ayer(sesion_lucg, DIA)
+    ]
 
 
 def test_una_importacion_fallida_con_libro_legible_deja_sus_hechos(

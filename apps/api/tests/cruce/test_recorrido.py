@@ -19,6 +19,9 @@ from tests.conftest import StorageFalso
 from tests.cruce.conftest import DIAS, Cruzar, Importar, guia_unica, mediciones
 from tests.fabricas import crear_cuenta, fijar_contexto
 
+# Con los dos tipos de archivo cubiertos y sin medir los días posteriores al archivo.
+pytestmark = pytest.mark.usefixtures("llegadas_cubiertas", "solo_dias_del_archivo")
+
 RUTA = "/api/v1/cruce/dias"
 Cabeceras = Callable[..., dict[str, str]]
 

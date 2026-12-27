@@ -1,76 +1,66 @@
-"""Medición de un día del cruce (ADR-038 §4); los originales los lee y guarda `archivos.py`.
+"""Medición de un día del cruce (ADR-038 §4): junta las fuentes, la comparación y el reconteo.
 
-Trabaja en la transacción de quien llama, con el contexto RLS ya fijado, y no confirma.
-Las tablas `cruce_*` son de solo inserción. Por ahora, solo ENTREGAS.
+Trabaja en la transacción de quien llama, con el contexto RLS ya fijado, y no confirma: las tres fuentes se
+leen con una sola foto si quien llama abre `diario.sesion_de_foto`. Las tablas `cruce_*` son de solo
+inserción, así que cada medición sale completa.
 """
 
 import json
 import uuid
-from collections.abc import Sequence
+from collections import defaultdict
+from collections.abc import Collection, Iterable, Sequence
 from dataclasses import asdict
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, time, timedelta
 from itertools import batched
+from typing import Any, Final
 
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from app.modules.cruce import fuentes
+from app.modules.cruce.avance import (
+    CAUSA_ERROR_PLATAFORMA,
+    DiaCruce,
+    Llave,
+    avance,
+    resultado_del_dia,
+)
+from app.modules.cruce.comparacion import Comparacion, EstadoCobertura, comparar
+from app.modules.cruce.reconteo_dia import EstadoReconteo, ReconteoDia, recontar_dia
 from app.modules.cruce.tipos import (
     Concepto,
     Diferencia,
     Medicion,
     Resultado,
     Situacion,
-)
-from app.modules.envios.estados import ActorTipo, EstadoOperativo, TipoEvento
-from app.modules.envios.pasos import (
-    LOTE_HISTORIAS,
-    HistoriaNoDerivable,
-    Paso,
-    facturable_por_fecha,
-    leer_historias,
-    pasos,
+    TipoArchivo,
+    Valores,
+    dia_de_ilegibles,
 )
 from app.modules.envios.plazos import BOGOTA
 from app.modules.recepcion.contenido import huella
 from app.modules.reportes import diario
 
-#: Tipo de la referencia externa con la que un envío de aliado guarda su guía.
-_REFERENCIA_GUIA = "guia_aliado"
+#: Cuántos días atrás desde hoy se recuentan los anteriores al inicio registrado (ADR-038). Valor inicial;
+#: el plan 17 lo ajusta con datos.
+DIAS_RECONTEO: Final = 35
 
-# --- la medición ----------------------------------------------------------------------------------------
+_VALORES = ("valor_archivo", "valor_plataforma", "valor_propio")
 
 _BLOQUEAR = text("select pg_advisory_xact_lock(hashtextextended(:llave, 0))")
-# La entrega de una guía es la más temprana entre todos los archivos (ADR-038 §2).
-_ENTREGADAS_SEGUN_ARCHIVOS = text(
-    "select guia, min(hora) as hora from app.cruce_hechos where cuenta_id = :cuenta and tipo = 'ENTREGAS'"
-    " and guia in (select guia from app.cruce_hechos where cuenta_id = :cuenta and tipo = 'ENTREGAS'"
-    "  and dia = :dia)"
-    " group by guia having (min(hora) at time zone 'America/Bogota')::date = :dia"
-)
-# Los envíos que pudieron quedar entregados ese día. `hora_servidor` solo recorta: nada se registra antes de
-# ocurrir (con un día de margen).
-_CON_ENTREGA_EL_DIA = text(
-    "select distinct v.envio_id from app.eventos v where v.cuenta_id = :cuenta"
-    " and v.tipo = any(cast(:tipos as app.tipo_evento[])) and v.hora_servidor >= :desde"
-    " and (coalesce(app.hora_efectiva(v), v.hora_servidor) at time zone 'America/Bogota')::date = :dia"
-)
-_ENVIOS_DE_GUIAS = text(
-    "select valor as guia, envio_id from app.referencias_externas"
-    " where cuenta_id = :cuenta and tipo = :tipo and valor = any(:guias)"
-)
-_GUIAS_DE_ENVIOS = text(
-    "select e.id, coalesce((select min(r.valor) from app.referencias_externas r"
-    "   where r.envio_id = e.id and r.tipo = :tipo), e.guia_lucg) as guia"
-    " from app.envios e where e.cuenta_id = :cuenta and e.id = any(:envios)"
+_INICIO = text(
+    "select dia from app.cruce_inicios where cuenta_id = :cuenta order by registrado_en desc, id desc limit 1"
 )
 _ULTIMA = text(
     "select numero, huella from app.cruce_mediciones where cuenta_id = :cuenta and dia = :dia"
     " order by numero desc limit 1"
 )
+# En `REPEATABLE READ` la foto es anterior al candado: si otra medición del día se confirmó entretanto, este
+# insert falla por serialización (pasajero) y el reintento ya la ve.
 _INSERTAR_MEDICION = text(
     "insert into app.cruce_mediciones (cuenta_id, dia, numero, huella, motivo, resultado, contenido,"
     " diferencias) values (:cuenta, :dia, :numero, :huella, :motivo, :resultado, cast(:contenido as jsonb),"
-    " :diferencias) returning id"
+    " :diferencias) on conflict (cuenta_id, dia, numero) do nothing returning id"
 )
 _INSERTAR_DIFERENCIA = text(
     "insert into app.cruce_diferencias (cuenta_id, medicion_id, dia, guia, concepto, situacion, envio_id,"
@@ -78,24 +68,58 @@ _INSERTAR_DIFERENCIA = text(
     " :situacion, :envio_id, cast(:valor_archivo as jsonb), cast(:valor_plataforma as jsonb),"
     " cast(:valor_propio as jsonb))"
 )
+_ARCHIVOS_LEIDOS = text(
+    "select id, importacion_id, tipo, sha256, cargado_en, primer_dia, ultimo_dia,"
+    " jsonb_array_length(ilegibles) > 0 as con_ilegibles from app.cruce_archivos"
+    " where cuenta_id = :cuenta and error is null order by cargado_en, leido_en"
+)
+# Nombrar los tipos deja usar el índice de `cruce_hechos` por día.
+_CON_HECHOS_DEL_DIA = text(
+    "select distinct archivo_id from app.cruce_hechos where cuenta_id = :cuenta"
+    " and tipo in ('LLEGADA', 'ENTREGAS') and dia = :dia"
+)
+# La versión vigente de cada causa: la que ninguna otra reemplaza (ADR-038 §6).
+_CAUSAS_VIGENTES = text(
+    "select dia, guia, concepto, situacion, causa, registrado_en from app.cruce_causas c"
+    " where c.cuenta_id = :cuenta and c.dia between :desde and :hasta"
+    " and not exists (select 1 from app.cruce_causas r where r.reemplaza_id = c.id)"
+)
+_LOGRADO = text("select exists (select 1 from app.cruce_logros where cuenta_id = :cuenta)")
+_ULTIMAS_DESDE = text(
+    "select distinct on (dia) id, dia, resultado,"
+    " coalesce((contenido ->> 'hubo_operacion')::boolean, false) as hubo_operacion"
+    " from app.cruce_mediciones where cuenta_id = :cuenta and dia between :desde and :hasta"
+    " order by dia, numero desc"
+)
+_LLAVES_DE_MEDICIONES = text(
+    "select medicion_id, guia, concepto, situacion from app.cruce_diferencias"
+    " where cuenta_id = :cuenta and medicion_id = any(:mediciones)"
+)
+_CORREGIDOS = text(
+    "select dia, max(corregido_en) as corregido_en from app.cruce_errores_corregidos"
+    " where cuenta_id = :cuenta group by dia"
+)
+_GUARDAR_LOGRO = text(
+    "insert into app.cruce_logros (cuenta_id, completado_el, inicio) values (:cuenta, :completado, :inicio)"
+    " on conflict (cuenta_id) do nothing"
+)
 
 
 def medir_dia(s: Session, cuenta_id: uuid.UUID, dia: date, *, motivo: str) -> bool:
     """Compara el día y guarda una medición nueva solo si cambió (ADR-015). True si la guardó.
 
-    Hoy y los días futuros no se miden. La primera medición de un día lleva el motivo PRIMERA.
+    Hoy y los días futuros no se miden. La primera medición de un día lleva el motivo PRIMERA. Un día sin
+    cubrir queda EN_ESPERA y sin diferencias. Al completar los diez días guarda el logro.
     """
-    if dia >= diario.hora_de_la_base(s).astimezone(BOGOTA).date():
+    hoy = diario.hora_de_la_base(s).astimezone(BOGOTA).date()
+    if dia >= hoy:
         return False
     s.execute(_BLOQUEAR, {"llave": f"cruce:{cuenta_id}:{dia.isoformat()}"})
-    medicion = _comparar(s, cuenta_id, dia)
+    medicion = _medir(s, cuenta_id, dia, hoy)
     diferencias = [asdict(d) for d in medicion.diferencias]
     nueva = huella({"contenido": medicion.contenido, "diferencias": diferencias})
     ultima = s.execute(_ULTIMA, {"cuenta": cuenta_id, "dia": dia}).one_or_none()
     if ultima is not None and ultima.huella == nueva:
-        return False
-    # Sin nada en ninguna fuente, el día no estrena medición: todavía no se sabe si está cubierto.
-    if ultima is None and not diferencias and not any(medicion.contenido["entregas"].values()):
         return False
     id_ = s.execute(
         _INSERTAR_MEDICION,
@@ -109,8 +133,10 @@ def medir_dia(s: Session, cuenta_id: uuid.UUID, dia: date, *, motivo: str) -> bo
             "contenido": json.dumps(medicion.contenido),
             "diferencias": len(diferencias),
         },
-    ).scalar_one()
-    if diferencias:
+    ).scalar_one_or_none()
+    if id_ is None:
+        return False
+    for lote in batched(diferencias, 1000):
         s.execute(
             _INSERTAR_DIFERENCIA,
             [
@@ -122,118 +148,213 @@ def medir_dia(s: Session, cuenta_id: uuid.UUID, dia: date, *, motivo: str) -> bo
                     # Sin valor es NULL de SQL: la 0032 rechaza el `null` de JSON.
                     **{k: None if d[k] is None else json.dumps(d[k]) for k in _VALORES},
                 }
-                for d in diferencias
+                for d in lote
             ],
         )
+    registrar_logro(s, cuenta_id, hoy - timedelta(days=1))
     return True
 
 
-_VALORES = ("valor_archivo", "valor_plataforma", "valor_propio")
+def _medir(s: Session, cuenta_id: uuid.UUID, dia: date, hoy: date) -> Medicion:
+    comparacion = comparar(
+        dia,
+        fuentes.archivos_del_dia(s, cuenta_id, dia),
+        fuentes.plataforma(s, cuenta_id, dia),
+        fuentes.propios(s, cuenta_id, dia),
+    )
+    inicio: date | None = s.execute(_INICIO, {"cuenta": cuenta_id}).scalar_one_or_none()
+    cubierto = comparacion.cobertura.estado is EstadoCobertura.CUBIERTO
+    desde_el_inicio = inicio is not None and dia >= inicio
+    reconteo: ReconteoDia | None = None
+    if cubierto:
+        reconteo = ReconteoDia(EstadoReconteo.PENDIENTE)
+        if desde_el_inicio or dia >= hoy - timedelta(days=DIAS_RECONTEO):
+            reconteo = recontar_dia(s, cuenta_id, dia)
+    pendiente = reconteo is not None and reconteo.estado is EstadoReconteo.PENDIENTE
+    en_espera = not cubierto or (pendiente and desde_el_inicio)
 
-
-def _comparar(s: Session, cuenta_id: uuid.UUID, dia: date) -> Medicion:
-    archivo = {
-        f.guia: f.hora for f in s.execute(_ENTREGADAS_SEGUN_ARCHIVOS, {"cuenta": cuenta_id, "dia": dia})
-    }
-    filtros = {"cuenta": cuenta_id, "tipo": _REFERENCIA_GUIA, "guias": list(archivo)}
-    envio_de = {f.guia: f.envio_id for f in s.execute(_ENVIOS_DE_GUIAS, filtros)}
-    candidatos = s.execute(
-        _CON_ENTREGA_EL_DIA,
-        {
-            "cuenta": cuenta_id,
-            "tipos": [TipoEvento.IMILE_ENTREGA, TipoEvento.INTENTO_EXITOSO, TipoEvento.CORRECCION],
-            "desde": datetime.combine(dia - timedelta(days=1), datetime.min.time(), BOGOTA),
-            "dia": dia,
-        },
-    ).scalars()
-    envios = list({*candidatos, *envio_de.values()})
-
-    guia_de: dict[uuid.UUID, str] = {}
-    entregados: dict[str, tuple[uuid.UUID, Paso]] = {}
-    estado_de: dict[str, str] = {}
-    sin_historia: dict[str, tuple[uuid.UUID, str]] = {}
-    facturable = facturable_por_fecha(s, cuenta_id)
-    for lote in batched(envios, LOTE_HISTORIAS):
-        consulta = {"cuenta": cuenta_id, "tipo": _REFERENCIA_GUIA, "envios": list(lote)}
-        guia_de.update((f.id, f.guia) for f in s.execute(_GUIAS_DE_ENVIOS, consulta))
-        # La guía con la que el envío sale en los archivos manda sobre sus otras referencias.
-        guia_de.update((envio, guia) for guia, envio in envio_de.items() if envio in guia_de)
-        for historia in leer_historias(s, lote):
-            guia = guia_de[historia.envio_id]
-            try:
-                todos = pasos(historia, facturable)
-            except HistoriaNoDerivable as err:
-                sin_historia[guia] = (historia.envio_id, err.tipo)
-                continue
-            if todos:
-                estado_de[guia] = todos[-1].despues.estado or ""
-            entrega = _entrega_vigente(todos)
-            if entrega is not None and entrega.hecho_en.astimezone(BOGOTA).date() == dia:
-                entregados[guia] = (historia.envio_id, entrega)
-
-    diferencias: list[Diferencia] = []
-    for guia in sorted({*archivo, *entregados, *sin_historia}):
-        hora = archivo.get(guia)
-        valor_archivo = None if hora is None else [{"hora": hora.astimezone(BOGOTA).isoformat()}]
-        if guia in sin_historia:
-            envio_id, tipo = sin_historia[guia]
-            diferencias.append(
-                _de_entregas(guia, Situacion.HISTORIA_ILEGIBLE, envio_id, valor_archivo, [{"error": tipo}])
-            )
-        elif guia not in entregados:
-            existente = envio_de.get(guia)
-            situacion = (
-                Situacion.ARCHIVO_SIN_PLATAFORMA
-                if existente is None
-                else Situacion.IMILE_ENTREGADA_PLATAFORMA_NO
-            )
-            valor: list[dict[str, str | None]] | None = None
-            if existente is not None:
-                valor = [{"estado": estado_de.get(guia)}]
-            diferencias.append(_de_entregas(guia, situacion, existente, valor_archivo, valor))
-        elif guia not in archivo:
-            diferencias.append(_solo_en_la_plataforma(guia, *entregados[guia]))
-    contenido = {
-        "dia": dia.isoformat(),
-        "entregas": {"archivo": len(archivo), "plataforma": len(entregados)},
-    }
-    resultado = Resultado.POR_EXPLICAR if diferencias else Resultado.SIN_DIFERENCIAS
+    del_reconteo = [] if reconteo is None else _del_reconteo(s, cuenta_id, reconteo)
+    diferencias = agrupar([*comparacion.diferencias, *del_reconteo])
+    resultado = resultado_del_dia(
+        en_espera=en_espera,
+        hubo_operacion=comparacion.hubo_operacion,
+        diferencias=[(d.guia, d.concepto, d.situacion) for d in diferencias],
+        causas={llave: causa for _, llave, causa, _ in _causas(s, cuenta_id, dia, dia)},
+    )
+    contenido = _contenido(s, cuenta_id, dia, comparacion, reconteo, en_espera=en_espera)
     return Medicion(resultado, tuple(diferencias), contenido)
 
 
-def _entrega_vigente(todos: Sequence[Paso]) -> Paso | None:
-    """El paso que dejó el envío ENTREGADO. Una CORRECCION que lo saca de ahí deshace la entrega, se
-    registre cuando se registre."""
-    entrega: Paso | None = None
-    for p in todos:
-        antes, despues = p.antes.estado, p.despues.estado
-        if p.conflicto:
-            continue
-        if despues == EstadoOperativo.ENTREGADO and antes != EstadoOperativo.ENTREGADO:
-            entrega = p
-        elif p.evento.tipo is TipoEvento.CORRECCION and despues != EstadoOperativo.ENTREGADO:
-            entrega = None
-    return entrega
+def _del_reconteo(s: Session, cuenta_id: uuid.UUID, reconteo: ReconteoDia) -> list[Diferencia]:
+    guia_de = fuentes.guias_de(s, cuenta_id, list({d.envio_id for d in reconteo.diferencias}))
+    return [
+        Diferencia(
+            guia_de.get(d.envio_id, d.guia_lucg),
+            Concepto.RECONTEO,
+            Situacion.RECONTEO_NO_COINCIDE,
+            d.envio_id,
+            None,
+            [{"total": d.total, "situacion": d.situacion}],
+            None,
+        )
+        for d in reconteo.diferencias
+    ]
 
 
-def _de_entregas(
-    guia: str,
-    situacion: Situacion,
-    envio_id: uuid.UUID | None,
-    valor_archivo: list[dict[str, str]] | None,
-    valor_plataforma: list[dict[str, str | None]] | None,
-) -> Diferencia:
-    return Diferencia(
-        guia, Concepto.ENTREGAS, situacion, envio_id, valor_archivo, valor_plataforma, valor_propio=None
-    )
+def agrupar(diferencias: Iterable[Diferencia]) -> list[Diferencia]:
+    """Una por (guía, concepto, situación), ordenadas así, con las listas `valor_*` unidas sin descartar
+    ningún valor. Barajar la entrada no cambia la salida."""
+    grupos: defaultdict[tuple[str, str, str], list[Diferencia]] = defaultdict(list)
+    for d in diferencias:
+        grupos[d.guia, d.concepto, d.situacion].append(d)
+    salida = []
+    for _, grupo in sorted(grupos.items()):
+        primera = grupo[0]
+        salida.append(
+            Diferencia(
+                primera.guia,
+                primera.concepto,
+                primera.situacion,
+                min((d.envio_id for d in grupo if d.envio_id is not None), default=None),
+                _unir([d.valor_archivo for d in grupo]),
+                _unir([d.valor_plataforma for d in grupo]),
+                _unir([d.valor_propio for d in grupo]),
+            )
+        )
+    return salida
 
 
-def _solo_en_la_plataforma(guia: str, envio_id: uuid.UUID, entrega: Paso) -> Diferencia:
-    """Entregada ese día en la plataforma y en ningún archivo: desde la app o por otra vía."""
-    en_la_app = entrega.evento.tipo is TipoEvento.INTENTO_EXITOSO and entrega.evento.actor_tipo is (
-        ActorTipo.USUARIO
-    )
-    situacion = Situacion.APP_SIN_ARCHIVO if en_la_app else Situacion.PLATAFORMA_SIN_ARCHIVO
-    hora = entrega.hecho_en.astimezone(BOGOTA).isoformat()
-    valor: list[dict[str, str | None]] = [{"estado": EstadoOperativo.ENTREGADO.value, "hora": hora}]
-    return _de_entregas(guia, situacion, envio_id, None, valor)
+def _unir(listas: Sequence[Valores]) -> Valores:
+    if all(v is None for v in listas):
+        return None
+
+    def orden(valor: dict[str, Any]) -> tuple[str, int, str]:
+        # Las filas de un archivo, por número y no como texto (la 9 antes que la 10).
+        return str(valor.get("archivo", "")), valor.get("fila", 0), json.dumps(valor, sort_keys=True)
+
+    return sorted((valor for lista in listas if lista for valor in lista), key=orden)
+
+
+def _contenido(
+    s: Session,
+    cuenta_id: uuid.UUID,
+    dia: date,
+    comparacion: Comparacion,
+    reconteo: ReconteoDia | None,
+    *,
+    en_espera: bool,
+) -> dict[str, Any]:
+    """Lo que la medición guarda además de sus diferencias. Nada depende del momento en que se mide."""
+    return {
+        "dia": dia.isoformat(),
+        "totales": {concepto: asdict(total) for concepto, total in comparacion.totales.items()},
+        "cobertura": {
+            "estado": comparacion.cobertura.estado,
+            "faltan": list(comparacion.cobertura.faltan),
+        },
+        "archivos": _archivos_usados(s, cuenta_id, dia),
+        "entregas_sin_hoja": comparacion.entregas_sin_hoja,
+        "hubo_operacion": comparacion.hubo_operacion,
+        # None: con la cobertura incompleta no se recuenta.
+        "reconteo": None if reconteo is None else reconteo.estado,
+        "en_espera": en_espera,
+    }
+
+
+def _archivos_usados(s: Session, cuenta_id: uuid.UUID, dia: date) -> list[dict[str, str]]:
+    """Los originales de los que sale algo de `dia`: los que trajeron primero algún hecho suyo, los que tienen
+    filas ilegibles que caen ese día y, por tipo, el primero que lo cubre.
+
+    No entran los demás: cada archivo acumulado que se carga después abarca los días viejos, y con todos en la
+    lista cada carga repetiría la medición de cada día.
+    """
+    cuenta = {"cuenta": cuenta_id, "dia": dia}
+    leidos = s.execute(_ARCHIVOS_LEIDOS, cuenta).all()
+    usados = set(s.execute(_CON_HECHOS_DEL_DIA, cuenta).scalars())
+    usados |= {
+        a.id for a in leidos if a.con_ilegibles and dia_de_ilegibles(a.ultimo_dia, a.cargado_en) == dia
+    }
+    cierre = datetime.combine(dia + timedelta(days=1), time.min, BOGOTA)
+    for tipo in TipoArchivo:
+        llegan = [
+            a
+            for a in leidos
+            if a.tipo == tipo and a.cargado_en >= cierre and a.ultimo_dia and a.ultimo_dia >= dia
+        ]
+        abarcan = [a for a in llegan if a.primer_dia <= dia]
+        usados |= {a.id for a in (abarcan or llegan)[:1]}
+    return [
+        {
+            "importacion_id": str(a.importacion_id),
+            "tipo": a.tipo,
+            "sha256": a.sha256,
+            "cargado_en": a.cargado_en.astimezone(BOGOTA).isoformat(),
+        }
+        for a in leidos
+        if a.id in usados
+    ]
+
+
+def _causas(
+    s: Session, cuenta_id: uuid.UUID, desde: date, hasta: date
+) -> list[tuple[date, Llave, str, datetime]]:
+    filtros = {"cuenta": cuenta_id, "desde": desde, "hasta": hasta}
+    return [
+        (f.dia, (f.guia, f.concepto, f.situacion), f.causa, f.registrado_en)
+        for f in s.execute(_CAUSAS_VIGENTES, filtros)
+    ]
+
+
+# --- los días seguidos ----------------------------------------------------------------------------------
+
+
+def dias_para_avance(s: Session, cuenta_id: uuid.UUID, desde: date, hasta: date) -> list[DiaCruce]:
+    """La medición vigente de cada día entre `desde` y `hasta`, vista con las causas vigentes.
+
+    El error de un día sale de **todas** sus causas cuya última versión es ERROR_PLATAFORMA, esté o no la
+    diferencia en la medición vigente (ADR-038 §6): arreglar el fallo no borra el reinicio.
+    """
+    filtros = {"cuenta": cuenta_id, "desde": desde, "hasta": hasta}
+    medidos = s.execute(_ULTIMAS_DESDE, filtros).all()
+    llaves: defaultdict[uuid.UUID, list[Llave]] = defaultdict(list)
+    ids = [m.id for m in medidos]
+    for f in s.execute(_LLAVES_DE_MEDICIONES, {"cuenta": cuenta_id, "mediciones": ids}):
+        llaves[f.medicion_id].append((f.guia, f.concepto, f.situacion))
+    causas: defaultdict[date, dict[Llave, str]] = defaultdict(dict)
+    error_desde: dict[date, datetime] = {}
+    for dia, llave, causa, registrado_en in _causas(s, cuenta_id, desde, hasta):
+        causas[dia][llave] = causa
+        if causa == CAUSA_ERROR_PLATAFORMA:
+            error_desde[dia] = max(registrado_en, error_desde.get(dia, registrado_en))
+    return [
+        DiaCruce(
+            m.dia,
+            resultado_del_dia(
+                en_espera=m.resultado == Resultado.EN_ESPERA,
+                hubo_operacion=m.hubo_operacion,
+                diferencias=llaves[m.id],
+                causas=causas[m.dia],
+            ),
+            m.hubo_operacion,
+            _sin_causa(llaves[m.id], causas[m.dia]),
+            error_desde.get(m.dia),
+        )
+        for m in medidos
+    ]
+
+
+def _sin_causa(llaves: Collection[Llave], causas: dict[Llave, str]) -> int:
+    return sum(llave not in causas for llave in llaves)
+
+
+def registrar_logro(s: Session, cuenta_id: uuid.UUID, hasta: date) -> None:
+    """Guarda cuándo se completaron los diez días seguidos, si ya pasó y no estaba guardado. No se retira
+    (ADR-038 §7)."""
+    inicio: date | None = s.execute(_INICIO, {"cuenta": cuenta_id}).scalar_one_or_none()
+    if inicio is None or s.execute(_LOGRADO, {"cuenta": cuenta_id}).scalar_one():
+        return
+    corregidos = {f.dia: f.corregido_en for f in s.execute(_CORREGIDOS, {"cuenta": cuenta_id})}
+    dias = dias_para_avance(s, cuenta_id, inicio, hasta)
+    completado = avance(dias, inicio, corregidos, hasta=hasta).completado_el
+    if completado is not None:
+        s.execute(_GUARDAR_LOGRO, {"cuenta": cuenta_id, "completado": completado, "inicio": inicio})

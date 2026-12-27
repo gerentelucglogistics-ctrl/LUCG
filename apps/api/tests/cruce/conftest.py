@@ -7,7 +7,8 @@ tareas que encola el worker, con los mismos argumentos.
 import uuid
 from collections.abc import Callable, Iterator
 from contextlib import nullcontext
-from datetime import date
+from datetime import date, datetime, timedelta
+from typing import Any
 
 import pytest
 from procrastinate.testing import InMemoryConnector
@@ -16,6 +17,9 @@ from sqlalchemy.orm import Session
 
 from app.jobs import worker
 from app.modules.conectores.imile.esquemas import ImportacionOut
+from app.modules.cruce import archivos
+from app.modules.cruce.tipos import TipoArchivo
+from app.modules.envios.plazos import BOGOTA
 from app.modules.reportes import diario
 from tests.conectores.imile.conftest import importar_bytes, libro_de, valores_fila
 
@@ -86,3 +90,53 @@ def mediciones(s: Session, cuenta: uuid.UUID) -> list[tuple[date, int, str, int]
         " order by dia, numero"
     )
     return [tuple(f) for f in s.execute(sql, {"c": cuenta})]
+
+
+def archivo_vacio(
+    s: Session,
+    cuenta: uuid.UUID,
+    tipo: TipoArchivo,
+    desde: date,
+    hasta: date,
+    cargado: datetime | None = None,
+) -> None:
+    """Un original leído que va de `desde` a `hasta` sin hechos; cargado, si no se dice, más adelante."""
+    importacion = s.execute(
+        text(
+            "insert into app.importaciones (cuenta_id, tipo, origen, sha256, nombre_archivo, ruta_storage,"
+            " estado) values (:c, :t, 'CLI', :h, 'x.xlsx', :r, 'COMPLETADA') returning id"
+        ),
+        {"c": cuenta, "t": tipo.value, "h": uuid.uuid4().hex * 2, "r": f"prueba/{uuid.uuid4()}"},
+    ).scalar_one()
+    s.execute(
+        text(
+            "insert into app.cruce_archivos (cuenta_id, importacion_id, tipo, sha256, cargado_en, filas,"
+            " primer_dia, ultimo_dia) values (:c, :i, :t, repeat('b', 64), :cargado, 0, :p, :u)"
+        ),
+        {
+            "c": cuenta,
+            "i": importacion,
+            "t": tipo.value,
+            "cargado": cargado or datetime.now(BOGOTA) + timedelta(days=15),
+            "p": desde,
+            "u": hasta,
+        },
+    )
+
+
+@pytest.fixture
+def llegadas_cubiertas(sesion_lucg: Session, cuenta_imile: uuid.UUID) -> None:
+    """Un archivo de llegadas sin filas sobre `DIAS`: sin él, un día con solo entregas queda en espera."""
+    archivo_vacio(sesion_lucg, cuenta_imile, TipoArchivo.LLEGADA, DIAS[0], DIAS[-1])
+
+
+@pytest.fixture
+def solo_dias_del_archivo(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Se miden los días hasta el último del archivo, no hasta ayer: los de después quedarían en espera."""
+    real = archivos.dias_afectados
+
+    def _acotados(s: Session, cuenta: uuid.UUID, *, ultimo_dia: date | None, **kw: Any) -> list[date]:
+        dias = real(s, cuenta, ultimo_dia=ultimo_dia, **kw)
+        return [d for d in dias if ultimo_dia is None or d <= ultimo_dia]
+
+    monkeypatch.setattr(archivos, "dias_afectados", _acotados)
