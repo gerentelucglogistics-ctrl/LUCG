@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="es-CO">
+<head>
+<meta charset="utf-8">
+<title>Guía de bodega</title>
+</head>
+<body>
+<header class="encabezado">
+  <img data-logo alt="LUCG LOGISTICS">
+  <div>
+    <h1>Guía de bodega</h1>
+    <p class="nota" data-version></p>
+  </div>
+</header>
+
+<p style="margin-bottom: 24px">Lo que haces en un día, en orden. Cada número de una captura es el paso que se explica a su lado o encima. Las capturas tienen datos de práctica. Las pantallas están en el menú, en «Bodega» y «Rutas».</p>
+
+<section>
+  <h2>1. Clasifica los bultos</h2>
+  <div class="paso">
+    <p class="accion"><span class="numero">1</span><strong>Abre «Clasificar» y escanea cada bulto recibido.</strong></p>
+    <p>Con el lector, o escribe el código y pulsa Enter. También sirve «Usar cámara».</p>
+    <p class="accion"><span class="numero">2</span><strong>Revisa la zona y toca «Confirmar zona».</strong></p>
+    <p>La zona propuesta ya viene marcada. Si el bulto va a otra, cámbiala antes. Los bultos de IMILE se leen con su propio código: no les pongas etiqueta LUCG.</p>
+    <figure data-captura="clasificar" data-marcas="1,2"><img src="capturas/clasificar.png" alt="Pantalla Clasificar con el código leído, la zona y el botón Confirmar zona"></figure>
+  </div>
+</section>
+
+<section>
+  <h2>2. Arma la hoja de ruta</h2>
+  <div class="paso">
+    <p>Coordinación crea la hoja. Tú la abres en «Hojas de ruta» y le pones los bultos.</p>
+    <p class="accion"><span class="numero">1</span><strong>Escanea cada bulto que sale con ese repartidor.</strong></p>
+    <p>Al leerlo queda en la hoja. Espera «Bulto asignado a esta hoja.» antes del siguiente. Si dice otra cosa, aparta el bulto y avisa a coordinación.</p>
+    <figure data-captura="asignar" data-marcas="1"><img src="capturas/asignar.png" alt="Campo de lectura de la hoja de ruta y el aviso Bulto asignado a esta hoja"></figure>
+  </div>
+  <div class="paso lado">
+    <div>
+      <p class="accion"><span class="numero">2</span><strong>Cuando el vehículo se vaya, toca «Registrar salida».</strong></p>
+      <p>Antes, confirma con el repartidor que ya recibió sus bultos en la app. Después de la salida no se cambia el vehículo.</p>
+    </div>
+    <figure data-captura="salida" data-marcas="2"><img src="capturas/salida.png" alt="Botón Registrar salida de la hoja de ruta"></figure>
+  </div>
+</section>
+
+<section>
+  <h2>3. Recibe lo que vuelve</h2>
+  <div class="paso">
+    <p class="accion"><span class="numero">1</span><strong>Abre la hoja, ve a «Cierre de ruta» y escanea todo lo que vuelve.</strong></p>
+    <p>Todo lo que no se entregó vuelve a bodega. Si ves un aviso de que el teléfono no ha sincronizado, pide al repartidor que abra la app con señal antes de escanear.</p>
+    <figure data-captura="retorno" data-marcas="1"><img src="capturas/retorno.png" alt="Cierre de ruta con sus cifras y el campo Bulto que vuelve"></figure>
+  </div>
+  <div class="paso">
+    <p class="accion"><span class="numero">2</span><strong>Toca «Registrar regreso».</strong></p>
+    <p>Se activa cuando no queda ningún bulto por resolver. Si un bulto no aparece, avisa a coordinación: es quien lo marca como faltante.</p>
+    <figure data-captura="regreso" data-marcas="2"><img src="capturas/regreso.png" alt="Regreso del vehículo con un bulto por resolver y el botón Registrar regreso"></figure>
+  </div>
+</section>
+
+<section>
+  <h2>4. Cuenta el inventario</h2>
+  <div class="paso lado">
+    <div>
+      <p class="accion"><span class="numero">1</span><strong>Abre «Inventario» y toca «Abrir conteo».</strong></p>
+      <p>Elige la bodega y qué se cuenta: toda, una cuenta o una zona. Si ya hay un conteo abierto, entra a ese.</p>
+    </div>
+    <figure data-captura="abrir-conteo" data-marcas="1"><img src="capturas/abrir-conteo.png" alt="Diálogo Abrir conteo con la bodega, el alcance, la cuenta y el botón Abrir conteo"></figure>
+  </div>
+  <div class="paso">
+    <p class="accion"><span class="numero">2</span><strong>Recorre los estantes y escanea cada bulto que veas.</strong></p>
+    <p>Un bulto leído dos veces sale como «Ya leído» y no cuenta doble. Al terminar, <strong>avisa a coordinación: es quien cierra el conteo.</strong></p>
+    <figure data-captura="contar" data-marcas="2"><img src="capturas/contar.png" alt="Conteo abierto con el campo de lectura y las últimas lecturas"></figure>
+  </div>
+</section>
+
+<section>
+  <h2>5. Retenidos</h2>
+  <div class="paso lado">
+    <div>
+      <p class="accion"><span class="numero">1</span><strong>Si un bulto no debe salir, toca «Retener».</strong></p>
+      <p>El botón está en «Clasificar», al leer el bulto. Elige el motivo y escribe qué viste, sin nombres ni datos personales. Con «Otro motivo» la observación es obligatoria.</p>
+    </div>
+    <figure data-captura="retener" data-marcas="1"><img src="capturas/retener.png" alt="Diálogo Retener envío con el motivo, la observación, la foto opcional y el botón Retener"></figure>
+  </div>
+  <div class="paso">
+    <p>En «Retenidos» ves qué está retenido, por qué y desde cuándo. Sepáralo en bodega. Solo coordinación lo libera.</p>
+    <figure data-captura="retenidos" data-marcas=""><img src="capturas/retenidos.png" alt="Lista de retenidos con la guía, el bulto, el motivo y la fecha"></figure>
+  </div>
+</section>
+
+<section>
+  <h2>Si algo falla</h2>
+  <div class="paso">
+    <ul>
+      <li><strong>Sin señal:</strong> la consola necesita conexión y las lecturas no se guardan. Espera a que vuelva y lee de nuevo.</li>
+      <li><strong>No puedes entrar:</strong> revisa tu correo y tu contraseña. Si sigue igual, avisa a coordinación.</li>
+      <li><strong>Un código no se reconoce:</strong> vuelve a leer el rótulo. Si el lector cambia letras o guiones, revisa que esté en el idioma del teclado. Si sigue igual, aparta el bulto y avisa a coordinación.</li>
+    </ul>
+    <p>Teléfono de coordinación: ______________________</p>
+  </div>
+</section>
+</body>
+</html>

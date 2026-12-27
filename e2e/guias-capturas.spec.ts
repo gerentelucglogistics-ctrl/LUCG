@@ -3,14 +3,16 @@ import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import type { Locator, Page } from "@playwright/test";
+import type { Browser, Locator, Page } from "@playwright/test";
 import { expect } from "./bypass";
 import { entrega, novedadAusente, rutaIniciada, custodia, subirComoRepartidor, telefonoDelRepartidor } from "./cierre-ruta-datos";
 import { apiConSesion, haySesion, testConSesion as test } from "./consola";
 import { importar, type Fila } from "./cruce-datos";
 import { registrarSalida } from "./driver-entrega-datos";
+import { contextoConSesion, sesionDe, type DestinoDriver } from "./driver-sesion";
 import { escribir, hoyBogota } from "./recepcion-datos";
-import { asignarPorApi, crearHojaPorApi, elegir, fechaBogota, leerConLector, subirRelacion, type CorridaRutas } from "./rutas-datos";
+import { asignarPorApi, crearHojaPorApi, elegir, fechaBogota, leerConLector, subirRelacion, type CorridaRutas, type Credenciales } from "./rutas-datos";
+import { sesionPorApi } from "./sesion";
 
 // Capturas de las guías en PDF (D-11; plan 04.4-22). Cada recorte queda en docs/guias/<rol>/capturas como PNG a 2x y un
 // JSON con su tamaño en px de CSS, el texto más pequeño, el texto visible y la caja de cada control: con eso
@@ -23,6 +25,7 @@ import { asignarPorApi, crearHojaPorApi, elegir, fechaBogota, leerConLector, sub
 
 const WEB = process.env.BASE_URL_WEB ?? "http://localhost:5173";
 const API = process.env.BASE_URL_API ?? "";
+const DRIVER = process.env.BASE_URL_DRIVER ?? "http://localhost:5174";
 const LOCAL = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?(\/|$)/;
 const RAIZ = path.resolve(__dirname, "..");
 
@@ -140,6 +143,8 @@ const alFinal = (tabla: Locator) =>
 
 const principal = (page: Page) => page.getByRole("main");
 const titulo = (page: Page, nombre: string | RegExp) => principal(page).getByRole("heading", { level: 1, name: nombre });
+/** El rótulo del campo de lectura: entra en la zona para que no quede cortado. */
+const rotuloCodigo = (page: Page) => page.getByText("Código del bulto o guía", { exact: true });
 const boton = (donde: Page | Locator, nombre: string | RegExp) => donde.getByRole("button", { name: nombre, exact: true });
 
 async function ir(page: Page, ruta: string, h1: string | RegExp) {
@@ -216,7 +221,7 @@ async function asegurarCuenta(page: Page, nombre: string, tipo: "DIRECTO" | "ALI
 }
 
 /** `n` envíos de la tienda recibidos y clasificados en bodega, listos para una hoja. El primero es contra entrega. */
-async function enviosEnBodega(page: Page, cuentaId: string, n: number) {
+async function enviosEnBodega(page: Page, cuentaId: string, n: number, clasificar = true) {
   const marca = Date.now().toString(36).toUpperCase().slice(-5);
   const codigos = Array.from({ length: n }, (_, i) => `TIENDA-${marca}-${i + 1}`);
   const filas = [
@@ -240,12 +245,14 @@ async function enviosEnBodega(page: Page, cuentaId: string, n: number) {
     const envioId = resuelto.candidatos[0]!.envio_id;
     const envio = await apiConSesion<{ bultos: { id: string }[] }>(page, "GET", `/api/v1/envios/${envioId}`);
     const bultoId = envio.bultos[0]!.id;
-    const zona = await apiConSesion<{ zona_propuesta: { id: string } }>(page, "GET", `/api/v1/bodega/envios/${envioId}/zona`);
-    await escribir(page, "POST", "/api/v1/bodega/clasificaciones", {
-      bulto_id: bultoId,
-      zona_id: zona.zona_propuesta.id,
-      hora_dispositivo: new Date().toISOString(),
-    });
+    if (clasificar) {
+      const zona = await apiConSesion<{ zona_propuesta: { id: string } }>(page, "GET", `/api/v1/bodega/envios/${envioId}/zona`);
+      await escribir(page, "POST", "/api/v1/bodega/clasificaciones", {
+        bulto_id: bultoId,
+        zona_id: zona.zona_propuesta.id,
+        hora_dispositivo: new Date().toISOString(),
+      });
+    }
     envios.push({ envioId, bultoId, codigo });
   }
   return envios;
@@ -366,12 +373,28 @@ async function prepararConteo(page: Page, practica: string, rotulos: string[]): 
   return new URL(page.url()).pathname.split("/").pop()!;
 }
 
+/** Carpeta con lo que deja la siembra (archivos de IMILE y rótulos), fuera del repo. */
+const tmp = () => path.join(os.tmpdir(), "lucg-guias");
+
+/** La cuenta directa de práctica: un solo intento, cobro contra entrega y sin fotos ni firma obligatorias. */
+const asegurarTienda = (page: Page) =>
+  asegurarCuenta(page, CUENTA_TIENDA, "DIRECTO", {
+    intentos_max: 1,
+    recaudo_permitido: true,
+    evidencias_requeridas: [],
+    receptores_permitidos: ["DESTINATARIO"],
+  });
+
+const soloLocal = () => {
+  test.skip(![WEB, API, DRIVER].every((u) => LOCAL.test(u)), "las capturas solo se toman contra la base local (nunca dev)");
+  test.skip(!haySesion(), "sin sesión de e2e (el setup se omitió por falta de variables)");
+};
+
 test.describe("coordinacion", () => {
   test.describe.configure({ mode: "serial" });
 
   const ROL = "coordinacion";
   const ayer = fechaBogota(-1);
-  const tmp = () => path.join(os.tmpdir(), "lucg-guias");
   let practica: string;
   let tienda: string;
   let cruce: string;
@@ -379,8 +402,7 @@ test.describe("coordinacion", () => {
   let conteo: string;
 
   test.beforeEach(async ({ page }) => {
-    test.skip(!LOCAL.test(WEB) || !LOCAL.test(API), "las capturas solo se toman contra la base local (nunca dev)");
-    test.skip(!haySesion(), "sin sesión de e2e (el setup se omitió por falta de variables)");
+    soloLocal();
     // Alta: los recortes y los diálogos caben sin desplazar.
     await page.setViewportSize({ width: 1024, height: 1600 });
   });
@@ -391,12 +413,7 @@ test.describe("coordinacion", () => {
     sembrar(tmp());
     await page.goto("/consola");
     practica = await cuentaPorNombre(page, CUENTA_PRACTICA);
-    tienda = await asegurarCuenta(page, CUENTA_TIENDA, "DIRECTO", {
-      intentos_max: 1,
-      recaudo_permitido: true,
-      evidencias_requeridas: [],
-      receptores_permitidos: ["DESTINATARIO"],
-    });
+    tienda = await asegurarTienda(page);
     rutas = await prepararRutas(page, tienda);
     cruce = await prepararCruce(page, ayer);
     const rotulos = fs.readFileSync(path.join(tmp(), "rotulos.txt"), "utf8").split("\n").slice(0, 3);
@@ -529,5 +546,139 @@ test.describe("coordinacion", () => {
     const guardar = boton(dialogo, "Guardar causa");
     const desde = [dialogo.getByText("Causa", { exact: true }), boton(dialogo, "Volver"), guardar];
     await capturar(page, ROL, "causa", [...desde, dialogo.getByLabel("Qué pasó")], [{ el: guardar, lado: "izquierda" }], 12);
+  });
+});
+
+/** Una página con la sesión de un usuario de práctica; la sesión va por API, nunca por el formulario. */
+async function paginaDe(browser: Browser, cred: Credenciales, destino: DestinoDriver): Promise<Page> {
+  const contexto = await contextoConSesion(browser, await sesionDe((r) => sesionPorApi(r, cred)), destino);
+  return contexto.newPage();
+}
+
+// Todo lo que se fotografía de la guía de bodega lo ve un usuario con el rol bodega; el administrador solo prepara.
+test.describe("bodega", () => {
+  test.describe.configure({ mode: "serial" });
+
+  const ROL = "bodega";
+  let practica: string;
+  let tienda: string;
+  let rutas: Dia;
+  let bodega: Page;
+
+  test.beforeEach(() => soloLocal());
+
+  test.afterAll(async () => {
+    await bodega?.context().close();
+  });
+
+  test("datos de práctica", async ({ page, browser }) => {
+    test.setTimeout(900_000);
+    fs.rmSync(tmp(), { recursive: true, force: true });
+    sembrar(tmp());
+    await page.goto("/consola");
+    practica = await cuentaPorNombre(page, CUENTA_PRACTICA);
+    tienda = await asegurarTienda(page);
+    rutas = await prepararRutas(page, tienda);
+    bodega = await paginaDe(
+      browser,
+      { email: "practica.bodega@example.test", password: CLAVE },
+      {
+        baseURL: WEB,
+        dispositivo: { viewport: { width: 1024, height: 1600 }, deviceScaleFactor: 2, locale: "es-CO", timezoneId: "America/Bogota" },
+      },
+    );
+  });
+
+  test("clasificar y retener", async ({ page }) => {
+    await page.goto("/consola");
+    const [envio] = await enviosEnBodega(page, tienda, 1, false);
+    await ir(bodega, `bodega/clasificar?cuenta=${practica}`, "Clasificar");
+    await leerConLector(bodega, envio!.codigo);
+    const confirmar = boton(bodega, "Confirmar zona");
+    await expect(confirmar).toBeEnabled();
+    const campo = bodega.getByLabel("Código del bulto o guía");
+    const tarjeta = confirmar.locator("..").locator("..");
+    await capturar(bodega, ROL, "clasificar", [rotuloCodigo(bodega), tarjeta], [
+      { el: campo, lado: "arriba" },
+      { el: confirmar, lado: "abajo" },
+    ]);
+
+    await boton(tarjeta, "Retener").click();
+    const dialogo = bodega.getByRole("dialog", { name: "Retener envío" });
+    await elegir(bodega, dialogo, "Motivo", "Bulto dañado en revisión");
+    await dialogo.getByLabel("Observación").fill("La caja llegó abierta por un lado.");
+    const retener = boton(dialogo, "Retener");
+    await capturar(bodega, ROL, "retener", [dialogo.getByText("Motivo", { exact: true }), boton(dialogo, "Cancelar"), retener], [{ el: retener, lado: "izquierda" }], 12);
+    await retener.click();
+    await boton(bodega.getByRole("dialog", { name: "Retenido" }), "Listo").click();
+
+    await ir(bodega, `bodega/retenidos?cuenta=${practica}`, "Retenidos");
+    const tabla = principal(bodega).getByRole("table");
+    await soloFilas(tabla, CUENTA_TIENDA);
+    // El nombre del usuario de práctica de esta base no dice nada a quien lee.
+    const columna = (await tabla.getByRole("columnheader").allInnerTexts()).indexOf("Quién");
+    await tabla.evaluate((t, i) => {
+      for (const fila of t.querySelectorAll("tbody tr")) fila.querySelectorAll("td")[i]!.textContent = "Bodega";
+    }, columna);
+    await capturar(bodega, ROL, "retenidos", [tabla], [], 8);
+  });
+
+  test("hoja de ruta", async ({ page }) => {
+    await page.goto("/consola");
+    const [envio] = await enviosEnBodega(page, tienda, 1);
+    await ir(bodega, `rutas/hojas/${rutas.hojaPorSalir}?cuenta=${practica}`, /Hoja/);
+    await leerConLector(bodega, envio!.codigo);
+    const asignado = principal(bodega).getByText("Bulto asignado a esta hoja.");
+    await expect(asignado).toBeVisible();
+    const campo = bodega.getByLabel("Código del bulto o guía");
+    await capturar(bodega, ROL, "asignar", [rotuloCodigo(bodega), boton(bodega, "Usar cámara"), asignado], [{ el: campo, lado: "arriba" }], 14);
+    const salida = boton(bodega, "Registrar salida");
+    await capturar(bodega, ROL, "salida", [salida], [{ el: salida, lado: "izquierda" }], 8);
+  });
+
+  // Solo se mira: escanear el retorno dejaría la hoja sin bultos por resolver y la siguiente corrida necesitaría otra.
+  test("lo que vuelve", async () => {
+    await ir(bodega, `rutas/hojas/${rutas.hojaEnCurso}?cuenta=${practica}`, /Hoja/);
+    const cierre = bodega.getByRole("region", { name: "Cierre de ruta", exact: true });
+    const campo = cierre.getByLabel("Bulto que vuelve");
+    await capturar(bodega, ROL, "retorno", [cierre.getByRole("heading", { name: "Cierre de ruta" }), cierre.getByText(/^Escanea cada bulto que vuelve/)], [
+      { el: campo, lado: "arriba" },
+    ]);
+    const regreso = boton(cierre, "Registrar regreso");
+    await capturar(bodega, ROL, "regreso", [cierre.getByRole("heading", { name: "Regreso del vehículo" }), regreso], [
+      { el: regreso, lado: "derecha" },
+    ], 8);
+  });
+
+  test("conteo de inventario", async ({ page }) => {
+    // Conteo nuevo en cada corrida, para que se vean una lectura y una repetida. Anular no es de bodega: lo hace el administrador.
+    await page.goto("/consola");
+    const abiertos = await apiConSesion<{ items: { id: string; filtro_cuenta_id: string | null }[] }>(
+      page,
+      "GET",
+      "/api/v1/inventario/conteos?estado=ABIERTO&limite=500",
+    );
+    for (const c of abiertos.items.filter((x) => x.filtro_cuenta_id === practica)) {
+      await escribir(page, "POST", `/api/v1/inventario/conteos/${c.id}/anulacion`, { motivo: "Se repiten las capturas de las guías." });
+    }
+    await ir(bodega, `bodega/conteos?cuenta=${practica}`, "Inventario");
+    await boton(bodega, "Abrir conteo").click();
+    const dialogo = bodega.getByRole("dialog", { name: "Abrir conteo" });
+    await dialogo.getByLabel("Una cuenta").check();
+    await elegir(bodega, dialogo, "Cuenta", CUENTA_PRACTICA);
+    const abrir = boton(dialogo, "Abrir conteo");
+    await capturar(bodega, ROL, "abrir-conteo", [dialogo.getByText("Qué se cuenta", { exact: true }), boton(dialogo, "Cancelar"), abrir], [
+      { el: abrir, lado: "izquierda" },
+    ], 12);
+    await boton(dialogo, "Cancelar").click();
+
+    const rotulos = fs.readFileSync(path.join(tmp(), "rotulos.txt"), "utf8").split("\n").slice(0, 2);
+    const codigos = rotulos.map((l) => l.split(";")[0]!);
+    await prepararConteo(bodega, practica, [...codigos, codigos[0]!]);
+    const campo = bodega.getByLabel("Código del bulto o guía");
+    const lecturas = bodega.getByRole("list", { name: "Últimas lecturas" });
+    // Con dos basta para reconocer la lista.
+    await lecturas.evaluate((l) => [...l.querySelectorAll<HTMLElement>("li")].slice(2).forEach((f) => (f.style.display = "none")));
+    await capturar(bodega, ROL, "contar", [rotuloCodigo(bodega), lecturas], [{ el: campo, lado: "arriba" }]);
   });
 });
