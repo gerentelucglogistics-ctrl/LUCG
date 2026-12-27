@@ -1,10 +1,12 @@
-"""Salidas de la API del cruce diario (ADR-038). Todo lo calcula la API; la consola solo lo pinta."""
+"""Entradas y salidas de la API del cruce diario (ADR-038). Las salidas las calcula la
+API; la consola solo las pinta."""
 
 import uuid
 from datetime import date
 from enum import StrEnum
+from typing import Annotated, Self
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict, StringConstraints, model_validator
 
 from app.modules.cruce.avance import Efecto, SituacionAvance
 from app.modules.cruce.reconteo_dia import EstadoReconteo
@@ -218,3 +220,78 @@ class PaginaDiferencias(BaseModel):
     limite: int
     situaciones: list[Situacion]
     items: list[DiferenciaOut]
+
+
+# --- escrituras ------------------------------------------------------------------------------------------
+
+#: Nota o motivo: obligatorio, sin datos personales (ADR-038 §6). Los topes son los de la migración 0032.
+Nota = Annotated[str, StringConstraints(strip_whitespace=True, min_length=10, max_length=1000)]
+CodigoCausa = Annotated[str, StringConstraints(min_length=1, max_length=50)]
+
+
+class _Entrada(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class LlaveDiferenciaIn(_Entrada):
+    guia: Annotated[str, StringConstraints(min_length=1, max_length=200)]
+    concepto: Concepto
+    situacion: Situacion
+
+
+class FiltroLoteIn(_Entrada):
+    """Todas las diferencias sin causa; con `situacion`, solo las de ella."""
+
+    situacion: Situacion | None = None
+
+
+class CausasIn(_Entrada):
+    #: La medición que se estaba viendo.
+    medicion_id: uuid.UUID
+    causa: CodigoCausa
+    nota: Nota
+    diferencia: LlaveDiferenciaIn | None = None
+    filtro: FiltroLoteIn | None = None
+
+    @model_validator(mode="after")
+    def _una_u_otro(self) -> Self:
+        if (self.diferencia is None) == (self.filtro is None):
+            raise ValueError("Elige una diferencia o un filtro")
+        return self
+
+
+class CorreccionCausaIn(_Entrada):
+    causa: CodigoCausa
+    nota: Nota
+    motivo: Nota
+
+
+class ErrorCorregidoIn(_Entrada):
+    nota: Nota
+
+
+class InicioIn(_Entrada):
+    dia: date
+    #: Obligatorio si ya había un inicio.
+    motivo: Nota | None = None
+
+
+class CausasAnotadasOut(BaseModel):
+    medicion_id: uuid.UUID
+    #: None cuando se anotó una sola diferencia.
+    lote_id: uuid.UUID | None
+    cantidad: int
+
+
+class CausaCorregidaOut(BaseModel):
+    id: uuid.UUID
+
+
+class ErrorCorregidoOut(BaseModel):
+    id: uuid.UUID
+    dia: date
+
+
+class InicioOut(BaseModel):
+    id: uuid.UUID
+    dia: date
