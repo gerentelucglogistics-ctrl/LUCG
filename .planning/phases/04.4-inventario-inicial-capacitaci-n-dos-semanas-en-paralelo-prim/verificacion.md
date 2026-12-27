@@ -309,3 +309,25 @@ Tiempo total: 32 s (completa, llave de prueba 1). Solo la base, con la llave de 
 
 Copias borradas: sí. También las dos llaves privadas de prueba. El servicio de dev sigue cifrando para esas dos llaves, que ya nadie
 puede abrir; no importa, porque su destino se pierde al terminar cada corrida.
+
+## Ensayo completo
+
+2026-12-27, dev, con cuentas de ensayo propias. `scripts/compuerta-4-4.sh dev todo`:
+
+Compuerta 4.4: 44 ok, 0 fallos
+
+| D-20 | Resultado |
+|---|---|
+| Arranque | Cuenta nueva con contrato, 2 repartidores, vehículo y tarifas; 12 de 12 envíos nacieron de los archivos de dos meses |
+| Conteo inicial | 3 leídos y 1 código sin envío; el no leído quedó como no encontrado y NO_UBICADO; el conteo no creó envíos ni eventos |
+| Días simulados | 14 días: sin diferencias, sin movimiento, en espera que se completa al llegar su archivo y uno por explicar |
+| Avance | Se detiene en 5 con el día por explicar y, con la causa anotada, llega a 13 días seguidos; el décimo es el día 11 |
+| Error de la plataforma | La cuenta vuelve a 0; el coordinador recibe 403 al marcarlo corregido y el superadministrador sí puede; el logro de los diez días se conserva |
+
+Son días simulados sobre fechas pasadas: no cuentan para H4, que sigue pendiente de diez días reales.
+
+Práctica: 48 envíos y 48 envíos. `scripts/sembrar-practica.sh dev`, dos veces seguidas (la primera con `--usuarios`). El primer total
+sale de los conteos de la primera siembra (24 y 24 creados); el segundo, de la base después de la segunda: 48 envíos y 3 importaciones.
+
+Credenciales: se renovó la clave del superadministrador de dev dedicado a las compuertas (fase 1.5) con
+`scripts/sembrar-usuario-e2e.sh`, y se crearon tres usuarios de práctica. Las claves están solo en el llavero.
