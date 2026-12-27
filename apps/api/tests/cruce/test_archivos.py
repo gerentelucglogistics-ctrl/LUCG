@@ -277,7 +277,7 @@ def test_sin_ninguna_hora_legible_las_filas_quedan_en_el_dia_de_la_carga(
     assert len(primera.dias) == cargado_hace
 
 
-def test_desde_el_dia_en_espera_mas_antiguo_de_la_cuenta(
+def test_los_dias_en_espera_entran_sin_arrastrar_los_que_les_siguen(
     sesion_lucg: Session, cuenta_imile: uuid.UUID, importar: Importar
 ) -> None:
     insertar = text(
@@ -293,7 +293,7 @@ def test_desde_el_dia_en_espera_mas_antiguo_de_la_cuenta(
         sesion_lucg.execute(insertar, {"c": cuenta_imile, "d": dia, "n": numero, "r": resultado})
     imp = importar(cuenta_imile, [(guia_unica(), DIA)])
 
-    assert archivos.leer_archivo(sesion_lucg, imp.id).dias == hasta_ayer(sesion_lucg, espera)
+    assert archivos.leer_archivo(sesion_lucg, imp.id).dias == [espera, *hasta_ayer(sesion_lucg, DIA)]
 
 
 def test_un_archivo_que_solo_trae_hoy_no_tiene_dias_para_medir(

@@ -47,8 +47,8 @@ _INSERTAR_HECHO = text(
     "insert into app.cruce_hechos (cuenta_id, archivo_id, tipo, guia, hora, dia)"
     " values (:cuenta, :archivo, :tipo, :guia, :hora, :dia) on conflict do nothing"
 )
-_EN_ESPERA_MAS_ANTIGUO = text(
-    "select min(dia) from (select distinct on (dia) dia, resultado from app.cruce_mediciones"
+_EN_ESPERA = text(
+    "select dia from (select distinct on (dia) dia, resultado from app.cruce_mediciones"
     " where cuenta_id = :cuenta order by dia, numero desc) m where resultado = 'EN_ESPERA'"
 )
 
@@ -157,22 +157,20 @@ def dias_afectados(
     con_ilegibles: bool,
     cargado_en: datetime,
 ) -> list[date]:
-    """Desde el menor entre el primer día del archivo, el día de sus filas ilegibles y el día en espera más
-    antiguo de la cuenta, hasta ayer.
+    """Desde el menor entre el primer día del archivo y el día de sus filas ilegibles hasta ayer, más los
+    días en espera de la cuenta.
 
     Va hasta ayer porque una llegada tardía cambia también los pendientes de los días siguientes, y porque
     importar de nuevo puede cambiar la plataforma sin agregar hechos. Medir un día sin cambios no agrega nada.
+    De los días en espera entran solo ellos, no los que les siguen: uno que nunca se cubra no alarga cada
+    carga.
     """
-    desde = [
-        primer_dia,
-        dia_de_ilegibles(ultimo_dia, cargado_en) if con_ilegibles else None,
-        s.execute(_EN_ESPERA_MAS_ANTIGUO, {"cuenta": cuenta_id}).scalar_one(),
-    ]
-    primero = min((d for d in desde if d is not None), default=None)
-    if primero is None:
-        return []
-    ayer = diario.hora_de_la_base(s).astimezone(BOGOTA).date() - timedelta(days=1)
-    return [primero + timedelta(days=k) for k in range((ayer - primero).days + 1)]
+    dias = set(s.execute(_EN_ESPERA, {"cuenta": cuenta_id}).scalars())
+    desde = [primer_dia, dia_de_ilegibles(ultimo_dia, cargado_en) if con_ilegibles else None]
+    if primero := min((d for d in desde if d is not None), default=None):
+        ayer = diario.hora_de_la_base(s).astimezone(BOGOTA).date() - timedelta(days=1)
+        dias.update(primero + timedelta(days=k) for k in range((ayer - primero).days + 1))
+    return sorted(dias)
 
 
 def _guardar_hechos(s: Session, cuenta_id: uuid.UUID, archivo: uuid.UUID, hechos: tuple[Hecho, ...]) -> None:
