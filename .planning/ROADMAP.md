@@ -1082,7 +1082,7 @@ Plans:
 
   Compuerta del hito H4, **sin marcar al cerrar esta fase**: diez días reales de conciliación sin diferencias; MVP en prod. No frena H5 (D-20).
 
-**Plans**: 18/30 planes ejecutados, en 17 olas
+**Plans**: 19/30 planes ejecutados, en 17 olas
 Plans:
 **Wave 1**
 - [x] 04.4-01-PLAN.md — (ola 1) [BLOCKING] migraciones 0032 (cruce) y 0033 (rol de copias), RLS y tipos
@@ -1123,7 +1123,7 @@ Plans:
 - [x] 04.4-20-PLAN.md — (ola 9) cruce de un día: comparación, diferencias e historial
 
 **Wave 10** *(blocked on Wave 9 completion)*
-- [ ] 04.4-21-PLAN.md — (ola 10) prueba de punta a punta del cruce
+- [x] 04.4-21-PLAN.md — (ola 10) prueba de punta a punta del cruce
 - [ ] 04.4-25-PLAN.md — (ola 10) runbook de arranque y corrección del de restauración
 
 **Wave 11** *(blocked on Wave 10 completion)*
