@@ -337,6 +337,7 @@ def sembrar_cuenta_completa(s: Session, cuenta_id: uuid.UUID) -> dict[str, uuid.
     _sembrar_devoluciones(s, cuenta_id, usuarios["administrador"])
     _sembrar_reportes(s, cuenta_id, usuarios["administrador"])
     _sembrar_pqr(s, cuenta_id, usuarios["administrador"])
+    _sembrar_cruce(s, cuenta_id, usuarios["administrador"])
     # `generar_cargos_cuenta` ya hizo commit (libera el savepoint de la sesión): lo escrito después se
     # perdería al cerrar la sesión si no se libera también. Nada se confirma de verdad: la externa sigue.
     s.commit()
@@ -619,5 +620,71 @@ def _sembrar_pqr(s: Session, cuenta_id: uuid.UUID, actor: uuid.UUID) -> None:
             "insert into app.pqr_movimientos (pqr_id, cuenta_id, tipo, actor_id)"
             " values (:p, :c, 'REGISTRO', :u), (:p, :c, 'NOTA', :u)"
         ),
+        p,
+    )
+
+
+def _sembrar_cruce(s: Session, cuenta_id: uuid.UUID, actor: uuid.UUID) -> None:
+    """Una fila por tabla del cruce (0032) sobre una importación de la cuenta, como `postgres` (solo interna,
+    ADR-038). Guías ficticias."""
+    p: dict[str, Any] = {"c": cuenta_id, "u": actor, "h": "0" * 64}
+    p["a"] = s.execute(
+        text(
+            "insert into app.cruce_archivos (cuenta_id, importacion_id, tipo, sha256, cargado_en, filas,"
+            " primer_dia, ultimo_dia) select cuenta_id, id, tipo, sha256, creado_en, 1, current_date - 1,"
+            " current_date - 1 from app.importaciones where cuenta_id = :c order by id limit 1 returning id"
+        ),
+        p,
+    ).scalar_one()
+    s.execute(
+        text(
+            "insert into app.cruce_hechos (cuenta_id, archivo_id, tipo, guia, hora, dia)"
+            " values (:c, :a, 'ENTREGAS', 'CRUCE-RLS', now() - interval '1 day', current_date - 1)"
+        ),
+        p,
+    )
+    p["m"] = s.execute(
+        text(
+            "insert into app.cruce_mediciones (cuenta_id, dia, numero, huella, motivo, resultado, contenido,"
+            " diferencias) values (:c, current_date - 1, 1, :h, 'PRIMERA', 'ERROR_PLATAFORMA',"
+            " cast('{}' as jsonb), 1) returning id"
+        ),
+        p,
+    ).scalar_one()
+    s.execute(
+        text(
+            "insert into app.cruce_diferencias (cuenta_id, medicion_id, dia, guia, concepto, situacion)"
+            " values (:c, :m, current_date - 1, 'CRUCE-RLS', 'ENTREGAS', 'ARCHIVO_SIN_PLATAFORMA')"
+        ),
+        p,
+    )
+    s.execute(
+        text(
+            "insert into app.cruce_causas (cuenta_id, dia, guia, concepto, situacion, causa, nota,"
+            " medicion_id, actor_id) values (:c, current_date - 1, 'CRUCE-RLS', 'ENTREGAS',"
+            " 'ARCHIVO_SIN_PLATAFORMA', 'ERROR_PLATAFORMA', 'Causa ficticia de prueba', :m, :u)"
+        ),
+        p,
+    )
+    s.execute(
+        text("insert into app.cruce_inicios (cuenta_id, dia, actor_id) values (:c, current_date - 1, :u)"),
+        p,
+    )
+    s.execute(
+        text(
+            "insert into app.cruce_errores_corregidos (cuenta_id, dia, nota, actor_id)"
+            " values (:c, current_date - 1, 'Corrección ficticia de prueba', :u)"
+        ),
+        p,
+    )
+    s.execute(
+        text(
+            "insert into app.cruce_logros (cuenta_id, completado_el, inicio)"
+            " values (:c, current_date, current_date - 10)"
+        ),
+        p,
+    )
+    s.execute(
+        text("insert into app.cruce_revisiones (cuenta_id, dia, marca) values (:c, current_date - 1, 'rls')"),
         p,
     )

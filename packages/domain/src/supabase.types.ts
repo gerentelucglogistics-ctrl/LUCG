@@ -287,6 +287,20 @@ isOneToOne: false
                   Relationships: [
                     
                   ]
+                },"causas_cruce": {
+                  Row: {
+                    "activo": boolean,"codigo": string,"nombre": string,"orden": number
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "activo"?: boolean,"codigo": string,"nombre": string,"orden": number
+                  }
+                  Update: {
+                    "activo"?: boolean,"codigo"?: string,"nombre"?: string,"orden"?: number
+                  }
+                  Relationships: [
+                    
+                  ]
                 },"causas_novedad": {
                   Row: {
                     "activo": boolean,"alias": (string)[],"categoria": string,"codigo": string,"exige_foto": boolean,"exige_nota": boolean,"nombre": string,"origen": string
@@ -462,6 +476,246 @@ isOneToOne: false
                   }
                   Relationships: [
                     
+                  ]
+                },"cruce_archivos": {
+                  Row: {
+                    "cargado_en": string,"cuenta_id": string,"error": string | null,"filas": number,"id": string,"ilegibles": NonNullable<Json>,"importacion_id": string,"intento": number,"leido_en": string,"primer_dia": string | null,"sha256": string,"tipo": string,"ultimo_dia": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "cargado_en": string,"cuenta_id": string,"error"?: string | null,"filas"?: number,"id"?: string,"ilegibles"?: NonNullable<Json>,"importacion_id": string,"intento"?: number,"leido_en"?: string,"primer_dia"?: string | null,"sha256": string,"tipo": string,"ultimo_dia"?: string | null
+                  }
+                  Update: {
+                    "cargado_en"?: string,"cuenta_id"?: string,"error"?: string | null,"filas"?: number,"id"?: string,"ilegibles"?: NonNullable<Json>,"importacion_id"?: string,"intento"?: number,"leido_en"?: string,"primer_dia"?: string | null,"sha256"?: string,"tipo"?: string,"ultimo_dia"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "cruce_archivos_cuenta_id_fkey"
+      columns: ["cuenta_id"]
+isOneToOne: false
+      referencedRelation: "cuentas"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "cruce_archivos_importacion_id_fkey"
+      columns: ["importacion_id"]
+isOneToOne: false
+      referencedRelation: "importaciones"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"cruce_causas": {
+                  Row: {
+                    "actor_id": string,"causa": string,"concepto": string,"cuenta_id": string,"dia": string,"guia": string,"id": string,"lote_id": string | null,"medicion_id": string,"motivo_correccion": string | null,"nota": string,"reemplaza_id": string | null,"registrado_en": string,"situacion": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "actor_id": string,"causa": string,"concepto": string,"cuenta_id": string,"dia": string,"guia": string,"id"?: string,"lote_id"?: string | null,"medicion_id": string,"motivo_correccion"?: string | null,"nota": string,"reemplaza_id"?: string | null,"registrado_en"?: string,"situacion": string
+                  }
+                  Update: {
+                    "actor_id"?: string,"causa"?: string,"concepto"?: string,"cuenta_id"?: string,"dia"?: string,"guia"?: string,"id"?: string,"lote_id"?: string | null,"medicion_id"?: string,"motivo_correccion"?: string | null,"nota"?: string,"reemplaza_id"?: string | null,"registrado_en"?: string,"situacion"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "cruce_causas_actor_id_fkey"
+      columns: ["actor_id"]
+isOneToOne: false
+      referencedRelation: "usuarios"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "cruce_causas_causa_fkey"
+      columns: ["causa"]
+isOneToOne: false
+      referencedRelation: "causas_cruce"
+      referencedColumns: ["codigo"]
+    },{
+      foreignKeyName: "cruce_causas_cuenta_id_fkey"
+      columns: ["cuenta_id"]
+isOneToOne: false
+      referencedRelation: "cuentas"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "cruce_causas_medicion"
+      columns: ["medicion_id","cuenta_id"]
+isOneToOne: false
+      referencedRelation: "cruce_mediciones"
+      referencedColumns: ["id","cuenta_id"]
+    },{
+      foreignKeyName: "cruce_causas_reemplaza"
+      columns: ["reemplaza_id","cuenta_id","dia","guia","concepto","situacion"]
+isOneToOne: false
+      referencedRelation: "cruce_causas"
+      referencedColumns: ["id","cuenta_id","dia","guia","concepto","situacion"]
+    }
+                  ]
+                },"cruce_diferencias": {
+                  Row: {
+                    "concepto": string,"cuenta_id": string,"dia": string,"envio_id": string | null,"guia": string,"id": string,"medicion_id": string,"situacion": string,"valor_archivo": Json | null,"valor_plataforma": Json | null,"valor_propio": Json | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "concepto": string,"cuenta_id": string,"dia": string,"envio_id"?: string | null,"guia": string,"id"?: string,"medicion_id": string,"situacion": string,"valor_archivo"?: Json | null,"valor_plataforma"?: Json | null,"valor_propio"?: Json | null
+                  }
+                  Update: {
+                    "concepto"?: string,"cuenta_id"?: string,"dia"?: string,"envio_id"?: string | null,"guia"?: string,"id"?: string,"medicion_id"?: string,"situacion"?: string,"valor_archivo"?: Json | null,"valor_plataforma"?: Json | null,"valor_propio"?: Json | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "cruce_diferencias_cuenta_id_fkey"
+      columns: ["cuenta_id"]
+isOneToOne: false
+      referencedRelation: "cuentas"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "cruce_diferencias_envio_id_fkey"
+      columns: ["envio_id"]
+isOneToOne: false
+      referencedRelation: "envios"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "cruce_diferencias_medicion"
+      columns: ["medicion_id","cuenta_id"]
+isOneToOne: false
+      referencedRelation: "cruce_mediciones"
+      referencedColumns: ["id","cuenta_id"]
+    }
+                  ]
+                },"cruce_errores_corregidos": {
+                  Row: {
+                    "actor_id": string,"corregido_en": string,"cuenta_id": string,"dia": string,"id": string,"nota": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "actor_id": string,"corregido_en"?: string,"cuenta_id": string,"dia": string,"id"?: string,"nota": string
+                  }
+                  Update: {
+                    "actor_id"?: string,"corregido_en"?: string,"cuenta_id"?: string,"dia"?: string,"id"?: string,"nota"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "cruce_errores_corregidos_actor_id_fkey"
+      columns: ["actor_id"]
+isOneToOne: false
+      referencedRelation: "usuarios"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "cruce_errores_corregidos_cuenta_id_fkey"
+      columns: ["cuenta_id"]
+isOneToOne: false
+      referencedRelation: "cuentas"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"cruce_hechos": {
+                  Row: {
+                    "archivo_id": string,"cuenta_id": string,"dia": string,"guia": string,"hora": string,"id": string,"tipo": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "archivo_id": string,"cuenta_id": string,"dia": string,"guia": string,"hora": string,"id"?: string,"tipo": string
+                  }
+                  Update: {
+                    "archivo_id"?: string,"cuenta_id"?: string,"dia"?: string,"guia"?: string,"hora"?: string,"id"?: string,"tipo"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "cruce_hechos_archivo"
+      columns: ["archivo_id","cuenta_id"]
+isOneToOne: false
+      referencedRelation: "cruce_archivos"
+      referencedColumns: ["id","cuenta_id"]
+    },{
+      foreignKeyName: "cruce_hechos_cuenta_id_fkey"
+      columns: ["cuenta_id"]
+isOneToOne: false
+      referencedRelation: "cuentas"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"cruce_inicios": {
+                  Row: {
+                    "actor_id": string,"cuenta_id": string,"dia": string,"id": string,"motivo": string | null,"registrado_en": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "actor_id": string,"cuenta_id": string,"dia": string,"id"?: string,"motivo"?: string | null,"registrado_en"?: string
+                  }
+                  Update: {
+                    "actor_id"?: string,"cuenta_id"?: string,"dia"?: string,"id"?: string,"motivo"?: string | null,"registrado_en"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "cruce_inicios_actor_id_fkey"
+      columns: ["actor_id"]
+isOneToOne: false
+      referencedRelation: "usuarios"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "cruce_inicios_cuenta_id_fkey"
+      columns: ["cuenta_id"]
+isOneToOne: false
+      referencedRelation: "cuentas"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"cruce_logros": {
+                  Row: {
+                    "completado_el": string,"cuenta_id": string,"id": string,"inicio": string,"registrado_en": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "completado_el": string,"cuenta_id": string,"id"?: string,"inicio": string,"registrado_en"?: string
+                  }
+                  Update: {
+                    "completado_el"?: string,"cuenta_id"?: string,"id"?: string,"inicio"?: string,"registrado_en"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "cruce_logros_cuenta_id_fkey"
+      columns: ["cuenta_id"]
+isOneToOne: true
+      referencedRelation: "cuentas"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"cruce_mediciones": {
+                  Row: {
+                    "contenido": NonNullable<Json>,"cuenta_id": string,"dia": string,"diferencias": number,"huella": string,"id": string,"medido_en": string,"motivo": string,"numero": number,"resultado": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "contenido": NonNullable<Json>,"cuenta_id": string,"dia": string,"diferencias": number,"huella": string,"id"?: string,"medido_en"?: string,"motivo": string,"numero": number,"resultado": string
+                  }
+                  Update: {
+                    "contenido"?: NonNullable<Json>,"cuenta_id"?: string,"dia"?: string,"diferencias"?: number,"huella"?: string,"id"?: string,"medido_en"?: string,"motivo"?: string,"numero"?: number,"resultado"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "cruce_mediciones_cuenta_id_fkey"
+      columns: ["cuenta_id"]
+isOneToOne: false
+      referencedRelation: "cuentas"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"cruce_revisiones": {
+                  Row: {
+                    "cuenta_id": string,"dia": string,"id": string,"marca": string | null,"revisado_en": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "cuenta_id": string,"dia": string,"id"?: string,"marca"?: string | null,"revisado_en"?: string
+                  }
+                  Update: {
+                    "cuenta_id"?: string,"dia"?: string,"id"?: string,"marca"?: string | null,"revisado_en"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "cruce_revisiones_cuenta_id_fkey"
+      columns: ["cuenta_id"]
+isOneToOne: false
+      referencedRelation: "cuentas"
+      referencedColumns: ["id"]
+    }
                   ]
                 },"cuentas": {
                   Row: {

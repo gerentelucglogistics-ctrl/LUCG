@@ -65,6 +65,7 @@ EXCEPCIONES_SIN_CUENTA: dict[str, str] = {
         "teléfonos del personal de LUCG; el repartidor no pertenece a una cuenta (ADR-012, ADR-030):"
         " solo interno"
     ),
+    "causas_cruce": "catálogo interno de causas del cruce (regla 8, ADR-038): solo el personal de LUCG",
     "tipos_vehiculo": "catálogo global de códigos estables (regla 8): lectura para todos, escritura interna",
     "categorias_licencia": "catálogo global de códigos estables (regla 8): lectura global, escritura interna",
 }
@@ -125,6 +126,15 @@ SOLO_INTERNAS: dict[str, str] = {
     "lista_facturable_envios": "el portal es de 5.2 (ADR-036)",
     "pqr": "el portal es de 5.2 (ADR-037)",
     "pqr_movimientos": "el portal es de 5.2 (ADR-037)",
+    "cruce_archivos": "documento interno de operación (ADR-038)",
+    "cruce_hechos": "documento interno de operación (ADR-038)",
+    "cruce_mediciones": "documento interno de operación (ADR-038)",
+    "cruce_diferencias": "documento interno de operación (ADR-038)",
+    "cruce_causas": "documento interno de operación (ADR-038)",
+    "cruce_inicios": "documento interno de operación (ADR-038)",
+    "cruce_errores_corregidos": "documento interno de operación (ADR-038)",
+    "cruce_logros": "documento interno de operación (ADR-038)",
+    "cruce_revisiones": "documento interno de operación (ADR-038)",
 }
 
 #: Vistas y vistas materializadas permitidas en `app` (ninguna: una vista saltaría la RLS de sus tablas).
