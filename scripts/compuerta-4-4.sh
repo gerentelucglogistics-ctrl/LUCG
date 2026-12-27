@@ -9,15 +9,20 @@
 #              causa en lote y los diez días completos.
 #   cierre     un error de la plataforma reinicia los días, quién puede marcarlo corregido y ningún correo.
 #   todo       los cuatro anteriores, en ese orden; se detiene en el primero que falle.
+#   jornada    registros propios de HOY (D-06): bodega clasifica y un repartidor entrega en la app. Deja jornada.json.
+#   contraste  otro día, sobre la carpeta de la jornada: compara esos registros con los archivos de IMILE.
 #
 # Entorno (nada se imprime):
 #   local  el de quien llama: E2E_SUPABASE_URL (puerto 55321), E2E_SUPABASE_PUBLISHABLE_KEY, E2E_USER_ADMIN y
 #          E2E_PASS_ADMIN (superadministrador), E2E_USER_COORDINADOR y E2E_PASS_COORDINADOR. Web, API y driver en esta
-#          máquina (BASE_URL_WEB, BASE_URL_API y BASE_URL_DRIVER; por defecto los puertos 5173, 8000 y 5174).
+#          máquina (BASE_URL_WEB, BASE_URL_API y BASE_URL_DRIVER; por defecto los puertos 5173, 8000 y 5174). Para la
+#          jornada, además, SIMULACRO_USER_A y SIMULACRO_PASS_A (repartidor de prueba) y, opcionales, los de B.
 #   dev    URLs y clave publicable desde las variables de GitHub (gh variable); E2E_USER_ADMIN y E2E_PASS_ADMIN del
 #          entorno o de .env.dev; del llavero, el coordinador (lucg-dev-simulacro-coordinador) y el bypass de Vercel
-#          (vercel-bypass-web y vercel-bypass-driver; opcionales).
-# Códigos: 0 ok, 1 fallo, 2 uso o carpeta no válida, 3 prod o destino no permitido.
+#          (vercel-bypass-web y vercel-bypass-driver; opcionales). Para la jornada, además, los repartidores A y B del
+#          simulacro (lucg-dev-simulacro-repartidor-a y -b).
+# Códigos: 0 ok, 1 fallo, 2 uso, carpeta no válida o contraste sin jornada, 3 prod o destino no permitido,
+# 4 el contraste se pidió el mismo día de la jornada.
 set -euo pipefail
 
 YO=compuerta-4-4
@@ -38,7 +43,6 @@ ENTORNO="$1"
 PASO="$2"
 case "$ENTORNO" in dev|local) ;; *) uso ;; esac
 case "$PASO" in preparar|arranque|dias|cierre|todo|jornada|contraste) ;; *) uso ;; esac
-case "$PASO" in jornada|contraste) fallo "el paso ${PASO} aún no está" 2 ;; esac
 
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 RAIZ="$(pwd -P)"
@@ -54,6 +58,22 @@ case "$SALIDA/" in
 esac
 chmod 700 "$SALIDA"
 umask 077
+
+# La jornada y su contraste se comprueban antes de tocar el llavero, las variables o la red.
+if [ "$PASO" = contraste ]; then
+  if [ ! -f "$SALIDA/jornada.json" ]; then
+    [ "$NUEVA" -eq 0 ] || rmdir "$SALIDA"
+    fallo "no hay una jornada en la carpeta: corre antes «jornada»" 2
+  fi
+  DIA="$(sed -n 's/.*"dia": *"\([0-9-]\{10\}\)".*/\1/p' "$SALIDA/jornada.json")"
+  [ -n "$DIA" ] || fallo "jornada.json no dice su día" 2
+  [[ "$(TZ=America/Bogota date +%F)" > "$DIA" ]] ||
+    fallo "todavía es el día de la jornada: el contraste va después de la medianoche de Bogotá" 4
+fi
+if [ "$PASO" = jornada ]; then
+  [ "$((10#$(TZ=America/Bogota date +%H%M)))" -lt 2330 ] ||
+    fallo "falta menos de media hora para la medianoche de Bogotá: la jornada no empieza"
+fi
 
 # --- entorno de Playwright ---------------------------------------------------------------------------------------
 llavero() { security find-generic-password -s "$1" -w 2>/dev/null; }
@@ -128,6 +148,17 @@ export BASE_URL_WEB BASE_URL_API BASE_URL_DRIVER E2E_SUPABASE_URL E2E_SUPABASE_P
   E2E_USER_ADMIN E2E_PASS_ADMIN E2E_USER_COORDINADOR E2E_PASS_COORDINADOR
 export COMPUERTA_SALIDA="$SALIDA"
 
+# El repartidor de prueba solo hace falta en la jornada.
+if [ "$PASO" = jornada ]; then
+  if [ "$ENTORNO" = dev ]; then
+    desde_llavero lucg-dev-simulacro-repartidor-a SIMULACRO_USER_A SIMULACRO_PASS_A
+    desde_llavero lucg-dev-simulacro-repartidor-b SIMULACRO_USER_B SIMULACRO_PASS_B
+  fi
+  exigir_variables SIMULACRO_USER_A SIMULACRO_PASS_A
+  export SIMULACRO_USER_A SIMULACRO_PASS_A SIMULACRO_USER_B="${SIMULACRO_USER_B:-}" \
+    SIMULACRO_PASS_B="${SIMULACRO_PASS_B:-}"
+fi
+
 # --- pasos -------------------------------------------------------------------------------------------------------
 # Cada comprobación deja en resultados.txt una línea «ok» o «fallo»; de ahí sale el total.
 RESULTADOS="$SALIDA/resultados.txt"
@@ -157,13 +188,17 @@ resumen() {
   echo "Compuerta 4.4: $(contar ok) ok, $(contar fallo) fallos"
 }
 
+SPEC="compuerta-4-4.spec"
+PASOS="$PASO"
 case "$PASO" in
   todo) PASOS="preparar arranque dias cierre" ;;
-  *) PASOS="$PASO" ;;
+  jornada|contraste) SPEC="compuerta-4-4-jornada.spec" ;;
 esac
 RC=0
 for p in $PASOS; do
-  paso "$p" "compuerta-4-4.spec" || { RC=1; break; }
+  paso "$p" "$SPEC" || { RC=1; break; }
 done
 resumen
+# Límite del ensayo: en una cuenta de IMILE todo envío nace de un archivo (ver test_medicion.py).
+if [ "$PASO" = contraste ]; then echo "VISTO_SIN_ARCHIVO: solo en pruebas automáticas"; fi
 exit "$RC"

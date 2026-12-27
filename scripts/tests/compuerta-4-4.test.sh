@@ -27,7 +27,16 @@ exit "${!rc:-0}"
 FIN
 printf '#!/usr/bin/env bash\necho "gh $*" >>"$FALSO_LLAMADAS"\nexit 1\n' >"$tmp/bin/gh"
 printf '#!/usr/bin/env bash\necho "security $*" >>"$FALSO_LLAMADAS"\nexit 1\n' >"$tmp/bin/security"
-chmod +x "$tmp/bin/pnpm" "$tmp/bin/gh" "$tmp/bin/security"
+# date: el día y la hora de Bogotá que diga la prueba (FALSO_HOY y FALSO_HHMM); lo demás, el de verdad.
+cat >"$tmp/bin/date" <<'FIN'
+#!/usr/bin/env bash
+case "${1:-}" in
+  +%F) echo "${FALSO_HOY:-2026-03-10}" ;;
+  +%H%M) echo "${FALSO_HHMM:-1000}" ;;
+  *) exec /bin/date "$@" ;;
+esac
+FIN
+chmod +x "$tmp/bin/pnpm" "$tmp/bin/gh" "$tmp/bin/security" "$tmp/bin/date"
 
 SUPA_LOCAL="http://127.0.0.1:55321"
 
@@ -98,6 +107,36 @@ contiene "nada comprobado es un fallo" "FALLÓ el paso dias no comprobó nada"
 
 caso 0 "un solo paso" local arranque "$tmp/s5"
 espera "solo ese paso" "$(pasos)" "arranque "
+
+# --- jornada y contraste ----------------------------------------------------------------------------------------------
+# jornada_en CARPETA DIA: una jornada ya hecha, como la deja el spec.
+jornada_en() { mkdir -p "$1" && printf '{\n  "dia": "%s"\n}\n' "$2" >"$1/jornada.json"; }
+
+caso 2 "contraste sin jornada en la carpeta" local contraste "$tmp/s6"
+espera "sin jornada no llama a nada" "$(pasos)" ""
+total=$((total + 1))
+[ ! -d "$tmp/s6" ] || falla "contraste sin jornada no deja la carpeta que creó"
+jornada_en "$tmp/s7" 2026-03-10
+caso 4 "contraste el mismo día" local contraste "$tmp/s7"
+contiene "dice por qué" "todavía es el día de la jornada"
+espera "el mismo día no llama a nada" "$(pasos)" ""
+EXTRA="FALSO_HOY=2026-03-10" caso 4 "contraste el mismo día contra dev" dev contraste "$tmp/s7"
+espera "tampoco en dev: ni variables ni llavero" "$(cat "$tmp/llamadas")" ""
+EXTRA="FALSO_HOY=2026-03-11" caso 0 "contraste al día siguiente" local contraste "$tmp/s7"
+espera "corre solo el contraste" "$(pasos)" "contraste "
+total=$((total + 1))
+grep -q "compuerta-4-4-jornada.spec" "$tmp/llamadas" || falla "el contraste usa el spec de la jornada"
+espera "el límite va al final" "$(tail -n 1 "$tmp/log")" "VISTO_SIN_ARCHIVO: solo en pruebas automáticas"
+total=$((total + 1))
+[ -f "$tmp/s7/jornada.json" ] || falla "el contraste conserva la jornada"
+
+caso 0 "jornada" local jornada "$tmp/s8"
+espera "corre solo la jornada" "$(pasos)" "jornada "
+EXTRA="FALSO_HHMM=2331" caso 1 "jornada a menos de media hora de la medianoche" local jornada "$tmp/s9"
+espera "cerca de medianoche no empieza" "$(pasos)" ""
+EXTRA="FALSO_HHMM=2329" caso 0 "jornada con media hora libre" local jornada "$tmp/s9"
+EXTRA="SIMULACRO_PASS_A=" caso 1 "jornada sin repartidor" local jornada "$tmp/s10"
+contiene "dice que falta el repartidor" "SIMULACRO_PASS_A"
 
 if [ "$fallos" -gt 0 ]; then
   echo "compuerta-4-4: $fallos de $total comprobaciones fallaron" >&2
