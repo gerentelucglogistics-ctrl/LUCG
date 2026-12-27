@@ -192,13 +192,14 @@ con `restaurar-ensayo.sh`. Se anota en la tabla, sin contenido.
 | Fecha | Quién | Copia | Resultado | La siguiente, a más tardar |
 |-------|-------|-------|-----------|----------------------------|
 | 2026-12-27 | agente (plan 04.4-12) | Local, de prueba | Todo en ok con las dos llaves de prueba | La primera con una copia de prod, antes del piloto; luego cada tres meses |
+| 2026-12-27 | agente (plan 04.4-28) | Dev | Todo en ok con las dos llaves de prueba | Igual que la anterior |
 
 ## Tiempos medidos
 
 | Copia | Fecha | Tiempo total | Tamaño | Notas |
 |-------|-------|--------------|--------|-------|
 | Local | 2026-12-27 | 27 s | 83 tablas, 443 archivos | En una Mac, con el script |
-| Dev | La llena el plan 04.4-28 | | | |
+| Dev | 2026-12-27 | 32 s | 82 tablas, 921 archivos (56 MB) | En una Mac, con el script. Solo la base: 17 s. Hacer la copia tardó 6 min 14 s |
 | Prod | Por medir | | | Antes del piloto |
 
 El tiempo de una restauración real no se ha medido: los pasos manuales tardan bastante más que el script.

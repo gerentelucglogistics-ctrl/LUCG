@@ -285,3 +285,27 @@ No se comprobó a quién le llega el correo de ese aviso.
 - La corrida de las 01:00 la mira el plan 29.
 - Hallazgo: `age` 1.4 crea por defecto llaves de un tipo nuevo (`age1pq…`) y no deja mezclarlas con las clásicas (`age1…`). Con una
   de cada tipo la copia fallaría. `copias.md` pide ahora que las dos sean del mismo tipo.
+
+## Restauración de dev
+
+2026-12-27, en una Mac, con una copia de dev hecha con la imagen `lucg-respaldo` y las variables del servicio (base, 405
+evidencias y 516 documentos; 6 min 14 s, casi todo en bajar los archivos). Se restauró con `scripts/restaurar-ensayo.sh`.
+
+Tiempo total: 32 s (completa, llave de prueba 1). Solo la base, con la llave de prueba 2: 17 s.
+
+| Comprobación | Dev | Restaurado |
+|---|---|---|
+| Envíos | 2.634 | 2.634 |
+| Eventos | 6.236 | 6.236 |
+| Usuarios | 26 | 26 |
+| Archivos | 921 | 921 (56.410.753 bytes) |
+| Última migración | `20261228000100` | `20261228000100` |
+
+- Filas: 82 tablas y 176.309 filas, iguales a las del volcado. RLS en las 75 tablas de `app`.
+- El permiso de `lucg_api`, el trigger de usuarios, el ingreso, un usuario nuevo, `/health`, `/yo` y `/cruce/avance`: todo en ok en las
+  dos corridas. La lectura de `/cruce/avance` se agregó al script, con su prueba.
+- La red no se cortó: el usuario confirmó que era de confianza. La pila se borró sola al terminar, sin contenedores ni volúmenes.
+- El tiempo es el del script. Una restauración real en un proyecto alojado no está ensayada y tarda más.
+
+Copias borradas: sí. También las dos llaves privadas de prueba. El servicio de dev sigue cifrando para esas dos llaves, que ya nadie
+puede abrir; no importa, porque su destino se pierde al terminar cada corrida.
