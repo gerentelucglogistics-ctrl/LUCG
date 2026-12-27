@@ -47,6 +47,8 @@ e2e/__visual__/
 # Plantilla de relación (fase 2.3): sintéticas, generadas por tests/fixtures/relaciones/generar.py
 !apps/api/tests/fixtures/relaciones/*.xlsx
 docs/**/*.pdf
+# Guías por rol (fase 4.4, D-11): solo datos ficticios, se entregan a LUCG
+!docs/guias/*.pdf
 
 # Estado de ejecución que regenera la herramienta GSD (no es fuente)
 .planning/state.json

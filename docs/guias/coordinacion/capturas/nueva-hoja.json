@@ -1,0 +1,15 @@
+{
+ "ancho": 480,
+ "alto": 452,
+ "textoMinimo": 14,
+ "texto": "Nueva hoja de ruta Una hoja por repartidor y fecha. Sin elegir vehículo se usa el vehículo por defecto del repartidor. Repartidor Repartidor Cuatro Fecha Vehículo ZZP001 · MOTO Cancelar Crear hoja 2026-12-26",
+ "controles": [
+  {
+   "x": 353,
+   "y": 384,
+   "ancho": 103,
+   "alto": 44,
+   "lado": "izquierda"
+  }
+ ]
+}

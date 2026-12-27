@@ -1,20 +1,22 @@
 ---
-gsd_state_version: 1.0
+gsd_state_version: "1.0"
 milestone: v1.0
-milestone_name: milestone
-current_phase: 4.3
-current_phase_name: PQR mínimo, tablero operativo, semáforo y novedad visible a la cuenta
-current_plan: 33
-status: completed
-stopped_at: "Fase 4.3 completa (33 de 33 planes) y promovida; siguiente 4.4"
-last_updated: "2026-12-26T15:10:48.866Z"
+current_phase: "4.4"
+current_phase_name: Inventario inicial, capacitación y operación en paralelo
+current_plan: 27
+status: executing
+stopped_at: Phase 4.4 planned (30 plans, 17 waves)
+last_updated: "2026-12-27T22:13:59.000Z"
 last_activity: 2026-12-26
+last_activity_desc: Phase 4.4 execution started
+state_head: e7abb3b838cef900e6dcf615c2ed2e9fd4e8fe17
 progress:
   total_phases: 40
   completed_phases: 27
-  total_plans: 421
-  completed_plans: 421
+  total_plans: 451
+  completed_plans: 447
   percent: 68
+milestone_name: milestone
 ---
 
 # STATE.md — leer al inicio de cada sesión
@@ -712,27 +714,27 @@ luego 3.5.2 y luego 4.1.
 See: .planning/PROJECT.md (updated 2026-11-26)
 
 **Core value:** Nadie en LUCG necesita el chat ni el sistema del aliado para saber dónde está un bulto, quién lo tiene y qué pasó.
-**Current focus:** Phase 4.4 — siguiente; la 4.3 está completa
+**Current focus:** Phase 4.4 — Inventario inicial, capacitación y operación en paralelo
 
 ## Current Position
 
-Phase: 4.3 (PQR mínimo, tablero operativo, semáforo y novedad visible a la cuenta) — COMPLETE
-Plan: 33 of 33
-**Current Phase:** 4.3
-**Current Phase Name:** PQR mínimo, tablero operativo, semáforo y novedad visible a la cuenta
-**Current Plan:** 33
-**Total Plans in Phase:** 33
-**Status:** Phase 4.3 complete
-**Last Activity:** 2026-12-26 — Phase 4.3 promoted (PR #132)
-**Last Activity Description:** Phase 4.3 promoted (PR #132)
+Phase: 4.4 (Inventario inicial, capacitación y operación en paralelo) — EXECUTING
+Plan: 27 of 30
+**Current Phase:** 4.4
+**Current Phase Name:** Inventario inicial, capacitación y operación en paralelo
+**Current Plan:** 27
+**Total Plans in Phase:** 30
+**Status:** Executing Phase 4.4
+**Last Activity:** 2026-12-26 — Phase 4.4 execution started
+**Last Activity Description:** Phase 4.4 execution started
 
 Progress: [░░░░░░░░░░] 0% (0 de 34 fases verificadas en dev)
 
 ## Session Continuity
 
-**Last session:** 2026-12-26T14:13:40.195Z
-**Stopped at:** Fase 4.3 completa y promovida; siguiente /gsd:discuss-phase 4.4
-**Resume File:** None
+**Last session:** 2026-12-26T23:08:25.930Z
+**Stopped at:** Phase 4.4 UI-SPEC approved
+**Resume File:** .planning/phases/04.4-inventario-inicial-capacitaci-n-dos-semanas-en-paralelo-prim/04.4-UI-SPEC.md
 
 ## Performance Metrics
 

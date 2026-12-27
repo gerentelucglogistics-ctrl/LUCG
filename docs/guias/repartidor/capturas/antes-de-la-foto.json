@@ -1,0 +1,15 @@
+{
+ "ancho": 412,
+ "alto": 214,
+ "textoMinimo": 16,
+ "texto": "Fotos Antes de la foto Fotografía el bulto y la puerta. Sin rostros ni documentos. Entendido, tomar foto",
+ "controles": [
+  {
+   "x": 36,
+   "y": 133,
+   "ancho": 343,
+   "alto": 48,
+   "lado": "abajo"
+  }
+ ]
+}

@@ -68,6 +68,10 @@ jobs:
       # CLI fija (T-0.1-33). v3 publica JWKS ES256 por defecto: no hace falta signing_keys_path.
       - uses: supabase/setup-cli@v3
         with: { version: 3.4.0 }
+      # Los puertos de supabase/config.toml están en el rango que Linux da a las conexiones salientes: mientras se
+      # descargan las imágenes, una puede ocuparlos y el arranque falla con «address already in use».
+      - name: Reservar los puertos de Supabase
+        run: sudo sysctl -w net.ipv4.ip_local_reserved_ports=55320-55329
       - name: Supabase local
         run: supabase start -x studio,imgproxy,edge-runtime,logflare,vector,supavisor
         working-directory: ${{ github.workspace }}
@@ -127,6 +131,9 @@ jobs:
       # fase 4.3 (ADR-037): operación al 90 %, igual que en el justfile.
       - name: Cobertura de operación (90 %)
         run: uv run coverage report --include="app/modules/operacion/*" --fail-under=90
+      # fase 4.4 (ADR-038): cruce diario al 90 %, igual que en el justfile.
+      - name: Cobertura del cruce (90 %)
+        run: uv run coverage report --include="app/modules/cruce/*" --fail-under=90
       # 2.1: el núcleo de seguridad (autenticación y matriz de permisos) también al 90 %.
       - name: Cobertura del núcleo de seguridad (90 %)
         run: uv run coverage report --include="app/core/auth.py,app/core/permisos.py" --fail-under=90
@@ -156,7 +163,7 @@ jobs:
         run: bash scripts/tests/sin-prototipo.test.sh
 
   guardia:
-    # Check requerido de dev (D-07): pruebas de la guardia, la compuerta, fusionar-dev, clasificador de cambios, registro cerrado, artefactos, coherencia del dominio, legal, glosario y contrato de API. Sin secretos.
+    # Check requerido de dev (D-07): pruebas de la guardia, la compuerta, fusionar-dev, clasificador de cambios, registro cerrado, artefactos, coherencia del dominio, legal, glosario, contrato de API, trabajo de copias, restauración ensayada y siembra de práctica (con falsos) y las guías en PDF (sin navegador). Sin secretos.
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -164,6 +171,11 @@ jobs:
       - uses: actions/setup-node@v7
         with: { node-version-file: .nvmrc, cache: pnpm }
       - run: pnpm install --frozen-lockfile
+      # La prueba de la siembra de práctica genera los Excel con openpyxl (`uv run` de apps/api).
+      - uses: astral-sh/setup-uv@v10.4.0
+        with: { python-version: "3.12" }
+      - run: uv sync --frozen
+        working-directory: apps/api
       - name: Pruebas de scripts
         run: |
           bash scripts/tests/guardia.test.sh
@@ -183,6 +195,11 @@ jobs:
           bash scripts/tests/acta-legal.test.sh
           bash scripts/tests/importar-dev.test.sh
           bash scripts/tests/contrato-api.test.sh
+          bash scripts/tests/respaldo.test.sh
+          bash scripts/tests/sembrar-practica.test.sh
+          bash scripts/tests/restaurar-ensayo.test.sh
+          bash scripts/tests/compuerta-4-4.test.sh
+          bash scripts/guias-pdf.sh --comprobar
 
   e2e-preview:
     # Check exigido por fusionar-dev.sh (D-14); no es requerido por la protección de dev.

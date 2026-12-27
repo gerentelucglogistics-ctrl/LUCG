@@ -5,7 +5,7 @@ import { FileCheck } from "lucide-react";
 import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { CamposModalidad, type ValoresModalidad } from "./CamposModalidad";
-import { EstadoConsulta, PieFormulario } from "./componentes";
+import { EstadoConsulta, ListaPaginada, PieFormulario } from "./componentes";
 import { ErrorApi } from "./errores";
 import { renderConConsulta } from "./prueba";
 
@@ -127,5 +127,34 @@ describe("Ajustes de componentes compartidos (4.1)", () => {
     );
     expect(screen.getByRole("tablist")).toHaveClass("overflow-x-auto");
     for (const titulo of titulos) expect(screen.getByRole("tab", { name: titulo })).toHaveClass("whitespace-nowrap", "shrink-0");
+  });
+});
+
+describe("ListaPaginada con ancho mínimo (4.4)", () => {
+  const pintar = (props: { desplazable?: boolean; anchoMinimo?: string }) =>
+    renderConConsulta(
+      <ListaPaginada
+        consulta={{
+          data: { items: [{ id: "a" }], total: 1, posicion: 0, limite: 20 },
+          isError: false,
+          refetch: vi.fn(),
+        }}
+        etiqueta="Filas"
+        vacio={{ titulo: "Vacío", instruccion: "Nada" }}
+        columnas={[{ clave: "id", titulo: "Id", celda: (f) => f.id }]}
+        claveFila={(f) => f.id}
+        alPaginar={vi.fn()}
+        {...props}
+      />,
+    );
+
+  it("entrega el ancho mínimo a la tabla desplazable", () => {
+    pintar({ desplazable: true, anchoMinimo: "min-w-[72rem]" });
+    expect(screen.getByRole("table")).toHaveClass("min-w-[72rem]");
+  });
+
+  it("sin él la tabla no lleva ancho mínimo", () => {
+    pintar({ desplazable: true });
+    expect(screen.getByRole("table").className).not.toContain("min-w-");
   });
 });

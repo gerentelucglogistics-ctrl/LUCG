@@ -1,0 +1,15 @@
+{
+ "ancho": 382,
+ "alto": 260,
+ "textoMinimo": 16,
+ "texto": "Destinatario de prueba 1 Dentro del plazo Límite: 29 dic, 23:59 quedan 3 días LUCG000755284 Calle de prueba 1 APARTADÓ · Apartadó Cobrar $ 25.000",
+ "controles": [
+  {
+   "x": 14,
+   "y": 14,
+   "ancho": 354,
+   "alto": 48,
+   "lado": "arriba"
+  }
+ ]
+}

@@ -1,0 +1,22 @@
+{
+ "ancho": 412,
+ "alto": 156,
+ "textoMinimo": 16,
+ "texto": "Reportar novedad Entregar",
+ "controles": [
+  {
+   "x": 16,
+   "y": 84,
+   "ancho": 380,
+   "alto": 48,
+   "lado": "abajo"
+  },
+  {
+   "x": 16,
+   "y": 24,
+   "ancho": 380,
+   "alto": 48,
+   "lado": "arriba"
+  }
+ ]
+}

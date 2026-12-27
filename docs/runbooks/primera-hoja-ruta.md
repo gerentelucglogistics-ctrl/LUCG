@@ -5,6 +5,8 @@ repartidor y un vehículo, que el repartidor los reciba en su teléfono y regist
 la fase 3.1 esté en prod y la compuerta de dev (`scripts/compuerta-3-1.sh`) haya pasado.
 Decisiones: ADR-029. Glosario: `docs/glosario.md` (hoja de ruta, asignación, custodia, transferencia).
 
+El orden completo del arranque de la operación está en [`arranque-mvp.md`](arranque-mvp.md).
+
 ## 1. Antes de la primera hoja (gerencia y coordinador, con un día de anticipación)
 
 ### Por cada repartidor (Consola › Liquidación › Repartidores y Consola › Administración › Usuarios)

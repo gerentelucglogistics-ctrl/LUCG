@@ -121,6 +121,7 @@ test:
 	cd apps/api && uv run coverage report --include="app/modules/reportes/*" --fail-under=90
 	cd apps/api && uv run coverage report --include="app/modules/pqr/*" --fail-under=90
 	cd apps/api && uv run coverage report --include="app/modules/operacion/*" --fail-under=90
+	cd apps/api && uv run coverage report --include="app/modules/cruce/*" --fail-under=90
 	cd apps/api && uv run coverage report --include="app/core/auth.py,app/core/permisos.py" --fail-under=90
 	pnpm test
 
@@ -186,6 +187,15 @@ recepcion-dev *args:
 reportes-dev *args:
 	./scripts/railway-dev.sh run --service worker -- sh -c 'cd apps/api && uv run python -m app.modules.reportes.cli "$@"' reportes {{args}}
 
+# Lee .env.dev; con --usuarios, además SUPABASE_SECRET_KEY y PRACTICA_USER_* / PRACTICA_PASS_*. Nunca prod
+# Jornada de práctica en dev con datos ficticios (D-12 de 4.4): just sembrar-practica-dev <carpeta fuera del repo>
+sembrar-practica-dev carpeta *args:
+	./scripts/sembrar-practica.sh dev "{{carpeta}}" {{args}}
+
+# La misma jornada en local, con la API y el worker arriba (variables: encabezado del script)
+sembrar-practica-local carpeta *args:
+	./scripts/sembrar-practica.sh local "{{carpeta}}" {{args}}
+
 # Humo contra un entorno: just smoke dev | prod
 smoke entorno:
 	./scripts/smoke.sh {{entorno}}
@@ -202,7 +212,7 @@ promover-prod titulo:
 fusionar-dev pr:
 	./scripts/fusionar-dev.sh {{pr}}
 
-# Pruebas de scripts (guardia, compuerta, fusionar-dev, clasificar-cambios, registro, artefactos, provisión y siembra de usuarios, workflow de usuarios, dominio, legal, glosario, importar-dev, contrato de API)
+# Pruebas de scripts (guardia, compuerta, fusionar-dev, clasificar-cambios, registro, artefactos, provisión y siembra de usuarios, workflow de usuarios, dominio, legal, glosario, importar-dev, contrato de API, copias, restauración, siembra de práctica)
 test-scripts:
 	bash scripts/tests/guardia.test.sh
 	bash scripts/tests/compuerta.test.sh
@@ -225,6 +235,15 @@ test-scripts:
 	bash scripts/tests/acta-legal.test.sh
 	bash scripts/tests/importar-dev.test.sh
 	bash scripts/tests/contrato-api.test.sh
+	bash scripts/tests/respaldo.test.sh
+	bash scripts/tests/sembrar-practica.test.sh
+	bash scripts/tests/restaurar-ensayo.test.sh
+	bash scripts/tests/compuerta-4-4.test.sh
+	bash scripts/guias-pdf.sh --comprobar
+
+# Guías en PDF por rol (D-11): sin rol genera las tres; just guias-pdf bodega
+guias-pdf rol="":
+	./scripts/guias-pdf.sh {{rol}}
 
 # Auditoría de solo lectura de GitHub (entornos, bot, dev, main)
 auditar-github:

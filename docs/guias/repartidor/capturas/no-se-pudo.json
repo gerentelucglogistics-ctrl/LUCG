@@ -1,0 +1,15 @@
+{
+ "ancho": 400,
+ "alto": 240,
+ "textoMinimo": 16,
+ "texto": "No se pudo subir LUCG000755286 TIENDA-C0QUS-3 Este bulto no estaba en ruta El coordinador lo revisa. No tienes que hacer nada más. Entendido TIENDA-C0QUS-3",
+ "controles": [
+  {
+   "x": 265,
+   "y": 62,
+   "ancho": 113,
+   "alto": 48,
+   "lado": "abajo"
+  }
+ ]
+}

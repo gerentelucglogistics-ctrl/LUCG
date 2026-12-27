@@ -1,10 +1,20 @@
 # Runbook: despliegue
 - Dev: automático al fusionar en `dev` (`deploy-dev.yml`), seguido de `e2e-dev.yml`.
-- Prod: el desarrollador principal abre y fusiona a mano el PR `dev → main`. Antes: `/deploy-checklist`, `/security-review`, dump de la base
-  de prod (`supabase db dump -f respaldo-$(date +%F).sql --linked`). Al fusionar: Vercel publica `main`; `deploy-prod.yml` espera la aprobación
-  del entorno `prod`, migra, despliega API y worker y corre el humo. El agente no participa (hook `guardia-prod.sh`).
+- Prod: al cerrar la fase, el bot promueve `dev → main` con `just promover-prod "<título>"` (ADR-013) y jaras97 aprueba el
+  entorno `prod`; `deploy-prod.yml` migra, despliega API y worker (y `respaldo`, si está activado) y corre el humo. El agente
+  no aprueba ni toca prod (hook `guardia-prod.sh`).
 - Reversión: redesplegar la imagen anterior (Railway/Fly: redeploy del release previo; Vercel: "promote" del despliegue previo). Migraciones son compatibles hacia atrás un ciclo; si no, ejecutar la migración de reversión documentada en el PR.
 - Verificación post-despliegue: `just smoke <dev|prod>`, Sentry sin errores nuevos 30 min.
+
+## Servicio de copias `respaldo` (fase 4.4, ADR-039)
+
+Un tercer servicio en Railway, aparte de `api` y `worker`. Paso a paso, variables y avisos: [`copias.md`](copias.md).
+
+- `deploy-dev.yml` y `deploy-prod.yml` lo despliegan **solo** si la variable `RESPALDO_ACTIVO` del entorno de GitHub vale
+  `1`. Se crea cuando el servicio ya existe y tiene credenciales.
+- **El horario vive en el servicio de Railway** (Settings › Cron Schedule, `0 6 * * *` en UTC), no en un archivo del
+  repositorio. Lo mismo el reinicio (**Never**) y la región: no hay `railway.json`. Sin horario, cada despliegue corre una vez.
+- En prod lo configura jaras97.
 
 ## Contrato de API en dev (fase 3.5.2)
 

@@ -1,0 +1,22 @@
+{
+ "ancho": 396,
+ "alto": 196,
+ "textoMinimo": 16,
+ "texto": "Recibidos 0 de 3 Escanear bulto Escribir código",
+ "controles": [
+  {
+   "x": 8,
+   "y": 60,
+   "ancho": 380,
+   "alto": 48,
+   "lado": "arriba"
+  },
+  {
+   "x": 8,
+   "y": 140,
+   "ancho": 380,
+   "alto": 48,
+   "lado": "arriba"
+  }
+ ]
+}

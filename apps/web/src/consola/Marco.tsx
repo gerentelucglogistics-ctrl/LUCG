@@ -156,8 +156,8 @@ export default function Marco() {
 
   return (
     <div className="flex min-h-screen flex-col">
-      <header className="flex h-16 items-center justify-between border-b border-line bg-white px-4">
-        <div className="flex items-center gap-2">
+      <header className="flex h-16 items-center justify-between gap-3 border-b border-line bg-white px-4">
+        <div className="flex shrink-0 items-center gap-2">
           <Boton
             variante="fantasma"
             tamano="icono-consola"
@@ -169,20 +169,23 @@ export default function Marco() {
           </Boton>
           <img src={logo} alt="LUCG LOGISTICS" className="h-10 w-auto" />
         </div>
-        <div className="flex items-center gap-3">
+        {/* En un teléfono el nombre de la cuenta se corta antes de ensanchar la página; el usuario sale desde 768 px. */}
+        <div className="flex min-w-0 items-center gap-3">
           {cuentaId && cuentas.data && cuentas.data.length > 1 ? (
-            <SelectorCuenta
-              cuentas={cuentas.data.map((c) => ({ id: c.id, nombre: c.nombre, contratoVigente: c.contrato_vigente }))}
-              valor={cuentaId}
-              alCambiar={elegir}
-            />
+            <div className="min-w-0 [&_button]:w-full [&_button>span:first-child]:truncate">
+              <SelectorCuenta
+                cuentas={cuentas.data.map((c) => ({ id: c.id, nombre: c.nombre, contratoVigente: c.contrato_vigente }))}
+                valor={cuentaId}
+                alCambiar={elegir}
+              />
+            </div>
           ) : cuenta ? (
             // Con una sola cuenta no hay nada que elegir: texto fijo (D-09 de 3.5.1).
-            <span className="text-sm text-ink">
+            <span className="min-w-0 truncate text-sm text-ink">
               {textoCuenta(cuenta.nombre, cuenta.contrato_vigente)}
             </span>
           ) : null}
-          <span className="text-sm text-ink">{yo.data?.usuario ?? ""}</span>
+          <span className="hidden text-sm text-ink md:inline">{yo.data?.usuario ?? ""}</span>
           <Boton variante="fantasma" onClick={() => void salir()}>
             Salir
           </Boton>

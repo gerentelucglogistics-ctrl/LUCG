@@ -1,0 +1,15 @@
+{
+ "ancho": 752,
+ "alto": 300,
+ "textoMinimo": 14,
+ "texto": "0 Código del bulto o guía Escanea cada bulto con el lector o escribe el código y pulsa Enter. Leer Usar cámara Últimas lecturas PRAC261226001 2026-12-26 23:04 Registrando… PRAC261226002 2026-12-26 23:04 Registrando…",
+ "controles": [
+  {
+   "x": 16,
+   "y": 40,
+   "ancho": 487,
+   "alto": 44,
+   "lado": "arriba"
+  }
+ ]
+}

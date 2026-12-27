@@ -4,6 +4,8 @@ Guía para la primera vez que LUCG recibe en bodega, con la plataforma, la merca
 aliado sin conector). Solo se hace después de que la fase 2.3 esté en prod y el simulacro de dev (D-15) haya pasado.
 Glosario: `docs/glosario.md` (relación de llegada, recepción, acta de recepción, aceptación tácita).
 
+El orden completo del arranque de la operación está en [`arranque-mvp.md`](arranque-mvp.md).
+
 ## 1. Antes del día (coordinador, con un día de anticipación)
 
 - [ ] **Correo de prod listo.** jaras97 cargó las variables `CORREO_*` del worker de prod (`docs/runbooks/despliegue.md`,

@@ -219,12 +219,18 @@ def _aviso(s: Session, cuenta_id: uuid.UUID, *, ahora: datetime, cierre: datetim
 
 
 def calcular_diario(
-    s: Session, cuenta_id: uuid.UUID, dia: date, *, ahora: datetime, telefono: str | None
+    s: Session,
+    cuenta_id: uuid.UUID,
+    dia: date,
+    *,
+    ahora: datetime,
+    telefono: str | None,
+    inicio_tramo: datetime | None = None,
 ) -> CalculoDiario:
     """El reporte del día de Bogotá `dia` con lo registrado hasta `ahora`, que queda como `datos_hasta` y
     `emitido_en`. Lee con el contexto RLS de `s` y no escribe. ValueError si la cuenta no tiene tramo activo
-    ese día."""
-    inicio_tramo = inicio_del_tramo(s, cuenta_id, dia)
+    ese día. Con `inicio_tramo` se usa ese y no se mira la activación (el reconteo del cruce, ADR-038 §9)."""
+    inicio_tramo = inicio_tramo or inicio_del_tramo(s, cuenta_id, dia)
     if inicio_tramo is None:
         raise ValueError("la cuenta no tiene un tramo activo del reporte diario ese día")
     inicio_dia = datetime.combine(dia, time.min, BOGOTA)

@@ -1,0 +1,15 @@
+{
+ "ancho": 456,
+ "alto": 372,
+ "textoMinimo": 14,
+ "texto": "Motivo Bulto dañado en revisión Observación Foto (opcional) Tomar o elegir foto Cancelar Retener La caja llegó abierta por un lado.",
+ "controles": [
+  {
+   "x": 359,
+   "y": 316,
+   "ancho": 85,
+   "alto": 44,
+   "lado": "izquierda"
+  }
+ ]
+}

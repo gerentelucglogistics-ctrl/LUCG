@@ -112,7 +112,7 @@ const MOTIVOS: Record<string, string> = {
   HOJA_SIN_SALIDA: "Bodega no registró la salida de la hoja de ruta.",
   NO_LO_TIENES: "El sistema no tenía el paquete en poder de este repartidor.",
   CUSTODIO_INVALIDO: "El repartidor estaba inactivo.",
-  TRANSICION_INVALIDA: "El paquete cambió de estado antes de subir esto.",
+  TRANSICION_INVALIDA: "El envío cambió de estado antes de subir esto.",
   YA_ENTREGADO: "El paquete ya estaba entregado.",
   YA_EN_BODEGA: "El paquete ya estaba de vuelta en bodega.",
   RECEPTOR_NO_PERMITIDO: "El contrato no permite entregar a esa persona.",

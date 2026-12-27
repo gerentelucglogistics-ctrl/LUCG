@@ -94,6 +94,9 @@ Fuente única en código: `apps/api/app/core/permisos.py` (D-04, fase 2.1). Este
 | indicadores.ver | ✓ | ✓ |  |  |  |  |  |
 | pqr.ver | ✓ | ✓ |  |  |  |  |  |
 | pqr.gestionar | ✓ | ✓ |  |  |  |  |  |
+| cruce.ver | ✓ | ✓ |  |  |  |  |  |
+| cruce.anotar | ✓ | ✓ |  |  |  |  |  |
+| cruce.corregir_error | ✓ |  |  |  |  |  |  |
 
 ## Permisos de relaciones y actas (fase 2.3)
 
@@ -253,6 +256,19 @@ portal (5.2). Bodega y repartidor no los tienen; bodega sigue entrando por «Bus
 - `pqr.ver`: ver la lista y el detalle de las PQR (superadministrador, coordinador).
 - `pqr.gestionar`: registrar una PQR, anotar, asignar responsable, corregir, responder y reabrir (superadministrador,
   coordinador). «Declarar siniestro» desde la PQR exige además `envios.siniestro`.
+
+## Permisos del cruce diario (fase 4.4)
+
+D-09 de la fase 4.4 (ADR-038 §10). Todos son solo internos (ámbito `lucg`). Bodega, repartidor y los roles externos no
+tienen ninguno.
+
+- `cruce.ver`: ver la lista de días, el cruce de un día y el avance de los días seguidos (superadministrador,
+  coordinador).
+- `cruce.anotar`: anotar y corregir causas, y registrar o cambiar el inicio de los diez días (superadministrador,
+  coordinador).
+- `cruce.corregir_error`: marcar corregido un error de la plataforma (solo superadministrador).
+- Salir de ERROR_PLATAFORMA (corregir esa causa por otra) exige además `cruce.corregir_error`: con `cruce.anotar` solo,
+  la API responde 403. Elegir «Error de la plataforma» sí lo puede hacer el coordinador.
 
 ## Permisos por evento
 

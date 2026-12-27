@@ -1,0 +1,15 @@
+{
+ "ancho": 456,
+ "alto": 332,
+ "textoMinimo": 14,
+ "texto": "Causa Error en el archivo de IMILE Qué pasó Escribe al menos 10 caracteres. Sin nombres ni datos personales. Volver Guardar causa El archivo de llegada trae la hora mal escrita.",
+ "controles": [
+  {
+   "x": 312,
+   "y": 276,
+   "ancho": 132,
+   "alto": 44,
+   "lado": "izquierda"
+  }
+ ]
+}

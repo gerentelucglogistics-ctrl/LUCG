@@ -1,0 +1,15 @@
+{
+ "ancho": 456,
+ "alto": 398,
+ "textoMinimo": 14,
+ "texto": "Qué se cuenta Toda la bodega Todos los bultos que deben estar en la bodega. Una cuenta Solo los bultos de una cuenta. Una zona Solo los bultos clasificados en una zona. Cuenta IMILE Práctica Cancelar Abrir conteo",
+ "controles": [
+  {
+   "x": 327,
+   "y": 342,
+   "ancho": 117,
+   "alto": 44,
+   "lado": "izquierda"
+  }
+ ]
+}

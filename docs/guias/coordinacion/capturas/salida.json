@@ -1,0 +1,15 @@
+{
+ "ancho": 332,
+ "alto": 72,
+ "textoMinimo": 14,
+ "texto": "Registrar salida Cambiar vehículo",
+ "controles": [
+  {
+   "x": 14,
+   "y": 14,
+   "ancho": 138,
+   "alto": 44,
+   "lado": "abajo"
+  }
+ ]
+}
