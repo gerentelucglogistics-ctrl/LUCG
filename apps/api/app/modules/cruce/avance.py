@@ -114,6 +114,13 @@ def resultado_del_dia(
     return Resultado.SIN_DIFERENCIAS if hubo_operacion else Resultado.SIN_MOVIMIENTO
 
 
+def correccion_vigente(error_desde: datetime | None, corregido_en: datetime | None) -> datetime | None:
+    """La corrección, si vale: solo una posterior a la última causa; sin la hora de la causa, ninguna."""
+    if corregido_en and error_desde and corregido_en > error_desde:
+        return corregido_en
+    return None
+
+
 def avance(
     dias: Iterable[DiaCruce],
     inicio: date | None,
@@ -148,9 +155,8 @@ def avance(
         )
         corregido_el: date | None = None
         if con_error:
-            corregido_en = errores_corregidos.get(dia)
-            # Solo vale una corrección posterior a la última causa; sin la hora de la causa, ninguna.
-            if corregido_en and medido.error_desde and corregido_en > medido.error_desde:
+            corregido_en = correccion_vigente(medido.error_desde, errores_corregidos.get(dia))
+            if corregido_en:
                 corregido_el = corregido_en.astimezone(BOGOTA).date()
 
         if quieto and not con_error:
