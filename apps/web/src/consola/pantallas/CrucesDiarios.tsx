@@ -11,7 +11,7 @@ import { useParamsUrl } from "../lib/useParamsUrl";
 
 // Solo presentación (regla 5): el resultado y las cifras de cada día los da la API.
 
-export function ResultadoCruceInsignia({ resultado, diferencias }: { resultado: ResultadoCruce; diferencias: number }) {
+export function ResultadoCruceInsignia({ resultado, diferencias }: { resultado: ResultadoCruce; diferencias: number | null }) {
   const { texto, punto } = resultadoCruce(resultado, diferencias);
   return (
     <span className="inline-flex items-center gap-2 text-sm font-bold text-ink">

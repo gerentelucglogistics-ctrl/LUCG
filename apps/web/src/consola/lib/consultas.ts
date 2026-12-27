@@ -146,7 +146,12 @@ export const claves = {
   // Cruce diario de 4.4: todo cuelga de `todo`.
   cruce: {
     todo: ["cruce"] as const,
+    avance: (cuenta: string) => ["cruce", "avance", cuenta] as const,
     dias: (cuenta: string, filtros: object) => ["cruce", "dias", cuenta, filtros] as const,
+    dia: (cuenta: string, dia: string) => ["cruce", "dia", cuenta, dia] as const,
+    diferencias: (cuenta: string, dia: string, filtros: object) =>
+      ["cruce", "diferencias", cuenta, dia, filtros] as const,
+    causas: ["cruce", "causas"] as const,
   },
 };
 
@@ -2623,14 +2628,120 @@ export function usePqrUrlAdjunto(id: string) {
   });
 }
 
-// --- Cruce diario (4.4, ADR-038): la API mide cada día y decide su resultado ---
+// --- Cruce diario (4.4, ADR-038): la API mide cada día y decide su resultado, su efecto y qué se puede hacer ---
 
-export function useDiasCruce(cuenta: string | undefined, posicion: number) {
+/** Sondeo del día mientras la API diga que se está midiendo. */
+const SONDEO_CRUCE_MS = 5000;
+
+type FiltrosDiferencias = Omit<Consulta<"/api/v1/cruce/dias/{dia}/diferencias">, "cuenta_id" | "limite">;
+
+export function useAvanceCruce(cuenta: string | undefined) {
   return useQuery({
-    queryKey: claves.cruce.dias(cuenta ?? "", { posicion }),
+    queryKey: claves.cruce.avance(cuenta ?? ""),
+    enabled: cuenta !== undefined,
+    queryFn: async () => datos(await api.GET("/api/v1/cruce/avance", { params: { query: { cuenta_id: cuenta! } } })),
+  });
+}
+
+export function useDiasCruce(cuenta: string | undefined, posicion: number, resultado?: Esquemas["Resultado"]) {
+  return useQuery({
+    queryKey: claves.cruce.dias(cuenta ?? "", { posicion, resultado }),
     enabled: cuenta !== undefined,
     placeholderData: keepPreviousData,
     queryFn: async () =>
-      datos(await api.GET("/api/v1/cruce/dias", { params: { query: { cuenta_id: cuenta!, posicion, limite: LIMITE_PAGINA } } })),
+      datos(
+        await api.GET("/api/v1/cruce/dias", {
+          params: { query: { cuenta_id: cuenta!, posicion, resultado, limite: LIMITE_PAGINA } },
+        }),
+      ),
   });
+}
+
+/** Detalle del día. Solo mientras `midiendo` se repite; al terminar refresca lo demás, que la medición nueva cambió. */
+export function useDiaCruce(cuenta: string | undefined, dia: string | undefined) {
+  const cliente = useQueryClient();
+  const consulta = useQuery({
+    queryKey: claves.cruce.dia(cuenta ?? "", dia ?? ""),
+    enabled: cuenta !== undefined && dia !== undefined,
+    refetchInterval: (q) => (q.state.data?.midiendo ? SONDEO_CRUCE_MS : false),
+    queryFn: async () =>
+      datos(await api.GET("/api/v1/cruce/dias/{dia}", { params: { path: { dia: dia! }, query: { cuenta_id: cuenta! } } })),
+  });
+  const midiendo = consulta.data?.midiendo;
+  const antes = useRef(midiendo);
+  useEffect(() => {
+    if (antes.current && midiendo === false) {
+      for (const parte of ["avance", "dias", "diferencias"]) {
+        void cliente.invalidateQueries({ queryKey: [...claves.cruce.todo, parte] });
+      }
+    }
+    antes.current = midiendo;
+  }, [cliente, midiendo]);
+  return consulta;
+}
+
+export function useDiferenciasCruce(cuenta: string | undefined, dia: string | undefined, filtros: FiltrosDiferencias = {}) {
+  return useQuery({
+    queryKey: claves.cruce.diferencias(cuenta ?? "", dia ?? "", filtros),
+    enabled: cuenta !== undefined && dia !== undefined,
+    placeholderData: keepPreviousData,
+    queryFn: async () =>
+      datos(
+        await api.GET("/api/v1/cruce/dias/{dia}/diferencias", {
+          params: { path: { dia: dia! }, query: { cuenta_id: cuenta!, ...filtros, limite: LIMITE_PAGINA } },
+        }),
+      ),
+  });
+}
+
+/** Catálogo de causas activas: la consola no lo escribe (regla 8). */
+export function useCausasCruce() {
+  return useQuery({
+    queryKey: claves.cruce.causas,
+    queryFn: async () => datos(await api.GET("/api/v1/cruce/causas")),
+  });
+}
+
+// Las escrituras reciben la `clave` que la pantalla fija con `useIntencion` (T-4.4-41). Una causa puede cambiar los días
+// siguientes y un 409 dice que lo visto ya no vale: se invalida todo el cruce, también si falla.
+function useEscrituraCruce<V, T>(pedir: (valores: V) => Promise<{ data?: T; error?: unknown; response: Response }>) {
+  const cliente = useQueryClient();
+  return useEscritura(pedir, () => cliente.invalidateQueries({ queryKey: claves.cruce.todo }));
+}
+
+export function useAnotarCausa(cuenta: string, dia: string) {
+  return useEscrituraCruce(({ clave, ...causas }: Esquemas["CausasIn"] & ConClave) =>
+    api.POST("/api/v1/cruce/dias/{dia}/causas", {
+      params: { path: { dia }, query: { cuenta_id: cuenta }, header: cabecera(clave) },
+      body: causas,
+    }),
+  );
+}
+
+export function useCorregirCausa(cuenta: string) {
+  return useEscrituraCruce(
+    ({ causaId, clave, ...correccion }: Esquemas["CorreccionCausaIn"] & { causaId: string } & ConClave) =>
+      api.POST("/api/v1/cruce/causas/{causa_id}/correccion", {
+        params: { path: { causa_id: causaId }, query: { cuenta_id: cuenta }, header: cabecera(clave) },
+        body: correccion,
+      }),
+  );
+}
+
+export function useMarcarErrorCorregido(cuenta: string, dia: string) {
+  return useEscrituraCruce(({ clave, ...error }: Esquemas["ErrorCorregidoIn"] & ConClave) =>
+    api.POST("/api/v1/cruce/dias/{dia}/error-corregido", {
+      params: { path: { dia }, query: { cuenta_id: cuenta }, header: cabecera(clave) },
+      body: error,
+    }),
+  );
+}
+
+export function useRegistrarInicio(cuenta: string) {
+  return useEscrituraCruce(({ clave, ...inicio }: Esquemas["InicioIn"] & ConClave) =>
+    api.POST("/api/v1/cruce/inicio", {
+      params: { query: { cuenta_id: cuenta }, header: cabecera(clave) },
+      body: inicio,
+    }),
+  );
 }
