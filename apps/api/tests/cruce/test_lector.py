@@ -39,6 +39,13 @@ def test_la_guia_se_normaliza_como_la_de_la_plataforma(celda: Any, guia: str) ->
     assert hecho.guia == guia
 
 
+def test_una_celda_mas_larga_que_una_guia_es_ilegible() -> None:
+    leido = lector.leer(libros.entregas([("X" * 201, _HORA)]))
+
+    assert leido.hechos == ()
+    assert [(i.fila, i.guia, i.motivo) for i in leido.ilegibles] == [(2, None, "GUIA_ILEGIBLE")]
+
+
 def test_la_medianoche_separa_los_dias() -> None:
     leido = lector.leer(libros.entregas([("A", "2026-10-05 23:59:59"), ("B", "2026-10-06 00:00:00")]))
 

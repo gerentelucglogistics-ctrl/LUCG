@@ -4,6 +4,7 @@ La cola es de memoria: se ejecutan las mismas tareas que encola el worker, con l
 barrido se limita a la cuenta de la prueba para no depender de lo que haya en la base local.
 """
 
+import json
 import uuid
 from collections.abc import Iterator
 from contextlib import nullcontext
@@ -291,6 +292,98 @@ def test_una_entrega_sincronizada_tarde_vuelve_a_medir_su_dia(
     antes = len(cola.conector.jobs)
     revisar()
     assert len(cola.conector.jobs) == antes
+
+
+def fallo(s: Session, tarea: str, llave: str, args: dict[str, str]) -> None:
+    """Un trabajo de la cola que agotó sus reintentos."""
+    sql = text(
+        "insert into public.procrastinate_jobs (queue_name, task_name, queueing_lock, args, status)"
+        " values ('default', :t, :l, cast(:a as jsonb), 'failed')"
+    )
+    s.execute(sql, {"t": tarea, "l": llave, "a": json.dumps(args)})
+
+
+def medido_y_quieto(cola: Cola) -> datetime:
+    """Atiende la cola hasta que el barrido no encola nada; devuelve la hora de la última vuelta."""
+    ahora = datetime.now(UTC)
+    revisar(ahora)
+    cola.correr()
+    revisar(ahora)
+    cola.correr()
+    assert revisar(ahora) == 0
+    assert cola.pendientes() == []
+    return ahora
+
+
+def test_una_medicion_que_agoto_sus_reintentos_se_repite_una_vez_por_hora(
+    sesion_lucg: Session, cuenta_imile: uuid.UUID, actores: Actores, cola: Cola
+) -> None:
+    s = sesion_lucg
+    envio_de(s, actores, cuenta_imile, mediodia(D))
+    ahora = medido_y_quieto(cola)
+    llave = f"cruce:{cuenta_imile}:{D.isoformat()}"
+    args = {"cuenta_id": str(cuenta_imile), "dia": D.isoformat(), "motivo": "EVENTO_TARDIO"}
+    fallo(s, "medir_cruce", llave, args)
+
+    revisar(ahora + timedelta(minutes=15))
+    assert cola.dias() == []
+    revisar(ahora + timedelta(hours=1, minutes=5))
+    assert cola.dias() == [D]
+    cola.correr()
+    revisar(ahora + timedelta(hours=1, minutes=20))
+    assert cola.dias() == []
+
+    # Otro trabajo del mismo día, ya terminado, cierra el fallo.
+    fallo(s, "medir_cruce", llave, args)
+    s.execute(
+        text(
+            "update public.procrastinate_jobs set status = 'succeeded' where id ="
+            " (select max(id) from public.procrastinate_jobs where queueing_lock = :l)"
+        ),
+        {"l": llave},
+    )
+    revisar(ahora + timedelta(hours=5))
+    assert cola.dias() == []
+
+
+def test_un_archivo_leido_cuyo_trabajo_fallo_vuelve_a_encolar_sus_dias(
+    sesion_lucg: Session, cuenta_imile: uuid.UUID, importar: Importar, cola: Cola
+) -> None:
+    imp = importar(cuenta_imile, [(guia_unica(), D)])
+    medido_y_quieto(cola)
+    fallo(sesion_lucg, "leer_archivo_cruce", f"cruce_archivo:{imp.id}", {"importacion_id": str(imp.id)})
+
+    revisar()
+
+    assert [j["args"]["importacion_id"] for j in cola.pendientes("leer_archivo_cruce")] == [str(imp.id)]
+
+
+def test_un_reconteo_pendiente_desde_el_inicio_se_repite_solo(
+    sesion_lucg: Session,
+    cuenta_imile: uuid.UUID,
+    actores: Actores,
+    cola: Cola,
+) -> None:
+    s = sesion_lucg
+    envio_de(s, actores, cuenta_imile, mediodia(D))
+    ahora = medido_y_quieto(cola)
+    s.execute(
+        text(
+            "insert into app.cruce_mediciones (cuenta_id, dia, numero, huella, motivo, resultado, contenido,"
+            " diferencias) values (:c, :d, 9, repeat('9', 64), 'MANUAL', 'EN_ESPERA',"
+            ' \'{"reconteo": "PENDIENTE", "en_espera": true}\', 0)'
+        ),
+        {"c": cuenta_imile, "d": D},
+    )
+    s.execute(
+        text("insert into app.cruce_inicios (cuenta_id, dia, actor_id) values (:c, :d, :a)"),
+        {"c": cuenta_imile, "d": D, "a": actores["repartidor"]},
+    )
+
+    revisar(ahora + timedelta(minutes=15))
+    assert cola.dias() == []
+    revisar(ahora + timedelta(hours=1, minutes=5))
+    assert cola.dias() == [D]
 
 
 def test_con_tope_ayer_va_primero_y_lo_atrasado_sigue_del_mas_antiguo(

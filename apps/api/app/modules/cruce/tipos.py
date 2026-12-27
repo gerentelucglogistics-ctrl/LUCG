@@ -4,7 +4,7 @@ import uuid
 from dataclasses import dataclass
 from datetime import date, datetime
 from enum import StrEnum
-from typing import Any
+from typing import Any, Final
 
 from app.modules.envios.plazos import BOGOTA
 
@@ -52,6 +52,10 @@ class Hecho:
     guia: str
     hora: datetime
     dia: date
+
+
+#: Lo más largo que se lee y se anota como guía; una celda más larga es una fila ilegible.
+MAX_GUIA: Final = 200
 
 
 @dataclass(frozen=True)

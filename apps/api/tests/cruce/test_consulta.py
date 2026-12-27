@@ -12,9 +12,12 @@ from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
+from procrastinate.testing import InMemoryConnector
 from sqlalchemy import event, text
 from sqlalchemy.orm import Session
 
+from app.jobs import worker
+from app.modules.cruce import consulta
 from app.modules.liquidacion.repartidores import hoy_bogota
 from tests.fabricas import crear_actor, fijar_contexto
 
@@ -401,18 +404,48 @@ def test_en_espera_dice_que_falta_y_si_se_esta_midiendo(
         "EN_ESPERA",
         contenido={"cobertura": {"estado": "EN_ESPERA", "faltan": ["ENTREGAS"]}, "reconteo": None},
     )
+    memoria = InMemoryConnector()
+    with worker.app.replace_connector(memoria):
+        assert worker.encolar_medicion(c, hace(0), "MANUAL")
+    (job,) = memoria.jobs.values()
+    assert leer(f"/dias/{hace(0)}")["midiendo"] is False
     s.execute(
         text(
-            "insert into public.procrastinate_jobs (queue_name, task_name, lock, args)"
-            " values ('default', 'medir_cruce', :l, '{}')"
+            "insert into public.procrastinate_jobs (queue_name, task_name, lock, queueing_lock, args)"
+            " values ('default', 'medir_cruce', :l, :q, '{}')"
         ),
-        {"l": f"cruce:{c}:{hace(0).isoformat()}"},
+        {"l": job["lock"], "q": job["queueing_lock"]},
     )
+    medicion(s, c, hace(1), "EN_ESPERA")
+    assert leer(f"/dias/{hace(1)}")["midiendo"] is False  # solo el día encolado
 
     d = leer(f"/dias/{hace(0)}")
 
     assert (d["faltan"], d["midiendo"], d["reconteo"], d["comparacion"]) == (["ENTREGAS"], True, None, [])
     assert (d["diferencias"], d["sin_causa"]) == (None, None)
+
+
+def test_una_medicion_guardada_entre_las_dos_lecturas_no_rompe_la_lista(
+    leer: Leer, sesion_lucg: Session, cuenta_imile: uuid.UUID, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """El worker guarda la primera medición de un día y otra de uno ya medido mientras se arma la lista."""
+    s, c = sesion_lucg, cuenta_imile
+    medicion(s, c, hace(1), "SIN_DIFERENCIAS")
+    leer_dias = consulta.dias_para_avance
+
+    def leer_y_que_el_worker_guarde(*a: Any) -> Any:
+        medicion(s, c, hace(0), "SIN_DIFERENCIAS")
+        dias = leer_dias(*a)
+        medicion(s, c, hace(1), "POR_EXPLICAR", diferencias=[LLEGADA], numero=2, motivo="MANUAL")
+        return dias
+
+    monkeypatch.setattr(consulta, "dias_para_avance", leer_y_que_el_worker_guarde)
+    items = leer("/dias")["items"]
+
+    assert [(i["dia"], i["resultado"], i["diferencias"]) for i in items] == [
+        (hace(0).isoformat(), "SIN_DIFERENCIAS", 0),
+        (hace(1).isoformat(), "SIN_DIFERENCIAS", 0),
+    ]
 
 
 @pytest.mark.parametrize(

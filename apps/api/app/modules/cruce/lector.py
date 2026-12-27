@@ -14,7 +14,7 @@ from typing import Any, Final
 
 from openpyxl import load_workbook
 
-from app.modules.cruce.tipos import ArchivoLeido, FilaIlegible, Hecho, TipoArchivoCruce
+from app.modules.cruce.tipos import MAX_GUIA, ArchivoLeido, FilaIlegible, Hecho, TipoArchivoCruce
 from app.modules.envios.plazos import BOGOTA
 
 #: Filas de datos que se leen de un libro, sumando sus hojas (T-4.4-16).
@@ -141,14 +141,15 @@ def _hora(valor: object) -> datetime | None:
 
 
 def _guia(valor: object) -> str | None:
-    """Guía recortada y en mayúsculas; un número entero se escribe sin «.0»."""
+    """Guía recortada y en mayúsculas; un número entero se escribe sin «.0». Vacía o de más de
+    `MAX_GUIA` caracteres, None."""
     if isinstance(valor, str):
         texto = valor.strip().upper()
     elif isinstance(valor, int | float) and not isinstance(valor, bool) and float(valor).is_integer():
         texto = str(int(valor))
     else:
         return None
-    return texto or None
+    return texto if 1 <= len(texto) <= MAX_GUIA else None
 
 
 def _normalizar(valor: object) -> str:

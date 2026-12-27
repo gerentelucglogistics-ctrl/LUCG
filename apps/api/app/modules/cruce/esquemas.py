@@ -10,7 +10,7 @@ from pydantic import BaseModel, ConfigDict, StringConstraints, model_validator
 
 from app.modules.cruce.avance import Efecto, SituacionAvance
 from app.modules.cruce.reconteo_dia import EstadoReconteo
-from app.modules.cruce.tipos import Concepto, Resultado, SituacionCruce, TipoArchivoCruce
+from app.modules.cruce.tipos import MAX_GUIA, Concepto, Resultado, SituacionCruce, TipoArchivoCruce
 from app.modules.envios.esquemas import HoraUTC
 
 
@@ -240,7 +240,7 @@ class _Entrada(BaseModel):
 
 
 class LlaveDiferenciaIn(_Entrada):
-    guia: Annotated[str, StringConstraints(min_length=1, max_length=200)]
+    guia: Annotated[str, StringConstraints(min_length=1, max_length=MAX_GUIA)]
     concepto: Concepto
     situacion: SituacionCruce
 

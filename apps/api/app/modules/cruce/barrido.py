@@ -7,6 +7,7 @@ encolar.
 """
 
 import uuid
+from collections import defaultdict
 from datetime import UTC, date, datetime, time, timedelta
 from typing import Final, NamedTuple
 
@@ -16,11 +17,14 @@ from sqlalchemy.orm import Session
 from app.core.db import fijar_contexto
 from app.modules.cruce.archivos import MAX_INTENTOS
 from app.modules.cruce.fuentes import HORA_DEL_HECHO, NO_ES_OPERACION
+from app.modules.cruce.medicion import por_recontar
 from app.modules.cruce.tipos import dia_de_ilegibles
 from app.modules.envios.plazos import BOGOTA
 
 #: Cuánto antes de la última revisión se vuelven a mirar los eventos.
 MARGEN: Final = timedelta(hours=6)
+#: Cada cuánto se repite, como mucho, un reconteo pendiente o una medición que falló.
+REINTENTO: Final = timedelta(hours=1)
 _DESDE_SIEMPRE: Final = datetime(2000, 1, 1, tzinfo=UTC)
 _MOTIVO: Final = "EVENTO_TARDIO"
 
@@ -36,8 +40,20 @@ _POR_LEER = text(
     "   and (u.leido_en at time zone 'America/Bogota')::date < :hoy))"
     " order by i.creado_en, i.id"
 )
+# Los trabajos cuyo último intento falló: el encolado siguiente con el mismo candado los saca de la lista.
+_FALLIDOS = text(
+    "select u.args from (select queueing_lock, max(id) as id from public.procrastinate_jobs"
+    " where task_name = :tarea and status = 'failed' group by queueing_lock) f"
+    " join public.procrastinate_jobs u on u.id = f.id"
+    " where not exists (select 1 from public.procrastinate_jobs n where n.task_name = :tarea"
+    " and n.queueing_lock = f.queueing_lock and n.id > f.id) order by u.id"
+)
 _PRIMER_HECHO = text(
     "select min(dia) from app.cruce_hechos where cuenta_id = :cuenta and tipo in ('LLEGADA', 'ENTREGAS')"
+)
+_LEIDAS = text(
+    "select distinct a.importacion_id from app.cruce_archivos a where a.importacion_id = any(:ids)"
+    " and a.cuenta_id = any(:cuentas) and a.error is null"
 )
 _CON_ILEGIBLES = text(
     "select ultimo_dia, cargado_en from app.cruce_archivos where cuenta_id = :cuenta and error is null"
@@ -85,10 +101,14 @@ def cuentas_con_conector(s: Session) -> list[uuid.UUID]:
 
 def importaciones_por_leer(s: Session, ahora: datetime) -> list[uuid.UUID]:
     """Las importaciones terminadas cuyo original falta por leer. Uno que no se encontró se busca de nuevo
-    una vez al día, hasta `MAX_INTENTOS`."""
+    una vez al día, hasta `MAX_INTENTOS`. También las que se leyeron y cuyo trabajo falló después: repetirlo
+    encola los días que faltaron."""
     cuentas = cuentas_con_conector(s)
     parametros = {"cuentas": cuentas, "maximo": MAX_INTENTOS, "hoy": ahora.astimezone(BOGOTA).date()}
-    return list(s.execute(_POR_LEER, parametros).scalars())
+    por_leer = list(s.execute(_POR_LEER, parametros).scalars())
+    fallidas = [uuid.UUID(a["importacion_id"]) for a in _fallidos(s, "leer_archivo_cruce")]
+    leidas = s.execute(_LEIDAS, {"cuentas": cuentas, "ids": fallidas}).scalars() if fallidas else ()
+    return [*por_leer, *leidas]
 
 
 def dias_por_medir(s: Session, ahora: datetime) -> list[PorMedir]:
@@ -97,10 +117,18 @@ def dias_por_medir(s: Session, ahora: datetime) -> list[PorMedir]:
 
     Son los que no tienen medición desde el primer hecho o la primera fila ilegible de los archivos, los que
     quedaron por encolar y, si desde la última revisión se registró algo de un día pasado, ese día y los
-    siguientes: un registro tardío cambia también los pendientes de después.
+    siguientes: un registro tardío cambia también los pendientes de después. Además, a lo sumo una vez por
+    `REINTENTO`, los que esperan su reconteo y los que fallaron al medirse.
     """
     ayer = ahora.astimezone(BOGOTA).date() - timedelta(days=1)
-    dias = [p for cuenta in cuentas_con_conector(s) for p in _de_la_cuenta(s, cuenta, ayer)]
+    fallidos: defaultdict[uuid.UUID, set[date]] = defaultdict(set)
+    for a in _fallidos(s, "medir_cruce"):
+        fallidos[uuid.UUID(a["cuenta_id"])].add(date.fromisoformat(a["dia"]))
+    dias = [
+        p
+        for cuenta in cuentas_con_conector(s)
+        for p in _de_la_cuenta(s, cuenta, ayer, ahora, fallidos[cuenta])
+    ]
     return sorted(dias, key=lambda p: (p.dia != ayer, p.dia, p.cuenta_id))
 
 
@@ -114,15 +142,21 @@ def marcar(s: Session, ahora: datetime, encolados: list[PorMedir], pendientes: l
         s.execute(_MARCAR, filas)
 
 
-def _de_la_cuenta(s: Session, cuenta_id: uuid.UUID, ayer: date) -> list[PorMedir]:
+def _fallidos(s: Session, tarea: str) -> list[dict[str, str]]:
+    return list(s.execute(_FALLIDOS, {"tarea": tarea}).scalars())
+
+
+def _de_la_cuenta(
+    s: Session, cuenta_id: uuid.UUID, ayer: date, ahora: datetime, fallidos: set[date]
+) -> list[PorMedir]:
     cuenta = {"cuenta": cuenta_id}
     marcas: dict[date, str | None] = {}
-    revisado: list[datetime] = []
+    revisado: dict[date, datetime] = {}
     for f in s.execute(_REVISIONES, cuenta):
         marcas[f.dia] = f.marca
-        revisado.append(f.revisado_en)
+        revisado[f.dia] = f.revisado_en
 
-    desde = max(revisado) - MARGEN if revisado else _DESDE_SIEMPRE
+    desde = max(revisado.values()) - MARGEN if revisado else _DESDE_SIEMPRE
     tocados = [d for d in _eventos_por_dia(s, cuenta_id, desde) if d <= ayer]
     # La marca de un día tocado cuenta todos sus eventos, no solo los de la ventana: así no cambia sola.
     actuales: dict[date, str] = {}
@@ -134,6 +168,8 @@ def _de_la_cuenta(s: Session, cuenta_id: uuid.UUID, ayer: date) -> list[PorMedir
     por_marcar = {d for d, marca in marcas.items() if marca is None and d <= ayer}
     if cambiados := [d for d, marca in actuales.items() if marcas.get(d) != marca]:
         por_marcar |= set(_rango(min(cambiados), ayer))
+    a_medias = fallidos | {d for d, _ in por_recontar(s, cuenta_id)}
+    por_marcar |= {d for d in a_medias if d <= ayer and revisado.get(d, _DESDE_SIEMPRE) <= ahora - REINTENTO}
     dias = {d: PorMedir(cuenta_id, d, _MOTIVO, actuales.get(d, marcas.get(d) or "")) for d in por_marcar}
 
     for d in _sin_medicion(s, cuenta_id, ayer):

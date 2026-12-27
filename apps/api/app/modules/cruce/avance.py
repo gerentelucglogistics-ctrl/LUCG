@@ -3,6 +3,7 @@
 Es la regla de la compuerta H4 y vive solo aquí. Puro: sin base y sin reloj; `hasta` lo da quien llama.
 """
 
+import uuid
 from collections.abc import Collection, Iterable, Mapping
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
@@ -38,7 +39,8 @@ class SituacionAvance(StrEnum):
 
 @dataclass(frozen=True)
 class DiaCruce:
-    """Un día medido. `error_desde` es cuándo se anotó la última causa ERROR_PLATAFORMA vigente del día.
+    """Un día medido. `error_desde` es cuándo se anotó el último error vigente del día; corregir su nota no lo
+    anota de nuevo.
 
     Con `error_desde`, el día tiene error aunque su resultado ya no lo diga (la diferencia desapareció).
     """
@@ -48,6 +50,8 @@ class DiaCruce:
     hubo_operacion: bool
     sin_causa: int
     error_desde: datetime | None
+    #: La medición de la que sale; None en un día sin medir.
+    medicion_id: uuid.UUID | None = None
 
 
 @dataclass(frozen=True)

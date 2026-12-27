@@ -68,14 +68,15 @@ _CORREGIDOS = text(
     " where cuenta_id = :cuenta group by dia"
 )
 _LOGRO = text("select completado_el from app.cruce_logros where cuenta_id = :cuenta")
-# `primera_comparada`: el número de la primera medición del día que no quedó en espera.
+# Las mediciones `:ids`, una por día. `primera_comparada`: el número de la primera medición del día, hasta
+# esa, que no quedó en espera.
 _VIGENTES = text(
-    "select distinct on (dia) dia, id, numero, diferencias, medido_en,"
-    " (contenido ->> 'entregas_sin_hoja')::int as entregas_sin_hoja,"
-    " coalesce(jsonb_array_length(contenido #> '{cobertura,faltan}') = 0, false) as archivos_completos,"
-    " min(numero) filter (where resultado <> 'EN_ESPERA') over (partition by dia) as primera_comparada"
-    " from app.cruce_mediciones where cuenta_id = :cuenta and dia between :desde and :hasta"
-    " order by dia, numero desc"
+    "select m.dia, m.id, m.numero, m.diferencias, m.medido_en,"
+    " (m.contenido ->> 'entregas_sin_hoja')::int as entregas_sin_hoja,"
+    " coalesce(jsonb_array_length(m.contenido #> '{cobertura,faltan}') = 0, false) as archivos_completos,"
+    " (select min(p.numero) from app.cruce_mediciones p where p.cuenta_id = m.cuenta_id and p.dia = m.dia"
+    " and p.numero <= m.numero and p.resultado <> 'EN_ESPERA') as primera_comparada"
+    " from app.cruce_mediciones m where m.cuenta_id = :cuenta and m.id = any(:ids)"
 )
 _MEDICIONES_DEL_DIA = text(
     "select numero, resultado, motivo, medido_en from app.cruce_mediciones"
@@ -86,9 +87,10 @@ _CONTENIDO = text(
     " and d.concepto = 'RECONTEO') as del_reconteo from app.cruce_mediciones m where id = :medicion"
 )
 _NOMBRES_DE_ARCHIVO = text("select id, nombre_archivo from app.importaciones where id = any(:ids)")
-# La misma llave con la que el worker encola `medir_cruce`.
+# Los dos candados con los que el worker encola `medir_cruce`: el de la cuenta usa el índice de la cola y el
+# del día dice cuál es.
 _EN_COLA = text(
-    "select exists (select 1 from public.procrastinate_jobs where lock = :llave"
+    "select exists (select 1 from public.procrastinate_jobs where lock = :cuenta and queueing_lock = :dia"
     " and status in ('todo', 'doing'))"
 )
 # Las causas anotadas de una vez (`lote_id`) son una sola entrada.
@@ -161,9 +163,10 @@ class _Cruce:
 
 def _cruce(s: Session, cuenta_id: uuid.UUID) -> _Cruce:
     ayer = diario.hora_de_la_base(s).astimezone(BOGOTA).date() - timedelta(days=1)
-    rango = {"cuenta": cuenta_id, "desde": date.min, "hasta": date.max}
-    vigentes = {f["dia"]: f for f in s.execute(_VIGENTES, rango).mappings()}
     dias = dias_para_avance(s, cuenta_id, date.min, date.max)
+    # Por id: el worker puede guardar otra medición entre las dos lecturas.
+    ids = [d.medicion_id for d in dias]
+    vigentes = {f["dia"]: f for f in s.execute(_VIGENTES, {"cuenta": cuenta_id, "ids": ids}).mappings()}
     inicio: date | None = s.execute(_INICIO, {"cuenta": cuenta_id}).scalar_one_or_none()
     corregidos = {f.dia: f.corregido_en for f in s.execute(_CORREGIDOS, {"cuenta": cuenta_id})}
     # Nadie mide hoy, pero si hubiera un día posterior a ayer también se lista con su efecto.
@@ -262,7 +265,7 @@ def leer_dia(s: Session, cuenta_id: uuid.UUID, dia: date, *, permisos: Collectio
 
     totales = {} if medido.resultado is Resultado.EN_ESPERA else contenido.get("totales", {})
     estado = contenido.get("reconteo")
-    llave = f"cruce:{cuenta_id}:{dia.isoformat()}"
+    candado = f"cruce:{cuenta_id}"
     return DetalleDiaOut(
         **base.model_dump(),
         medicion_id=medicion_id,
@@ -271,7 +274,7 @@ def leer_dia(s: Session, cuenta_id: uuid.UUID, dia: date, *, permisos: Collectio
         comparacion=[ComparacionOut(concepto=c, **totales[c]) for c in Concepto if c in totales],
         reconteo=None if estado is None else ReconteoDiaOut(estado=estado, diferencias=del_reconteo),
         faltan=contenido.get("cobertura", {}).get("faltan", []),
-        midiendo=s.execute(_EN_COLA, {"llave": llave}).scalar_one(),
+        midiendo=s.execute(_EN_COLA, {"cuenta": candado, "dia": f"{candado}:{dia.isoformat()}"}).scalar_one(),
         error_plataforma=error,
         historial=_historial(s, cuenta_id, dia),
         acciones_permitidas=(

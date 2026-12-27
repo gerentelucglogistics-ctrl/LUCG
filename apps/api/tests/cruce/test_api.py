@@ -310,6 +310,27 @@ def test_un_error_anotado_de_nuevo_vuelve_a_pedir_correccion(
     assert leer(f"/dias/{DIA}")["error_plataforma"]["corregido_en"] is not None
 
 
+def test_cambiar_solo_la_nota_de_un_error_corregido_no_lo_vuelve_a_abrir(
+    escribir: Escribir, leer: Leer, sesion_lucg: Session, cuenta_imile: uuid.UUID
+) -> None:
+    s, c = sesion_lucg, cuenta_imile
+    m = medicion(s, c, DIA, "POR_EXPLICAR", diferencias=[LLEGADA])
+    escribir(f"/dias/{DIA}/causas", anotacion(m, causa="ERROR_PLATAFORMA"))
+    escribir(f"/dias/{DIA}/error-corregido", {"nota": NOTA}, rol="superadministrador")
+
+    def cambiar(causa: str) -> Any:
+        id_ = causas(s, c)[-1].id
+        cuerpo = {"causa": causa, "nota": NOTA, "motivo": MOTIVO}
+        escribir(f"/causas/{id_}/correccion", cuerpo, rol="superadministrador")
+        return leer(f"/dias/{DIA}")["error_plataforma"]
+
+    assert cambiar("ERROR_PLATAFORMA")["corregido_en"] is not None
+    assert cambiar("ERROR_PLATAFORMA")["corregido_en"] is not None
+    assert cambiar("OTRA") is None
+    # Salir del error y volver a él sí es otro error.
+    assert cambiar("ERROR_PLATAFORMA")["corregido_en"] is None
+
+
 def test_se_marca_corregido_aunque_la_diferencia_ya_no_salga(
     escribir: Escribir, sesion_lucg: Session, cuenta_imile: uuid.UUID
 ) -> None:

@@ -79,11 +79,17 @@ _CON_HECHOS_DEL_DIA = text(
     "select distinct archivo_id from app.cruce_hechos where cuenta_id = :cuenta"
     " and tipo in ('LLEGADA', 'ENTREGAS') and dia = :dia"
 )
-# La versión vigente de cada causa: la que ninguna otra reemplaza (ADR-038 §6).
+# La versión vigente de cada causa: la que ninguna otra reemplaza (ADR-038 §6). `causa_desde` es cuándo se
+# anotó esa causa: cambiar solo la nota es otra versión, pero no otro error.
 _CAUSAS_VIGENTES = text(
-    "select dia, guia, concepto, situacion, causa, registrado_en from app.cruce_causas c"
+    "with recursive vigentes as (select c.* from app.cruce_causas c"
     " where c.cuenta_id = :cuenta and c.dia between :desde and :hasta"
-    " and not exists (select 1 from app.cruce_causas r where r.reemplaza_id = c.id)"
+    " and not exists (select 1 from app.cruce_causas r where r.reemplaza_id = c.id)),"
+    " versiones as (select id as vigente, causa, reemplaza_id, registrado_en from vigentes"
+    " union all select v.vigente, a.causa, a.reemplaza_id, a.registrado_en from versiones v"
+    " join app.cruce_causas a on a.id = v.reemplaza_id and a.causa = v.causa),"
+    " desde as (select vigente, min(registrado_en) as causa_desde from versiones group by vigente)"
+    " select dia, guia, concepto, situacion, causa, causa_desde from vigentes join desde on vigente = id"
 )
 _LOGRADO = text("select exists (select 1 from app.cruce_logros where cuenta_id = :cuenta)")
 _ULTIMAS_DESDE = text(
@@ -308,7 +314,7 @@ def _causas(
 ) -> list[tuple[date, Llave, str, datetime]]:
     filtros = {"cuenta": cuenta_id, "desde": desde, "hasta": hasta}
     return [
-        (f.dia, (f.guia, f.concepto, f.situacion), f.causa, f.registrado_en)
+        (f.dia, (f.guia, f.concepto, f.situacion), f.causa, f.causa_desde)
         for f in s.execute(_CAUSAS_VIGENTES, filtros)
     ]
 
@@ -330,10 +336,10 @@ def dias_para_avance(s: Session, cuenta_id: uuid.UUID, desde: date, hasta: date)
         llaves[f.medicion_id].append((f.guia, f.concepto, f.situacion))
     causas: defaultdict[date, dict[Llave, str]] = defaultdict(dict)
     error_desde: dict[date, datetime] = {}
-    for dia, llave, causa, registrado_en in _causas(s, cuenta_id, desde, hasta):
+    for dia, llave, causa, causa_desde in _causas(s, cuenta_id, desde, hasta):
         causas[dia][llave] = causa
         if causa == CAUSA_ERROR_PLATAFORMA:
-            error_desde[dia] = max(registrado_en, error_desde.get(dia, registrado_en))
+            error_desde[dia] = max(causa_desde, error_desde.get(dia, causa_desde))
     return [
         DiaCruce(
             m.dia,
@@ -346,6 +352,7 @@ def dias_para_avance(s: Session, cuenta_id: uuid.UUID, desde: date, hasta: date)
             m.hubo_operacion,
             _sin_causa(llaves[m.id], causas[m.dia]),
             error_desde.get(m.dia),
+            m.id,
         )
         for m in medidos
     ]

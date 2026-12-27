@@ -92,6 +92,8 @@ clasifique como operación o no.
   llegan tarde del teléfono. Hoy y los días futuros no se miden, y ningún texto promete una hora.
 - El periódico encola hasta 200 días por vuelta: primero el de ayer y luego los atrasados, del más antiguo al más nuevo. Una
   acumulación grande no demora el dato del día.
+- También repite, a lo sumo una vez por hora, los días que esperan su reconteo y los trabajos que agotaron sus reintentos: una
+  base caída un minuto no deja un día con su resultado viejo.
 - Un día no se congela por fecha: un archivo muy tardío puede cambiar un día viejo.
 
 ### §5. Resultado del día y días seguidos (D-07, D-08)
@@ -146,7 +148,8 @@ Cuatro casos que fijan la regla:
 - **Salir de ERROR_PLATAFORMA y marcar el error como corregido son solo del superadministrador.** Si no, cambiar la causa
   rescataría unos días seguidos que ya se habían roto.
 - Un error está corregido solo si la corrección es posterior a la última causa ERROR_PLATAFORMA vigente de ese día: si después
-  de corregido se anota otro error ese día, **vuelve a quedar sin corregir**.
+  de corregido se anota otro error ese día, **vuelve a quedar sin corregir**. Cambiar solo la nota de un error no es otro error: vale la hora en que se anotó esa causa.
+  Salir de ERROR_PLATAFORMA y volver a ella sí lo es.
 - **El reinicio no depende de que la diferencia siga** (aclarado el 2026-12-26). Al arreglar el fallo, la medición siguiente
   puede salir sin esa diferencia y el día, «Sin diferencias»; su efecto sigue siendo REINICIA (D-08). Por eso el error de un
   día se lee de **todas** sus causas cuya última versión sea ERROR_PLATAFORMA, estén o no en la medición vigente.
