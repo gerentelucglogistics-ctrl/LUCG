@@ -35,7 +35,8 @@ Levanta una base de Supabase aparte en el equipo, restaura la copia más recient
    claves locales por defecto, y la copia trae datos de personas. Crear una red de Docker atada a `127.0.0.1` no lo evita.
    **Apagar el Wi-Fi y desconectar el cable.** Si no se puede, hacerlo solo en una red de confianza.
 4. En una terminal limpia (sin `.env.dev` ni otras variables con direcciones remotas: el script sale con 3), exportar **solo**
-   `E2E_USER_ADMIN` y `E2E_PASS_ADMIN`, de un usuario **que esté en la copia** (solo se usa contra la base del equipo):
+   `E2E_USER_ADMIN` y `E2E_PASS_ADMIN`, de un coordinador o superadministrador **que esté en la copia** (solo se usa contra
+   la base del equipo):
 
    ```bash
    read -r E2E_USER_ADMIN; read -rs E2E_PASS_ADMIN; export E2E_USER_ADMIN E2E_PASS_ADMIN
@@ -58,7 +59,8 @@ Levanta una base de Supabase aparte en el equipo, restaura la copia más recient
 | 3 | Destino no permitido: hay una dirección remota o la palabra «prod» en un argumento o una variable |
 
 Comprueba filas por tabla, última migración, el permiso de `lucg_api` sobre `app`, el trigger `t_sincronizar_usuario`, RLS,
-archivos (cantidad y tamaño), el ingreso, que un usuario nuevo quede en `app.usuarios` y que la API lea.
+archivos (cantidad y tamaño), el ingreso, que un usuario nuevo quede en `app.usuarios` y que la API lea, incluido el cruce
+diario.
 
 Si falla un paso, sale `FALLÓ paso <nombre>` y, si fue de SQL, `código de Postgres: <código de cinco caracteres>`. El
 mensaje de Postgres no se muestra porque trae filas. Si el paso es `auth` con `42703` o `42P01`, lo probable es que el

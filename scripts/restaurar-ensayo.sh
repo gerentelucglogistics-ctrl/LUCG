@@ -475,7 +475,7 @@ comprobar_ingreso() {
 }
 
 comprobar_api() {
-  local contrasena i codigo=""
+  local contrasena i cuenta codigo=""
   if [ -z "$CON_API" ]; then
     ok "API: omitida (--sin-api)"
     return 0
@@ -507,6 +507,14 @@ comprobar_api() {
   if [ -f "$TRABAJO/cab.sesion" ]; then
     codigo=$(codigo_de "$TRABAJO/yo.json" -H "@$TRABAJO/cab.sesion" "$API/yo")
     if [ "$codigo" = 200 ]; then ok "API: /yo lee con la sesión del usuario"; else no "API: /yo HTTP $codigo"; fi
+    # Datos del negocio, con RLS: el avance del cruce de una cuenta que ya tenga días medidos.
+    cuenta=$(sql "/*cuenta*/ select cuenta_id from app.cruce_mediciones limit 1" || true)
+    if [ -z "$cuenta" ]; then
+      ok "API: cruce sin días medidos en la copia, no se lee"
+      return 0
+    fi
+    codigo=$(codigo_de "$TRABAJO/avance.json" -H "@$TRABAJO/cab.sesion" "$API/cruce/avance?cuenta_id=$cuenta")
+    if [ "$codigo" = 200 ]; then ok "API: /cruce/avance responde"; else no "API: /cruce/avance HTTP $codigo"; fi
   fi
 }
 

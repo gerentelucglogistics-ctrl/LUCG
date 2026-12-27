@@ -76,6 +76,7 @@ case "$1" in
       "/*buckets*/"*) echo '{"id":"evidencias","name":"evidencias","public":false}' ;;
       "/*objetos*/"*) cat "$F/objetos" ;;
       "/*restaurados*/"*) cat "$F/subidos" 2>/dev/null ;;
+      "/*cuenta*/"*) echo "${FALSO_CUENTA-00000000-0000-0000-0000-0000000000cc}" ;;
       "/*usuario*/"*) echo "${FALSO_SINCRONIZA:-1}" ;;
     esac
     exit 0 ;;
@@ -129,6 +130,7 @@ case "$url" in
     for _ in 1 2 3 4 5 6 7 8 9 10; do [ -s "$F/api.entorno" ] && break; sleep 0.2; done
     responder 200 "{\"status\":\"ok\",\"rol_db\":\"${FALSO_ROL:-lucg_api}\"}" ;;
   */api/v1/yo) responder 200 '{"rol_db":"lucg_api"}' ;;
+  */api/v1/cruce/avance\?cuenta_id=00000000-0000-0000-0000-0000000000cc) responder "${FALSO_AVANCE:-200}" '{}' ;;
   *) echo "url inesperada" >> "$F/errores"; exit 1 ;;
 esac
 FALSO
@@ -226,6 +228,14 @@ paradas() { grep -c '^supabase stop' "$F/log"; }
 espera() { [ "$2" = "$3" ] || fallar "$1: $3 (esperado $2)"; }
 contenido() { awk -F'\t' -v r="$1" '$1 == r { print $2 }' "$F/contenidos"; }
 
+# ── Lectura del cruce en la API restaurada ────────────────────────────────
+preparar; archivos_base
+correr FALSO_AVANCE=500; caso "la API restaurada no lee el cruce" 1 $?
+dice '^FALLÓ API: /cruce/avance HTTP 500'
+preparar; archivos_base
+correr FALSO_CUENTA=; caso "copia sin días del cruce" 0 $?
+dice '^ok API: cruce sin días medidos'
+
 # ── Camino completo ───────────────────────────────────────────────────────
 preparar; archivos_base
 correr; caso "restauración completa" 0 $?
@@ -241,6 +251,7 @@ dice '^ok ingreso'
 dice '^ok usuario nuevo'
 dice '^ok API: /health'
 dice '^ok API: /yo'
+dice '^ok API: /cruce/avance'
 dice '^paso base: [0-9]+ s'
 dice '^Tiempo total: [0-9]+ s$'
 espera "gana el último paquete" uno-version-final "$(contenido evidencias/a/uno.jpg)"
