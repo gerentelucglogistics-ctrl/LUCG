@@ -35,7 +35,7 @@ select count(*) from pg_roles where rolname like 'zz\_prueba\_%';
 
 ## Servicio de copias en dev
 
-2026-12-26, plan 04.4-09. Solo dev. **Incompleto:** faltan la clave propia y dos variables por referencia.
+2026-12-26, plan 04.4-09. Solo dev. **Completo** desde el 2026-12-27.
 
 | Qué | Estado |
 |-----|--------|
@@ -45,8 +45,9 @@ select count(*) from pg_roles where rolname like 'zz\_prueba\_%';
 | Horario | Ninguno (`cronSchedule` nulo) |
 | Despliegue | Ninguno. `RESPALDO_ACTIVO` no se creó |
 | Variables puestas | `AMBIENTE`, `COPIAR_BASE`, `COPIAR_ARCHIVOS`, `DESTINO` (con `--skip-deploys`), leídos sus nombres |
-| `SUPABASE_URL` y `SENTRY_DSN` por referencia a `api` | **Pendientes:** la guardia de Bash negó el comando que llevaba las referencias; no se intentó por otra vía |
-| `SUPABASE_SERVICE_KEY` | **Pendiente.** No se creó la clave `respaldo`: no hay credencial de la API de administración documentada para el agente. No se usó la de la API |
+| `SUPABASE_URL` y `SENTRY_DSN` por referencia a `api` | **Puestas** por jaras97 en el panel (la guardia de Bash niega al agente el comando con las referencias). La primera vez quedaron con un espacio al inicio; corregidas. Leído: resuelven, empiezan por `https://` y tienen el mismo largo que en `api` |
+| `SUPABASE_SERVICE_KEY` | **Puesta** por jaras97: clave secreta nueva de Supabase dev, con el formato `sb_secret_`. El valor no se mostró; que la clave funciona se verá en la primera corrida (plan 28) |
+| Cambios pendientes del panel | El agente los confirmó con `environmentPatchCommitStaged` y `skipDeploys`, tras leer que solo traían esas variables. `respaldo` sigue sin despliegues |
 | Presencia del servicio en el entorno prod de Railway | No comprobada: el token es de dev |
 
 ## Volumen

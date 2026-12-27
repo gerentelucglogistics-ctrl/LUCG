@@ -111,6 +111,11 @@ sirve en este proyecto; el reinicio, la región y el horario se fijan en el pane
    | `COPIAR_BASE` | `1` | — |
    | `COPIAR_ARCHIVOS` | `1` | — |
 
+   Al pegar, revisar que ningún valor empiece ni termine con un espacio: Railway lo guarda y la dirección deja de servir (pasó
+   en dev). El panel deja las variables como **cambios pendientes** y el servicio no las ve hasta confirmarlos: antes de
+   hacerlo, comprobar que la lista solo trae `respaldo`. **Resultado:** al recargar, las variables siguen ahí y no hay cambios
+   pendientes.
+
    Opcionales: `LOTE_MB` (512), `CUOTA_STORAGE_MB` (1024) y `AVISO_PORCENTAJE` (60). El contenedor necesita disco temporal
    para el volcado de la base y cerca de dos veces `LOTE_MB`.
 
