@@ -1,10 +1,9 @@
-"""Lectura de cada original y medición de un día del cruce (ADR-038 §1 y §4).
+"""Medición de un día del cruce (ADR-038 §4); los originales los lee y guarda `archivos.py`.
 
-Las dos funciones trabajan en la transacción de quien llama, con el contexto RLS ya fijado, y no confirman.
-Las tablas `cruce_*` son de solo inserción. Por ahora, solo ENTREGAS y archivos legibles.
+Trabaja en la transacción de quien llama, con el contexto RLS ya fijado, y no confirma.
+Las tablas `cruce_*` son de solo inserción. Por ahora, solo ENTREGAS.
 """
 
-import hashlib
 import json
 import uuid
 from collections.abc import Sequence
@@ -12,21 +11,15 @@ from dataclasses import asdict
 from datetime import date, datetime, timedelta
 from itertools import batched
 
-import sentry_sdk
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from app.core import storage
-from app.core.config import get_settings
-from app.modules.cruce import lector
 from app.modules.cruce.tipos import (
-    ArchivoLeido,
     Concepto,
     Diferencia,
     Medicion,
     Resultado,
     Situacion,
-    TipoArchivo,
 )
 from app.modules.envios.estados import ActorTipo, EstadoOperativo, TipoEvento
 from app.modules.envios.pasos import (
@@ -43,92 +36,6 @@ from app.modules.reportes import diario
 
 #: Tipo de la referencia externa con la que un envío de aliado guarda su guía.
 _REFERENCIA_GUIA = "guia_aliado"
-
-# --- el original ----------------------------------------------------------------------------------------
-
-_IMPORTACION = text(
-    "select cuenta_id, tipo, sha256, ruta_storage, creado_en from app.importaciones where id = :i"
-)
-_YA_LEIDO = text(
-    "select error, primer_dia, ultimo_dia from app.cruce_archivos where importacion_id = :i"
-    " order by intento desc limit 1"
-)
-_INSERTAR_ARCHIVO = text(
-    "insert into app.cruce_archivos (cuenta_id, importacion_id, tipo, sha256, cargado_en, filas, ilegibles,"
-    " primer_dia, ultimo_dia, error) values (:cuenta, :importacion, :tipo, :sha256, :cargado_en, :filas,"
-    " cast(:ilegibles as jsonb), :primer_dia, :ultimo_dia, :error) on conflict do nothing returning id"
-)
-_INSERTAR_HECHO = text(
-    "insert into app.cruce_hechos (cuenta_id, archivo_id, tipo, guia, hora, dia)"
-    " values (:cuenta, :archivo, :tipo, :guia, :hora, :dia) on conflict do nothing"
-)
-_DIAS_CON_HECHOS = text(
-    "select distinct dia from app.cruce_hechos where cuenta_id = :cuenta and tipo = :tipo"
-    " and dia between :primero and :ultimo order by dia"
-)
-
-
-def leer_archivo(s: Session, importacion_id: uuid.UUID) -> list[date]:
-    """Relee el original de la importación y guarda lo que dice. Devuelve los días con hechos que toca.
-
-    Un original que no coincide con su `sha256` queda con error y no aporta nada (T-4.4-07). Uno ya leído no
-    se baja otra vez: se devuelven sus días, así un job repetido no pierde ninguno. Las llegadas todavía no
-    se leen.
-    """
-    imp = s.execute(_IMPORTACION, {"i": importacion_id}).one_or_none()
-    if imp is None or imp.tipo != TipoArchivo.ENTREGAS:
-        return []
-    previo = s.execute(_YA_LEIDO, {"i": importacion_id}).one_or_none()
-    if previo is not None:
-        if previo.error is not None or previo.primer_dia is None:
-            return []
-        rango = (previo.primer_dia, previo.ultimo_dia)
-        return _dias_con_hechos(s, imp.cuenta_id, *rango)
-
-    datos = storage.descargar(get_settings().storage_bucket_importaciones, imp.ruta_storage)
-    fila = {
-        "cuenta": imp.cuenta_id,
-        "importacion": importacion_id,
-        "tipo": imp.tipo,
-        "sha256": imp.sha256,
-        "cargado_en": imp.creado_en,
-    }
-    if hashlib.sha256(datos).hexdigest() != imp.sha256:
-        vacia = {"filas": 0, "ilegibles": "[]", "primer_dia": None, "ultimo_dia": None}
-        s.execute(_INSERTAR_ARCHIVO, {**fila, **vacia, "error": "SHA256_NO_COINCIDE"})
-        sentry_sdk.capture_message("cruce: el original no coincide con su sha256", level="error")
-        return []
-    leido = lector.leer(datos)
-    archivo = s.execute(
-        _INSERTAR_ARCHIVO,
-        {
-            **fila,
-            "filas": leido.filas,
-            "ilegibles": json.dumps([asdict(i) for i in leido.ilegibles]),
-            "primer_dia": leido.primer_dia,
-            "ultimo_dia": leido.ultimo_dia,
-            "error": None,
-        },
-    ).scalar_one_or_none()
-    if archivo is None:  # otra ejecución lo guardó primero
-        return []
-    _guardar_hechos(s, imp.cuenta_id, archivo, leido)
-    # También los días cuyos hechos ya estaban: la plataforma pudo cambiar al importar de nuevo.
-    return sorted({h.dia for h in leido.hechos})
-
-
-def _guardar_hechos(s: Session, cuenta_id: uuid.UUID, archivo: uuid.UUID, leido: ArchivoLeido) -> None:
-    for lote in batched(leido.hechos, 1000):
-        s.execute(
-            _INSERTAR_HECHO,
-            [{"cuenta": cuenta_id, "archivo": archivo, **asdict(h)} for h in lote],
-        )
-
-
-def _dias_con_hechos(s: Session, cuenta_id: uuid.UUID, primero: date, ultimo: date) -> list[date]:
-    filtros = {"cuenta": cuenta_id, "tipo": TipoArchivo.ENTREGAS, "primero": primero, "ultimo": ultimo}
-    return list(s.execute(_DIAS_CON_HECHOS, filtros).scalars())
-
 
 # --- la medición ----------------------------------------------------------------------------------------
 
@@ -186,6 +93,9 @@ def medir_dia(s: Session, cuenta_id: uuid.UUID, dia: date, *, motivo: str) -> bo
     nueva = huella({"contenido": medicion.contenido, "diferencias": diferencias})
     ultima = s.execute(_ULTIMA, {"cuenta": cuenta_id, "dia": dia}).one_or_none()
     if ultima is not None and ultima.huella == nueva:
+        return False
+    # Sin nada en ninguna fuente, el día no estrena medición: todavía no se sabe si está cubierto.
+    if ultima is None and not diferencias and not any(medicion.contenido["entregas"].values()):
         return False
     id_ = s.execute(
         _INSERTAR_MEDICION,

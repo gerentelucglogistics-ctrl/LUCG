@@ -17,6 +17,7 @@ from app.core.observabilidad import iniciar_sentry
 from app.modules.conectores.imile import calidad_servicio
 from app.modules.conectores.imile.errores import StorageNoConfigurado, StorageNoDisponible
 from app.modules.conectores.imile.servicio import COMPLETADAS, marcar_fallida, procesar_importacion
+from app.modules.cruce import archivos as cruce_archivos
 from app.modules.cruce import medicion as cruce
 from app.modules.devoluciones import lotes as lotes_devolucion
 from app.modules.envios.plazos import BOGOTA
@@ -392,18 +393,18 @@ def reconciliar_cargos(context: procrastinate.JobContext, timestamp: int) -> Non
     retry=_ReintentoImportacion(max_attempts=_REINTENTOS_CALIDAD, wait=_ESPERA_REINTENTO_S),
 )
 def leer_archivo_cruce(importacion_id: str) -> None:
-    """Relee el original de la importación (`cruce.medicion.leer_archivo`) y, confirmado, encola la medición
-    de cada día que toca. Repetirlo no duplica nada. Un error sale solo con su código (`FalloImportacion`)."""
+    """Relee el original de la importación (`cruce.archivos.leer_archivo`) y, confirmado, encola la medición
+    de cada día que afecta. Repetirlo no duplica nada. Un error sale solo con su código
+    (`FalloImportacion`)."""
     id_ = uuid.UUID(importacion_id)
 
     def leer() -> None:
         with SessionLocal() as s:
             fijar_contexto(s, None)
-            cuenta = calidad_servicio.cuenta_de_importacion(s, id_)
-            dias = cruce.leer_archivo(s, id_)
+            leido = cruce_archivos.leer_archivo(s, id_)
             s.commit()
-        for dia in dias:
-            encolar_medicion(cuenta, dia, "ARCHIVO_ENTREGAS")
+        for dia in leido.dias:
+            encolar_medicion(leido.cuenta_id, dia, f"ARCHIVO_{leido.tipo}")
 
     _, fallo = _sin_valores(leer)
     if fallo is not None:
