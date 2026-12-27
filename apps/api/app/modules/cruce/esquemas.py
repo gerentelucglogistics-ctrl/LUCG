@@ -192,6 +192,8 @@ class ValorCruceOut(BaseModel):
 class CausaAnotadaOut(CausaCruceOut):
     """La causa vigente de una diferencia."""
 
+    #: El de `POST /cruce/causas/{id}/correccion`.
+    id: uuid.UUID
     nota: str
     autor: str | None
     registrada_en: HoraUTC

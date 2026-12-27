@@ -116,7 +116,8 @@ _MEDICION_VIGENTE = text(
 # Cada diferencia de la medición con su causa vigente: la que ninguna otra reemplaza (ADR-038 §6).
 _CON_CAUSA = (
     "with f as (select d.guia, d.concepto, d.situacion, d.envio_id, d.valor_archivo, d.valor_plataforma,"
-    " c.causa, k.nombre, c.nota, u.nombre as autor, c.registrado_en from app.cruce_diferencias d"
+    " c.id as causa_id, c.causa, k.nombre, c.nota, u.nombre as autor, c.registrado_en"
+    " from app.cruce_diferencias d"
     " left join app.cruce_causas c on c.cuenta_id = d.cuenta_id and c.dia = d.dia and c.guia = d.guia"
     " and c.concepto = d.concepto and c.situacion = d.situacion"
     " and not exists (select 1 from app.cruce_causas r where r.reemplaza_id = c.id)"
@@ -360,6 +361,7 @@ def _diferencia(f: RowMapping, permisos: Collection[str]) -> DiferenciaOut:
     causa = None
     if f["causa"] is not None:
         causa = CausaAnotadaOut(
+            id=f["causa_id"],
             codigo=f["causa"],
             nombre=f["nombre"],
             nota=f["nota"],

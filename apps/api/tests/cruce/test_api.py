@@ -242,6 +242,19 @@ def test_corregir_deja_una_fila_nueva_y_la_ya_corregida_409(
     assert len(causas(s, c)) == 2
 
 
+def test_se_corrige_con_el_id_que_entrega_la_lectura(
+    escribir: Escribir, leer: Leer, sesion_lucg: Session, cuenta_imile: uuid.UUID
+) -> None:
+    m = medicion(sesion_lucg, cuenta_imile, DIA, "POR_EXPLICAR", diferencias=[LLEGADA])
+    escribir(f"/dias/{DIA}/causas", anotacion(m))
+    anotada = leer(f"/dias/{DIA}/diferencias")["items"][0]["causa"]
+
+    escribir(f"/causas/{anotada['id']}/correccion", correccion())
+
+    vigente = leer(f"/dias/{DIA}/diferencias")["items"][0]["causa"]
+    assert vigente["codigo"] == "OTRA" and vigente["id"] != anotada["id"]
+
+
 def test_corregir_exige_motivo_y_una_causa_de_la_cuenta(
     escribir: Escribir, sesion_lucg: Session, cuenta_imile: uuid.UUID
 ) -> None:
