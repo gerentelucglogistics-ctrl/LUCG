@@ -215,3 +215,31 @@ fusión y release `45537243b2a893b51a261e825ae630493a6f5111`.
 - El job `api` del CI falló dos veces en `supabase start`, antes de correr ninguna prueba, porque un puerto de Supabase ya
   estaba ocupado (55324 y luego 55322). `488dfb6d` reserva los puertos 55320 a 55329 en el runner; la tercera corrida pasó.
 - La rama de la fase se recreó desde `dev` después de la fusión.
+
+## Comprobaciones en dev
+
+2026-12-27, después del ciclo 1, con el coordinador del simulacro (solo existe en dev) y la cuenta IMILE de dev.
+
+1. Tiempos en dev: avance 1,02 s, 0,65 s y 0,56 s; días 0,43 s, 0,21 s y 0,25 s; un día 0,47 s, 0,28 s y 0,23 s; diferencias
+   0,19 s, 0,40 s y 0,21 s; causas 0,35 s, 0,19 s y 0,19 s (tope 2 s). En una tanda anterior el máximo fue 1,85 s, en la primera
+   llamada de avance.
+2. Lighthouse /consola/imile/cruce: móvil performance=94 accessibility=100 best-practices=100; escritorio performance=89 accessibility=100 best-practices=100.
+   Un día (`/consola/imile/cruce/2026-11-01`): móvil performance=97 accessibility=100 best-practices=100; escritorio
+   performance=95 accessibility=100 best-practices=100. `lighthouse-consola.spec` admite ahora las dos pantallas. Los JSON
+   quedaron fuera del repositorio.
+3. Anchos: la lista y un día a 412, 1024 y 1440 px, sin desplazamiento horizontal, 0 excepciones y 0 respuestas 5xx.
+4. Barrido: leyó 56 archivos sin errores y midió solo cuentas con archivos de IMILE, desde el primer día de cada una. Los
+   trabajos `medir_cruce` y `revisar_cruces` no tuvieron fallos.
+   - Cuenta IMILE: 14 días sin diferencias, 18 sin movimiento y 55 en espera de archivos. Ninguno por explicar.
+   - Cuentas e2e que ya tenían archivos: 109 días en espera. La cuenta que crea `cruce.spec`: 1 por explicar, 1 explicado y 1 sin
+     diferencias.
+   - Muestra de diferencias: 0 de la cuenta IMILE, porque no tiene ninguna; no hubo cinco que revisar. En todo dev había 2, las
+     que `cruce.spec` crea a propósito, y las dos son ciertas: la guía está en el archivo y no en la plataforma.
+   - En su lugar se contaron los 14 días sin diferencias por fuera del cruce, con SQL sobre los eventos: 13 días de entregas
+     (1.586) y uno de llegadas (219), con el mismo número en el archivo y en la plataforma cada día.
+   - Límite: los eventos de esa cuenta salieron de importar esos mismos archivos y no hay registros propios. Prueba que el
+     cruce no inventa diferencias; que las encuentra lo prueban `cruce.spec`, la compuerta y la jornada con su contraste.
+5. Sentry: no se pudo consultar, como en 4.2 y 4.3 (la sesión no tiene acceso a la organización de LUCG); el job `sentry` pasó.
+   En su lugar, registros de Railway dev (`api`, últimas 5.000 líneas; `worker`, 1.432): 0 trazas, 0 errores, 0 respuestas 5xx, 0
+   correos y 0 tokens. No se buscaron nombres.
+6. Notificaciones de reporte para cuentas con archivos de IMILE: 0, antes y después del despliegue.
