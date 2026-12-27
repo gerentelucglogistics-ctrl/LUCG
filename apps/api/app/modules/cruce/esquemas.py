@@ -8,7 +8,7 @@ from pydantic import BaseModel
 
 from app.modules.cruce.avance import Efecto, SituacionAvance
 from app.modules.cruce.reconteo_dia import EstadoReconteo
-from app.modules.cruce.tipos import Concepto, Resultado, TipoArchivo
+from app.modules.cruce.tipos import Concepto, Resultado, Situacion, TipoArchivo
 from app.modules.envios.esquemas import HoraUTC
 
 
@@ -19,6 +19,16 @@ class AccionAvance(StrEnum):
 
 class AccionDia(StrEnum):
     MARCAR_ERROR_CORREGIDO = "MARCAR_ERROR_CORREGIDO"
+
+
+class AccionDiferencia(StrEnum):
+    ANOTAR_CAUSA = "ANOTAR_CAUSA"
+    CORREGIR_CAUSA = "CORREGIR_CAUSA"
+
+
+class FiltroCausa(StrEnum):
+    SIN_CAUSA = "SIN_CAUSA"
+    CON_CAUSA = "CON_CAUSA"
 
 
 class CasillaOut(BaseModel):
@@ -157,3 +167,54 @@ class DetalleDiaOut(DiaCruceOut):
     #: El más reciente primero.
     historial: list[EntradaHistorialOut]
     acciones_permitidas: list[AccionDia]
+
+
+class ValorCruceOut(BaseModel):
+    """Un valor de una fuente; cada situación llena los suyos. Lo que no está declarado aquí no sale: nada
+    del destinatario (T-4.4-35)."""
+
+    hora: HoraUTC | None = None
+    pendiente: bool | None = None
+    #: De una fila ilegible: los 8 primeros caracteres del archivo, la fila y por qué no se leyó.
+    archivo: str | None = None
+    fila: int | None = None
+    motivo: str | None = None
+    estado: str | None = None
+    #: De una historia ilegible.
+    error: str | None = None
+    #: De un reconteo: qué total y en qué lado está.
+    total: str | None = None
+    situacion: str | None = None
+
+
+class CausaAnotadaOut(CausaCruceOut):
+    """La causa vigente de una diferencia."""
+
+    nota: str
+    autor: str | None
+    registrada_en: HoraUTC
+
+
+class DiferenciaOut(BaseModel):
+    #: Sin guía legible, `archivo <sha> fila <n>`.
+    guia: str
+    envio_id: uuid.UUID | None
+    concepto: Concepto
+    situacion: Situacion
+    #: Vacías: esa fuente «No está».
+    archivo: list[ValorCruceOut]
+    plataforma: list[ValorCruceOut]
+    causa: CausaAnotadaOut | None
+    acciones_permitidas: list[AccionDiferencia]
+
+
+class PaginaDiferencias(BaseModel):
+    """`total` y `sin_causa` son del filtro, no de la página; `situaciones`, todas las del día."""
+
+    medicion_id: uuid.UUID
+    total: int
+    sin_causa: int
+    posicion: int
+    limite: int
+    situaciones: list[Situacion]
+    items: list[DiferenciaOut]

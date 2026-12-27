@@ -15,27 +15,40 @@ from sqlalchemy import RowMapping, text
 from sqlalchemy.orm import Session
 
 from app.core.errors import ErrorDominio
-from app.modules.cruce.avance import META, Avance, DiaCruce, SituacionAvance, avance, correccion_vigente
+from app.modules.cruce.avance import (
+    CAUSA_ERROR_PLATAFORMA,
+    META,
+    Avance,
+    DiaCruce,
+    SituacionAvance,
+    avance,
+    correccion_vigente,
+)
 from app.modules.cruce.esquemas import (
     AccionAvance,
     AccionDia,
+    AccionDiferencia,
     ArchivoDiaOut,
     AvanceOut,
     AvisoAvanceOut,
     CasillaOut,
+    CausaAnotadaOut,
     CausaCruceOut,
     ComparacionOut,
     DetalleDiaOut,
     DiaCruceOut,
+    DiferenciaOut,
     EntradaHistorialOut,
     ErrorPlataformaOut,
+    FiltroCausa,
     PaginaDiasCruce,
+    PaginaDiferencias,
     ReconteoDiaOut,
     ReinicioOut,
     TipoEntrada,
 )
 from app.modules.cruce.medicion import dias_para_avance
-from app.modules.cruce.tipos import Concepto, Resultado
+from app.modules.cruce.tipos import Concepto, Resultado, Situacion
 from app.modules.envios.plazos import BOGOTA
 from app.modules.reportes import diario
 
@@ -96,6 +109,41 @@ _ERRORES_CORREGIDOS_DEL_DIA = text(
     "select e.nota, u.nombre as autor, e.corregido_en as hora from app.cruce_errores_corregidos e"
     " left join app.usuarios u on u.id = e.actor_id where e.cuenta_id = :cuenta and e.dia = :dia"
 )
+_MEDICION_VIGENTE = text(
+    "select id from app.cruce_mediciones where cuenta_id = :cuenta and dia = :dia"
+    " order by numero desc limit 1"
+)
+# Cada diferencia de la medición con su causa vigente: la que ninguna otra reemplaza (ADR-038 §6).
+_CON_CAUSA = (
+    "with f as (select d.guia, d.concepto, d.situacion, d.envio_id, d.valor_archivo, d.valor_plataforma,"
+    " c.causa, k.nombre, c.nota, u.nombre as autor, c.registrado_en from app.cruce_diferencias d"
+    " left join app.cruce_causas c on c.cuenta_id = d.cuenta_id and c.dia = d.dia and c.guia = d.guia"
+    " and c.concepto = d.concepto and c.situacion = d.situacion"
+    " and not exists (select 1 from app.cruce_causas r where r.reemplaza_id = c.id)"
+    " left join app.causas_cruce k on k.codigo = c.causa left join app.usuarios u on u.id = c.actor_id"
+    " where d.cuenta_id = :cuenta and d.medicion_id = :medicion) "
+)
+_FILTRO = (
+    " where (cast(:situacion as text) is null or situacion = :situacion)"
+    " and (cast(:causa as text) is null or (causa is null) = (:causa = 'SIN_CAUSA'))"
+)
+_TOTAL_DIFERENCIAS = text(
+    _CON_CAUSA  # noqa: S608 (constantes)
+    + "select count(*) as total, count(*) filter (where causa is null) as sin_causa from f"
+    + _FILTRO
+)
+# Sin causa primero; la guía ordenada byte a byte, como en la medición.
+_DIFERENCIAS = text(
+    _CON_CAUSA  # noqa: S608 (constantes)
+    + "select * from f"
+    + _FILTRO
+    + ' order by (causa is not null), guia collate "C", concepto, situacion offset :posicion limit :limite'
+)
+_SITUACIONES = text(
+    "select distinct situacion from app.cruce_diferencias"
+    " where cuenta_id = :cuenta and medicion_id = :medicion order by situacion"
+)
+_CAUSAS = text("select codigo, nombre from app.causas_cruce where activo order by orden, codigo")
 
 
 @dataclass(frozen=True)
@@ -276,3 +324,69 @@ def _historial(s: Session, cuenta_id: uuid.UUID, dia: date) -> list[EntradaHisto
         for e in s.execute(_ERRORES_CORREGIDOS_DEL_DIA, filtros)
     ]
     return sorted(entradas, key=lambda e: e.hora, reverse=True)
+
+
+def listar_diferencias(
+    s: Session,
+    cuenta_id: uuid.UUID,
+    dia: date,
+    *,
+    situacion: Situacion | None,
+    causa: FiltroCausa | None,
+    posicion: int,
+    limite: int,
+    permisos: Collection[str],
+) -> PaginaDiferencias:
+    """Las de la medición vigente. 404 CRUCE_DIA_NO_ENCONTRADO."""
+    medicion_id = s.execute(_MEDICION_VIGENTE, {"cuenta": cuenta_id, "dia": dia}).scalar_one_or_none()
+    if medicion_id is None:
+        raise DiaSinCruce()
+    base = {"cuenta": cuenta_id, "medicion": medicion_id}
+    filtros = {**base, "situacion": situacion, "causa": causa}
+    total, sin_causa = s.execute(_TOTAL_DIFERENCIAS, filtros).one()
+    filas = s.execute(_DIFERENCIAS, {**filtros, "posicion": posicion, "limite": limite}).mappings()
+    return PaginaDiferencias(
+        medicion_id=medicion_id,
+        total=total,
+        sin_causa=sin_causa,
+        posicion=posicion,
+        limite=limite,
+        situaciones=list(s.execute(_SITUACIONES, base).scalars()),
+        items=[_diferencia(f, permisos) for f in filas],
+    )
+
+
+def _diferencia(f: RowMapping, permisos: Collection[str]) -> DiferenciaOut:
+    causa = None
+    if f["causa"] is not None:
+        causa = CausaAnotadaOut(
+            codigo=f["causa"],
+            nombre=f["nombre"],
+            nota=f["nota"],
+            autor=f["autor"],
+            registrada_en=f["registrado_en"],
+        )
+    acciones = []
+    if "cruce.anotar" in permisos:
+        if causa is None:
+            acciones = [AccionDiferencia.ANOTAR_CAUSA]
+        # Sacar una causa de ERROR_PLATAFORMA es solo del superadministrador (ADR-038 §6).
+        elif causa.codigo != CAUSA_ERROR_PLATAFORMA or "cruce.corregir_error" in permisos:
+            acciones = [AccionDiferencia.CORREGIR_CAUSA]
+    return DiferenciaOut.model_validate(
+        {
+            "guia": f["guia"],
+            "envio_id": f["envio_id"],
+            "concepto": f["concepto"],
+            "situacion": f["situacion"],
+            "archivo": f["valor_archivo"] or [],
+            "plataforma": f["valor_plataforma"] or [],
+            "causa": causa,
+            "acciones_permitidas": acciones,
+        }
+    )
+
+
+def listar_causas(s: Session) -> list[CausaCruceOut]:
+    """Las causas activas, en su orden (regla 8)."""
+    return [CausaCruceOut.model_validate(dict(f)) for f in s.execute(_CAUSAS).mappings()]

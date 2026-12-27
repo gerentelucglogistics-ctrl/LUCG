@@ -4,6 +4,8 @@ coordinador).
 - `GET /cruce/avance`: los diez días seguidos de una cuenta con conector IMILE.
 - `GET /cruce/dias`: cada día medido, con su resultado vigente y lo que hace con los días seguidos.
 - `GET /cruce/dias/{dia}`: el detalle de un día, con su historial.
+- `GET /cruce/dias/{dia}/diferencias`: las de su medición vigente, sin causa primero.
+- `GET /cruce/causas`: el catálogo de causas activas.
 """
 
 from datetime import date
@@ -16,8 +18,15 @@ from app.core.db import SesionDep
 from app.core.paginacion import Limite, Posicion
 from app.core.permisos import permisos_de
 from app.modules.cruce import consulta
-from app.modules.cruce.esquemas import AvanceOut, DetalleDiaOut, PaginaDiasCruce
-from app.modules.cruce.tipos import Resultado
+from app.modules.cruce.esquemas import (
+    AvanceOut,
+    CausaCruceOut,
+    DetalleDiaOut,
+    FiltroCausa,
+    PaginaDiasCruce,
+    PaginaDiferencias,
+)
+from app.modules.cruce.tipos import Resultado, Situacion
 from app.modules.cuentas.dependencias import CuentaImileDep
 
 # Una sola instancia: FastAPI la resuelve una vez por petición.
@@ -54,3 +63,36 @@ def dias(
 @router.get("/dias/{dia}", response_model=DetalleDiaOut, operation_id="cruce_dia", responses=_SIN_DIA)
 def detalle(dia: date, cuenta_id: CuentaImileDep, p: LectorDep, s: SesionDep) -> DetalleDiaOut:
     return consulta.leer_dia(s, cuenta_id, dia, permisos=permisos_de(p.roles))
+
+
+@router.get(
+    "/dias/{dia}/diferencias",
+    response_model=PaginaDiferencias,
+    operation_id="cruce_diferencias",
+    responses=_SIN_DIA,
+)
+def diferencias(
+    dia: date,
+    cuenta_id: CuentaImileDep,
+    p: LectorDep,
+    s: SesionDep,
+    situacion: Situacion | None = None,
+    causa: FiltroCausa | None = None,
+    posicion: Posicion = 0,
+    limite: Limite = 50,
+) -> PaginaDiferencias:
+    return consulta.listar_diferencias(
+        s,
+        cuenta_id,
+        dia,
+        situacion=situacion,
+        causa=causa,
+        posicion=posicion,
+        limite=limite,
+        permisos=permisos_de(p.roles),
+    )
+
+
+@router.get("/causas", response_model=list[CausaCruceOut], operation_id="cruce_causas")
+def causas(s: SesionDep) -> list[CausaCruceOut]:
+    return consulta.listar_causas(s)
