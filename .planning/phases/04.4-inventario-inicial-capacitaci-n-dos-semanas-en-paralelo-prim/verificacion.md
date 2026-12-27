@@ -243,3 +243,14 @@ fusión y release `45537243b2a893b51a261e825ae630493a6f5111`.
    En su lugar, registros de Railway dev (`api`, últimas 5.000 líneas; `worker`, 1.432): 0 trazas, 0 errores, 0 respuestas 5xx, 0
    correos y 0 tokens. No se buscaron nombres.
 6. Notificaciones de reporte para cuentas con archivos de IMILE: 0, antes y después del despliegue.
+
+## Jornada en dev
+
+Jornada del 2026-12-27: 8 ok, 0 fallos. De 18:08 a 18:09 de Bogotá, con `scripts/compuerta-4-4.sh dev jornada`.
+
+- Tres guías nacieron de un archivo de llegada de ayer. Bodega clasificó A y B; A salió en la hoja del repartidor de prueba y se
+  entregó en la app, con un teléfono emulado; B sigue en bodega. Los 6 eventos propios tienen hora de hoy.
+- Ningún archivo cargado trae la entrega de A. El contraste va después de la medianoche (plan 29). Hasta entonces no se toca esa
+  cuenta ni se le cargan archivos.
+- La sesión de la consola fue la del coordinador del simulacro, pasada por el entorno: en este equipo no hay superadministrador
+  de dev y para este paso basta el coordinador. El contraste puede correr igual; el paso `cierre` sí pide superadministrador.
