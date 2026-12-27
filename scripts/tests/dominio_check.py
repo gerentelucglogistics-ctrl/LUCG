@@ -11,7 +11,7 @@ Solo biblioteca estándar, Python 3.9+, sin git (CI no trae la historia). Compru
     (por ejemplo NO_UBICADO en 0020, tipos_vehiculo y categorias_licencia en 0021, motivos_devolucion en 0029), con
     categoría y origen válidos en las causas,
     toda causa de la migración con categoría, y los alias Apagado y de la CRC en la migración y en el documento;
-(4) docs/dominio/ no tiene montos, celulares ni correos, y no hay PDF bajo docs/;
+(4) docs/dominio/ no tiene montos, celulares ni correos, y no hay PDF bajo docs/, salvo las tres guías de docs/guias/;
 (5) toda marca «por confirmar» nombra un área válida y riesgos-abiertos.md tiene la cabecera y estados válidos;
 (6) los 5 archivos de entrevistas existen, con una propuesta por defecto por pregunta;
 (7) la especificación de 1.1 y las reglas IMILE coinciden con el contrato del seed (que trae también las claves PQR);
@@ -323,6 +323,11 @@ def comprobar_catalogos(mig, texto, posteriores=()):
                 fallos.append("catalogos.md: NO_CONTACTABLE debe tener el alias Apagado")
 
 
+# Las guías por rol se generan de su HTML con datos ficticios (scripts/guias-pdf.sh, fase 4.4); D-22 es por los
+# documentos recibidos.
+GUIAS_PDF = {"docs/guias/guia-%s.pdf" % rol for rol in ("coordinacion", "bodega", "repartidores")}
+
+
 def comprobar_datos(archivos):
     patrones = [(r"\$\s?\d", "monto"), (r"\bCOP\b", "monto"), (r"\b3\d{9}\b", "celular"),
                 (r"[\w.+-]+@[\w-]+\.[\w.]+", "correo")]
@@ -333,7 +338,7 @@ def comprobar_datos(archivos):
                     fallos.append("%s:%d: dato sensible (%s)" % (rel(ruta), n, que))
     for base, _, nombres in os.walk(os.path.join(RAIZ, "docs")):
         for n in nombres:
-            if n.lower().endswith(".pdf"):
+            if n.lower().endswith(".pdf") and rel(os.path.join(base, n)) not in GUIAS_PDF:
                 fallos.append("%s: no se versionan PDF bajo docs/ (D-22)" % rel(os.path.join(base, n)))
 
 
