@@ -101,7 +101,13 @@ al_salir() {
   set +e
   # El bash de macOS corre esta trampa con las redirecciones del comando que falló: se recupera la salida.
   exec >&9
-  if [ -n "$PASO" ]; then echo "FALLÓ paso $PASO"; fi
+  if [ -n "$PASO" ]; then
+    echo "FALLÓ paso $PASO"
+    # psql sale con 3, que aquí significa «destino no permitido».
+    rc=1
+    CODIGO_SQL=$(codigo_sql)
+    if [ -n "$CODIGO_SQL" ]; then echo "código de Postgres: $CODIGO_SQL"; fi
+  fi
   if [ -n "$API_PID" ]; then
     kill "$API_PID" 2>/dev/null
     wait "$API_PID" 2>/dev/null
@@ -136,7 +142,11 @@ paso() { # nombre funcion
 # La salida de las herramientas no se muestra: los errores de Postgres traen filas y la pila imprime sus claves.
 en_bd() { docker exec -i "$BD" "$@"; }
 sql() { en_bd psql -X -q -At -F "$TAB" -v ON_ERROR_STOP=1 -U postgres -d postgres -c "$1" </dev/null 2>/dev/null; }
-sql_entrada() { en_bd psql -X -q -v ON_ERROR_STOP=1 -1 -U postgres -d postgres >/dev/null 2>&1; }
+# Con `VERBOSITY=sqlstate` Postgres solo da el código del error, sin filas ni nombres.
+sql_entrada() {
+  en_bd psql -X -q -v ON_ERROR_STOP=1 -v VERBOSITY=sqlstate -1 -U postgres -d postgres >/dev/null 2>"$TRABAJO/error"
+}
+codigo_sql() { sed -nE 's/.*(ERROR|FATAL): +([0-9A-Z]{5})$/\2/p' "$TRABAJO/error" 2>/dev/null | head -n 1; }
 codigo_de() { curl -s --noproxy '*' --max-time 60 -o "$1" -w '%{http_code}' "${@:2}" </dev/null 2>/dev/null || true; }
 campo() { sed -n "s/.*\"$1\":\"\([^\"]*\)\".*/\1/p" "$2" | head -n 1; }
 aleatorio() { od -An -N18 -tx1 /dev/urandom | tr -d ' \n'; }

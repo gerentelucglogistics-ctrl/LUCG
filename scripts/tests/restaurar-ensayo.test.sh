@@ -53,7 +53,19 @@ case "$1" in
       if [ "$1" = "-c" ]; then sql="$2"; fi
       shift
     done
-    if [ -z "$sql" ]; then cat >> "$F/sql"; exit 0; fi
+    if [ -z "$sql" ]; then
+      entrada=$(cat)
+      printf '%s\n' "$entrada" >> "$F/sql"
+      case "$entrada" in
+        "set session_replication_role"*)
+          if [ -n "${FALSO_AUTH:-}" ]; then
+            echo "NOTICE: datos de una persona" >&2
+            echo "psql:<stdin>:7: ERROR:  $FALSO_AUTH" >&2
+            exit 3
+          fi ;;
+      esac
+      exit 0
+    fi
     printf '%s\n' "$sql" >> "$F/sql"
     case "$sql" in
       "/*filas*/"*) cat "$F/filas" ;;
@@ -286,6 +298,17 @@ dice '^FALLÓ usuario nuevo'
 preparar; archivos_base
 correr FALSO_ROL=postgres; caso "la API con otro rol" 1 $?
 dice '^FALLÓ API: /health'
+
+preparar; archivos_base
+correr FALSO_AUTH=42703; caso "el esquema auth no coincide" 1 $?
+dice '^FALLÓ paso auth'
+dice '^código de Postgres: 42703$'
+espera "detiene su pila" 1 "$(paradas)"
+
+preparar; archivos_base
+correr FALSO_AUTH="persona@secreta.test"; caso "un error sin código" 1 $?
+dice '^FALLÓ paso auth'
+no_dice 'código de Postgres'
 
 # ── Archivos ──────────────────────────────────────────────────────────────
 preparar; archivos_base
