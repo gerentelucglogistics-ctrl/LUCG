@@ -193,3 +193,25 @@ sembrados. Migraciones de la fase frente a `origin/dev`: solo `20261228000000_00
   Python lo que ordena la base (`84686220`). Con la base nueva no volvieron.
 - El contraste local de la jornada (plan 24) corrió antes de recrear la base: 7 ok, 0 fallos.
 - No se corrieron los proyectos de Playwright del repartidor: van en CI, contra `preview` y dev.
+
+## Ciclo 1
+
+`just cierre-fase` el 2026-12-27; el despliegue terminó hacia las 18:00 de Bogotá.
+
+PR del ciclo 1: #134 (https://github.com/gerentelucglogistics-ctrl/LUCG/pull/134), fusionado por `lucglogisticsbot`; SHA de
+fusión y release `45537243b2a893b51a261e825ae630493a6f5111`.
+
+| Comprobación | Resultado |
+|---|---|
+| Despliegue a dev | https://github.com/gerentelucglogistics-ctrl/LUCG/actions/runs/52183552592, todos los jobs en success |
+| «Desplegar copias (Railway)» | omitido, como se esperaba: `RESPALDO_ACTIVO` aún no existe (plan 28) |
+| Migraciones | `20261228000000` y `20261228000100` en la lista de dev (MCP, solo lectura) |
+| RLS | activa en todas las `cruce_*` y en `causas_cruce` |
+| `lucg_respaldo` | BYPASSRLS sí, puede entrar sí, superusuario no |
+| Playwright (dev) | 176 en verde y 8 saltadas, 7,4 min |
+| `cruce.spec` | 8 en verde y 2 saltadas: la del coordinador (el e2e de dev no tiene uno) y la de 600 diferencias (solo local) |
+| Contrato de API | VERDE: 190 operaciones (16 excluidas), 4.198 casos, 0 respuestas 5xx, 0 respuestas 401, 173 s de 360, semilla `3656983849` |
+
+- El job `api` del CI falló dos veces en `supabase start`, antes de correr ninguna prueba, porque un puerto de Supabase ya
+  estaba ocupado (55324 y luego 55322). `488dfb6d` reserva los puertos 55320 a 55329 en el runner; la tercera corrida pasó.
+- La rama de la fase se recreó desde `dev` después de la fusión.
