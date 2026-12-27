@@ -293,7 +293,7 @@ def test_una_entrega_sincronizada_tarde_vuelve_a_medir_su_dia(
     assert len(cola.conector.jobs) == antes
 
 
-def test_el_tope_deja_lo_mas_nuevo_para_la_vuelta_siguiente(
+def test_con_tope_ayer_va_primero_y_lo_atrasado_sigue_del_mas_antiguo(
     sesion_lucg: Session,
     cuenta_imile: uuid.UUID,
     actores: Actores,
@@ -305,7 +305,7 @@ def test_el_tope_deja_lo_mas_nuevo_para_la_vuelta_siguiente(
     todos = dias_desde(D)
     assert len(todos) == 5
 
-    for tanda, quedan in [(todos[:2], 3), (todos[2:4], 1), (todos[4:], 0)]:
+    for tanda, quedan in [([todos[0], todos[-1]], 3), (todos[1:3], 1), (todos[3:4], 0)]:
         assert revisar() == quedan
         assert cola.dias() == tanda
         cola.correr()

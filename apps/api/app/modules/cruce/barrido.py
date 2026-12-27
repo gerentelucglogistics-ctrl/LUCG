@@ -92,7 +92,8 @@ def importaciones_por_leer(s: Session, ahora: datetime) -> list[uuid.UUID]:
 
 
 def dias_por_medir(s: Session, ahora: datetime) -> list[PorMedir]:
-    """Los días hasta ayer (de Bogotá) que faltan por medir, del más antiguo al más nuevo.
+    """Los días hasta ayer (de Bogotá) que faltan por medir: primero ayer y luego del más antiguo al
+    más nuevo, para que lo atrasado no demore el dato del día.
 
     Son los que no tienen medición desde el primer hecho o la primera fila ilegible de los archivos, los que
     quedaron por encolar y, si desde la última revisión se registró algo de un día pasado, ese día y los
@@ -100,7 +101,7 @@ def dias_por_medir(s: Session, ahora: datetime) -> list[PorMedir]:
     """
     ayer = ahora.astimezone(BOGOTA).date() - timedelta(days=1)
     dias = [p for cuenta in cuentas_con_conector(s) for p in _de_la_cuenta(s, cuenta, ayer)]
-    return sorted(dias, key=lambda p: (p.dia, p.cuenta_id))
+    return sorted(dias, key=lambda p: (p.dia != ayer, p.dia, p.cuenta_id))
 
 
 def marcar(s: Session, ahora: datetime, encolados: list[PorMedir], pendientes: list[PorMedir]) -> None:

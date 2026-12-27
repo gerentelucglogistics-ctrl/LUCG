@@ -90,6 +90,8 @@ clasifique como operación o no.
 - La vigente es la última; las anteriores son el historial. Nada se edita ni se borra: la base lo impide.
 - Un archivo nuevo mide solo los días que afecta. Un periódico con marca de agua y margen de 6 horas recoge los registros que
   llegan tarde del teléfono. Hoy y los días futuros no se miden, y ningún texto promete una hora.
+- El periódico encola hasta 200 días por vuelta: primero el de ayer y luego los atrasados, del más antiguo al más nuevo. Una
+  acumulación grande no demora el dato del día.
 - Un día no se congela por fecha: un archivo muy tardío puede cambiar un día viejo.
 
 ### §5. Resultado del día y días seguidos (D-07, D-08)

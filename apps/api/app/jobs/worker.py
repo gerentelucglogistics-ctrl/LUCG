@@ -481,7 +481,7 @@ def _encadenar_cruce(importacion_id: uuid.UUID) -> None:
 @app.task(name="revisar_cruces", queueing_lock="revisar_cruces")
 def revisar_cruces(timestamp: int) -> int:
     """Reconciliación del cruce (`cruce.barrido`): encola los originales sin leer y los días por medir, a lo
-    sumo `DIAS_POR_VUELTA` y los más antiguos primero. Devuelve cuántos días dejó para la vuelta siguiente.
+    sumo `DIAS_POR_VUELTA`: ayer y luego los más antiguos. Devuelve cuántos dejó para la vuelta siguiente.
     La marca avanza después de encolar. Un error sale solo con su código (`FalloImportacion`).
 
     La hora es la PROGRAMADA del periódico: un día entra pasada su medianoche de Bogotá.
