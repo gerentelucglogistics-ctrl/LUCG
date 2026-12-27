@@ -41,9 +41,10 @@ from app.modules.envios.plazos import BOGOTA
 from app.modules.recepcion.contenido import huella
 from app.modules.reportes import diario
 
-#: Cuántos días atrás desde hoy se recuentan los anteriores al inicio registrado (ADR-038). Valor inicial;
-#: el plan 17 lo ajusta con datos.
-DIAS_RECONTEO: Final = 35
+#: Cuántos días atrás desde hoy se recuentan los anteriores al inicio registrado (ADR-038, «Volumen medido»).
+#: Con 2.000 guías al día, recontar un día de la carga inicial cuesta cerca de un minuto: con 35 la carga no
+#: cabría en 20 minutos. Siete cubren una semana de registros tardíos.
+DIAS_RECONTEO: Final = 7
 
 _VALORES = ("valor_archivo", "valor_plataforma", "valor_propio")
 
@@ -98,6 +99,14 @@ _LLAVES_DE_MEDICIONES = text(
 _CORREGIDOS = text(
     "select dia, max(corregido_en) as corregido_en from app.cruce_errores_corregidos"
     " where cuenta_id = :cuenta group by dia"
+)
+# Desde el inicio un reconteo pendiente deja el día en espera, y antes puede dejar de hacerlo: en los dos
+# casos hay que volver a medir.
+_POR_RECONTAR = text(
+    "select dia, resultado from (select distinct on (dia) dia, resultado, contenido"
+    " from app.cruce_mediciones where cuenta_id = :cuenta order by dia, numero desc) m"
+    " where contenido ->> 'reconteo' = 'PENDIENTE'"
+    " and (dia >= :inicio or (contenido ->> 'en_espera')::boolean) order by dia"
 )
 _GUARDAR_LOGRO = text(
     "insert into app.cruce_logros (cuenta_id, completado_el, inicio) values (:cuenta, :completado, :inicio)"
@@ -347,11 +356,26 @@ def _sin_causa(llaves: Collection[Llave], causas: dict[Llave, str]) -> int:
     return sum(llave not in causas for llave in llaves)
 
 
+def por_recontar(s: Session, cuenta_id: uuid.UUID) -> list[tuple[date, str]]:
+    """(día, resultado) de los días con reconteo pendiente que el inicio vigente obliga a volver a medir."""
+    inicio: date | None = s.execute(_INICIO, {"cuenta": cuenta_id}).scalar_one_or_none()
+    if inicio is None:
+        return []
+    filas = s.execute(_POR_RECONTAR, {"cuenta": cuenta_id, "inicio": inicio})
+    return [(f.dia, f.resultado) for f in filas]
+
+
 def registrar_logro(s: Session, cuenta_id: uuid.UUID, hasta: date) -> None:
     """Guarda cuándo se completaron los diez días seguidos, si ya pasó y no estaba guardado. No se retira
-    (ADR-038 §7)."""
+    (ADR-038 §7).
+
+    Por eso no se guarda mientras un día desde el inicio se vea comparado con el reconteo pendiente: lo
+    guardará su nueva medición.
+    """
     inicio: date | None = s.execute(_INICIO, {"cuenta": cuenta_id}).scalar_one_or_none()
     if inicio is None or s.execute(_LOGRADO, {"cuenta": cuenta_id}).scalar_one():
+        return
+    if any(resultado != Resultado.EN_ESPERA for _, resultado in por_recontar(s, cuenta_id)):
         return
     corregidos = {f.dia: f.corregido_en for f in s.execute(_CORREGIDOS, {"cuenta": cuenta_id})}
     dias = dias_para_avance(s, cuenta_id, inicio, hasta)

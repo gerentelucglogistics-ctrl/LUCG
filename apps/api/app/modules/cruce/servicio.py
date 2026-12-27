@@ -46,7 +46,7 @@ from app.modules.cruce.esquemas import (
     InicioIn,
     InicioOut,
 )
-from app.modules.cruce.medicion import dias_para_avance, registrar_logro
+from app.modules.cruce.medicion import dias_para_avance, por_recontar, registrar_logro
 from app.modules.envios.plazos import BOGOTA
 from app.modules.reportes import diario
 
@@ -101,14 +101,6 @@ _INICIO = text(
 _REGISTRAR_INICIO = text(
     "insert into app.cruce_inicios (cuenta_id, dia, motivo, actor_id)"
     " values (:cuenta, :dia, :motivo, :actor) returning id"
-)
-# Desde el inicio un reconteo pendiente deja el día en espera, y antes puede dejar de hacerlo: en los dos
-# casos hay que volver a medir.
-_POR_RECONTAR = text(
-    "select dia, resultado from (select distinct on (dia) dia, resultado, contenido"
-    " from app.cruce_mediciones where cuenta_id = :cuenta order by dia, numero desc) m"
-    " where contenido ->> 'reconteo' = 'PENDIENTE'"
-    " and (dia >= :inicio or (contenido ->> 'en_espera')::boolean) order by dia"
 )
 
 
@@ -299,7 +291,7 @@ def registrar_inicio(
     _bloquear_cuenta(s, cuenta_id)
     cuerpo = {"cuenta_id": cuenta_id}
     salida = _una_vez(s, "cruce.inicio", clave, cuerpo, datos, _ejecutar, InicioOut)
-    return salida, [dia for dia, _ in _por_recontar(s, cuenta_id)]
+    return salida, [dia for dia, _ in por_recontar(s, cuenta_id)]
 
 
 def _una_vez[Salida: BaseModel](
@@ -347,24 +339,10 @@ def _exigir_causa(s: Session, causa: str) -> None:
         raise CausaInvalida()
 
 
-def _por_recontar(s: Session, cuenta_id: uuid.UUID) -> list[tuple[date, str]]:
-    """(día, resultado) de los días con reconteo pendiente que el inicio vigente obliga a volver a medir."""
-    inicio: date | None = s.execute(_INICIO, {"cuenta": cuenta_id}).scalar_one_or_none()
-    if inicio is None:
-        return []
-    filas = s.execute(_POR_RECONTAR, {"cuenta": cuenta_id, "inicio": inicio})
-    return [(f.dia, f.resultado) for f in filas]
-
-
 def _guardar_logro(s: Session, cuenta_id: uuid.UUID) -> None:
-    """`registrar_logro` hasta ayer. El candado de la cuenta deja ver lo que otra escritura confirmó.
-
-    El logro no se retira, así que no se guarda mientras un día desde el inicio se vea comparado con el
-    reconteo pendiente: lo guardará su nueva medición.
-    """
+    """`registrar_logro` hasta ayer. El candado de la cuenta deja ver lo que otra escritura confirmó."""
     _bloquear_cuenta(s, cuenta_id)
-    if all(resultado == "EN_ESPERA" for _, resultado in _por_recontar(s, cuenta_id)):
-        registrar_logro(s, cuenta_id, _hoy(s) - timedelta(days=1))
+    registrar_logro(s, cuenta_id, _hoy(s) - timedelta(days=1))
 
 
 def _auditar(

@@ -194,10 +194,30 @@ Además:
 - SIN_MOVIMIENTO exige, por la cobertura de §3, **un archivo de cada tipo, cargado después del cierre, que llegue hasta ese
   día**. Sin él, «no hubo operación» sería una suposición.
 - Los nombres de las diez situaciones y de los conceptos.
-- `DIAS_RECONTEO`: cuántos días anteriores al inicio se recuentan. Valor inicial 35, **por medir** (plan 17). Desde el inicio
-  registrado se recuentan todos, y un reconteo pendiente deja el día en espera.
+- `DIAS_RECONTEO`: cuántos días anteriores al inicio se recuentan. Vale **7** (el valor inicial era 35; medido en el plan 17,
+  abajo). Desde el inicio registrado se recuentan todos, y un reconteo pendiente deja el día en espera.
+
+## Volumen medido (N01, plan 17)
+60 días con 2.000 llegadas y 2.000 entregas al día, en local. Las cifras están en la verificación de la fase 4.4, «Volumen».
+
+- Recontar es lo caro. El reporte de 4.2 toma las entregas **registradas** desde el día que se recuenta, así que en la carga
+  inicial, en la que todo se registra el mismo día, cada recuento lee la cuenta entera: un día recontado llegó a 71 s. Sin
+  recuento, el día tomó entre 5 y 13 s.
+- Con 35 días de recuento la carga de dos meses no cabía en 20 minutos (35 × ~70 s ya son 40). Con 7 tomó 14 minutos.
+  Siete cubren una semana de registros tardíos en los días anteriores al inicio. Un día más viejo que se vuelva a medir
+  queda con el reconteo PENDIENTE, que antes del inicio no detiene nada.
+- En el día a día, un día reciente con recuento tomó 7 s.
+- La plataforma se lee por la **hora del hecho**: los envíos terminados antes de dos días antes del día medido no se leen,
+  aunque se hayan registrado después. Antes, en la carga inicial, cada día leía la cuenta entera (hasta 89 s por día).
+- El logro (§7) no se guarda, tampoco al medir, mientras un día desde el inicio se vea comparado con el reconteo pendiente.
 
 ## Límites conocidos
+- En la carga inicial, los 7 días recientes pasan de 20 s cada uno (hasta 71 s) por el recuento. El worker corre una tarea a
+  la vez: una importación espera a lo sumo a que termine el día en curso.
+- Volver a medir un día desde el inicio cuesta más cuanto más viejo es (26 s con 59 días), porque el recuento lee todo lo
+  registrado desde entonces.
+- Una lectura de conteo de un envío terminado antes de la ventana y que no está en los archivos del día sale sin el estado
+  del envío.
 - Las dos vías de lectura comparten openpyxl: un defecto de la librería no lo vería ninguna.
 - Un archivo que nadie cargó solo se nota si bodega o la app se movieron ese día.
 - Una lectura NO_IDENTIFICADO de un conteo no tiene cuenta y queda en el conteo.

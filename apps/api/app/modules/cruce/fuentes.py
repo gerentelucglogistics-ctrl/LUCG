@@ -155,15 +155,24 @@ def guias_de(s: Session, cuenta_id: uuid.UUID, envios: list[uuid.UUID]) -> dict[
 
 # --- la plataforma --------------------------------------------------------------------------------------
 
-# Como `calculo_diario._CANDIDATOS`, para no leer todos los envíos: los no terminales, los que tuvieron
-# eventos desde el día anterior y los que un archivo nombra ese día.
+# Para no leer todos los envíos: los que un archivo nombra ese día y, de los que ya existían al cierre, los no
+# terminales y los que tuvieron algo desde dos días antes. Se mira la hora del hecho y no solo la de carga:
+# al cargar meses de archivos todo se registra el mismo día, y cada día leería la cuenta entera. Un terminado
+# cuyo último hecho es anterior a la ventana no pesa en el día. `hora_servidor` solo recorta, como en los
+# eventos.
+#: La hora del hecho de un evento `v`, la de `pasos`: en DEVUELTO, la del recibo.
+HORA_DEL_HECHO: Final = f"case when v.tipo = 'DEVUELTO' then {_HORA_RECIBO} else {_HORA} end"
 _CANDIDATOS = text(
-    "select e.id from app.envios e where e.cuenta_id = :cuenta and ("  # noqa: S608
-    " e.estado_operativo <> all(cast(:terminales as app.estado_operativo[]))"
-    " or exists (select 1 from app.eventos v where v.envio_id = e.id and v.hora_servidor >= :desde)"
+    "select e.id from app.envios e where e.cuenta_id = :cuenta and ("  # noqa: S608 (constantes)
+    " ((e.estado_operativo <> all(cast(:terminales as app.estado_operativo[]))"
+    "   or exists (select 1 from app.eventos v where v.envio_id = e.id and v.hora_servidor >= :desde"
+    f"     and {HORA_DEL_HECHO} >= :desde))"
+    f"  and exists (select 1 from app.eventos v where v.envio_id = e.id and {HORA_DEL_HECHO} < :fin))"
     " or exists (select 1 from app.referencias_externas r join app.cruce_hechos h"
     "   on h.cuenta_id = r.cuenta_id and h.guia = r.valor"
-    f"   where r.envio_id = e.id and r.tipo = :tipo and h.dia = :dia and {_DE_CUALQUIER_TIPO}))"
+    f"   where r.envio_id = e.id and r.tipo = :tipo and h.dia = :dia and {_DE_CUALQUIER_TIPO})"
+    " or exists (select 1 from app.cruce_hechos h where h.cuenta_id = e.cuenta_id and h.guia = e.guia_lucg"
+    f"   and h.dia = :dia and {_DE_CUALQUIER_TIPO}))"
     " order by e.id"
 )
 _GUIAS_DEL_DIA = text(
@@ -183,6 +192,7 @@ def plataforma(s: Session, cuenta_id: uuid.UUID, dia: date) -> EstadoPlataforma:
         "terminales": [e.value for e in TERMINALES],
         # El cierre del día anterior también se compara; un día más de margen, como en los eventos.
         "desde": inicio - timedelta(days=2),
+        "fin": fin,
         "tipo": _REFERENCIA_GUIA,
         "dia": dia,
     }
@@ -192,7 +202,8 @@ def plataforma(s: Session, cuenta_id: uuid.UUID, dia: date) -> EstadoPlataforma:
     facturable = facturable_por_fecha(s, cuenta_id)
     historias: list[tuple[Historia, tuple[Paso, ...] | str]] = []
     for h in leer_historias(s, candidatos):
-        # Lo que aún no existía al cierre no pesa, salvo que un archivo ya lo nombre ese día.
+        # Lo que aún no existía al cierre no pesa, salvo que un archivo ya lo nombre ese día (la consulta trae
+        # también el que un archivo nombra por una referencia que no es su guía).
         if guia_de[h.envio_id] not in en_archivos and all(e.hecho_en >= fin for e in h.eventos):
             continue
         try:

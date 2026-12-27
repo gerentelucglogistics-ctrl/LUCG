@@ -695,6 +695,44 @@ def test_un_error_de_la_plataforma_reinicia_aunque_su_diferencia_ya_no_este(
     assert [d.dia for d in dias if d.error_desde is not None] == [inicio + timedelta(days=4)]
 
 
+def test_medir_no_guarda_el_logro_mientras_un_dia_se_vea_comparado_sin_reconteo(
+    sesion_lucg: Session, cuenta_imile: uuid.UUID
+) -> None:
+    """Un inicio antiguo: el último día ya se mide con él, pero otro aún espera su nueva medición."""
+    s = sesion_lucg
+    pendiente = D - timedelta(days=4)
+
+    def medicion_guardada(numero: int, contenido: str) -> None:
+        s.execute(
+            text(
+                "insert into app.cruce_mediciones (cuenta_id, dia, numero, huella, motivo, resultado,"
+                " contenido, diferencias) values (:c, :d, :n, repeat('1', 64), 'MANUAL', 'SIN_DIFERENCIAS',"
+                " cast(:k as jsonb), 0)"
+            ),
+            {"c": cuenta_imile, "d": pendiente, "n": numero, "k": contenido},
+        )
+
+    inicio = D - timedelta(days=9)
+    for k in range(9):
+        dia_limpio(s, cuenta_imile, inicio + timedelta(days=k))
+    medicion_guardada(2, '{"hubo_operacion": true, "reconteo": "PENDIENTE", "en_espera": false}')
+    inicio_de_los_diez(s, cuenta_imile, inicio)
+    guia, envio = llegada(s, cuenta_imile, D)
+    entrega_imile(s, envio, a_las(D, 15))
+    cubrir(s, cuenta_imile, TipoArchivoCruce.LLEGADA, [(guia, a_las(D, 8))])
+    cubrir(s, cuenta_imile, TipoArchivoCruce.ENTREGAS, [(guia, a_las(D, 15))])
+
+    medir(s, cuenta_imile)
+
+    assert resultado(s, cuenta_imile) == "SIN_DIFERENCIAS"
+    assert logros(s, cuenta_imile) == []
+
+    medicion_guardada(3, '{"hubo_operacion": true, "reconteo": "COINCIDE", "en_espera": false}')
+    medicion.registrar_logro(s, cuenta_imile, D)
+
+    assert logros(s, cuenta_imile) == [(D, inicio)]
+
+
 # --- dos a la vez ---------------------------------------------------------------------------------------
 
 

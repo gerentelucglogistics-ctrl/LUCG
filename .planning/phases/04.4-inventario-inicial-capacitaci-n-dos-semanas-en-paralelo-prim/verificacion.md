@@ -48,3 +48,49 @@ select count(*) from pg_roles where rolname like 'zz\_prueba\_%';
 | `SUPABASE_URL` y `SENTRY_DSN` por referencia a `api` | **Pendientes:** la guardia de Bash negó el comando que llevaba las referencias; no se intentó por otra vía |
 | `SUPABASE_SERVICE_KEY` | **Pendiente.** No se creó la clave `respaldo`: no hay credencial de la API de administración documentada para el agente. No se usó la de la API |
 | Presencia del servicio en el entorno prod de Railway | No comprobada: el token es de dev |
+
+## Volumen
+
+2026-12-26, plan 04.4-17. Base local (`supabase_db_lucg`, 55322), Mac de 12 núcleos, con otros procesos activos (carga de la
+máquina entre 5 y 16; durante la carga completa corrieron además las pruebas e2e del cruce del plan 16). Datos sintéticos en
+una transacción revertida: una cuenta, 60 días, 2.000 llegadas y 2.000 entregas al día (120.000 envíos).
+`tests/cruce/medir_volumen.py`. Son tiempos de local, no de dev.
+
+Dos regímenes, según cuándo quedó registrado cada evento: **carga** (la inicial de D-03: todo el mismo día) y **operación**
+(a la hora del hecho).
+
+Un día: 7 s
+
+Es un día reciente en operación, con recuento. La meta de 20 s **no se cumple** en dos casos: los 7 días recientes de la carga
+inicial (hasta 71 s) y volver a medir desde el inicio un día muy viejo (27 s con 59 días).
+
+| Qué | Antes del ajuste | Después | Meta |
+|-----|------------------|---------|------|
+| Leer un original de 2.000 filas | 0,06 s | — | — |
+| Leer un original de 60.000 filas (1,2 MB) | 1,4 s | — | — |
+| Guardar 60.000 hechos (sin cambios en el código) | — | 2,4 a 3,5 s | — |
+| Operación: día reciente con recuento | — | 6,5 s; sin cambios 6,8 s | 20 s: cumple |
+| Operación: día anterior al recuento (medio y viejo) | — | 3,9 y 6,9 s | 20 s: cumple |
+| Operación: día viejo, con inicio 59 días atrás | — | 26,5 s | 20 s: **no cumple** |
+| Carga: día sin recuento | 13 s (viejo) | mín 5,2 s | 20 s: cumple (los sin recuento) |
+| Carga: día con recuento | 68 a 89 s | máx 71 s al medir, 47 s al volver a medir | 20 s: **no cumple** |
+| Carga: día viejo, con inicio 59 días atrás | 38 s | 27 s | 20 s: **no cumple** |
+| Carga: medir los 60 días | no se corrió | 13,7 min | 20 min: cumple |
+| Carga: volver a medir los 60 días | no se corrió | 10,9 min | 20 min: cumple |
+| `GET` avance, días, detalle y diferencias, 60 días | 0,05 s o menos | 0,05 s o menos | 2 s: cumple |
+| Lo mismo con 2.000 diferencias cada día (120.000) | — | 0,25 s o menos | 2 s: cumple |
+| `dias_por_medir`, primera vuelta y siguiente (sin cambios en el código) | — | carga 4,4 y 3,4 s; operación 2,2 y 0,4 s | — |
+| Memoria máxima del proceso | 723 MB (medir); 189 MB (lector) | 614 MB (60 días); 195 MB (operación) | — |
+
+Ajustes (ADR-038, «Volumen medido»):
+
+- `cruce/fuentes.py`: la plataforma se lee por la hora del hecho, no solo por la de carga.
+- `DIAS_RECONTEO`: de 35 a 7.
+- Sin índices ni migración nuevos.
+
+**Conteos de la base.** Las corridas de un día terminaron con los conteos iguales antes y después. La de 60 días terminó con
+filas de más en varias tablas: son de las cuentas `IMILE E2E Cruc…` que otro proceso creó mientras medía. Consultada la base
+después, no quedó ninguna fila de la siembra (cuenta, guías, hechos ni diferencias).
+
+**No medido:** dev; una cuenta con varios meses anteriores a los dos cargados; el peso de la carga sobre la API a la vez.
+

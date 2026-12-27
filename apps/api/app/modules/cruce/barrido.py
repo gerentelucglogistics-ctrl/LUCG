@@ -15,10 +15,9 @@ from sqlalchemy.orm import Session
 
 from app.core.db import fijar_contexto
 from app.modules.cruce.archivos import MAX_INTENTOS
-from app.modules.cruce.fuentes import NO_ES_OPERACION
+from app.modules.cruce.fuentes import HORA_DEL_HECHO, NO_ES_OPERACION
 from app.modules.cruce.tipos import dia_de_ilegibles
 from app.modules.envios.plazos import BOGOTA
-from app.modules.envios.seguimiento import _HORA, _HORA_RECIBO
 
 #: Cuánto antes de la última revisión se vuelven a mirar los eventos.
 MARGEN: Final = timedelta(hours=6)
@@ -47,18 +46,17 @@ _CON_ILEGIBLES = text(
 _MEDIDOS = text("select distinct dia from app.cruce_mediciones where cuenta_id = :cuenta")
 _REVISIONES = text("select dia, marca, revisado_en from app.cruce_revisiones where cuenta_id = :cuenta")
 _ES_DE_OPERACION = "v.tipo <> all(cast(:fuera as app.tipo_evento[]))"
-_HORA_DE_V = f"case when v.tipo = 'DEVUELTO' then {_HORA_RECIBO} else {_HORA} end"
 # Los eventos registrados desde `:desde`, contados en el día de su hecho. Una CORRECCION pesa además en el
 # día del evento que corrige (ADR-038 §2).
 _EVENTOS_POR_DIA = text(
     "select (e.hora at time zone 'America/Bogota')::date as dia, count(*) as n,"  # noqa: S608 (constantes)
     " max(e.registrado) as registrado from ("
-    f"  select {_HORA_DE_V} as hora, v.hora_servidor as registrado from app.eventos v"
+    f"  select {HORA_DEL_HECHO} as hora, v.hora_servidor as registrado from app.eventos v"
     f"  where v.cuenta_id = :cuenta and v.hora_servidor >= :desde and {_ES_DE_OPERACION}"
     "   and not (v.tipo = 'CORRECCION' and exists (select 1 from app.eventos c"
     "     where c.id = v.corrige_evento_id and c.tipo = any(cast(:fuera as app.tipo_evento[]))))"
     "  union all"
-    f"  select {_HORA_DE_V}, x.hora_servidor from app.eventos x"
+    f"  select {HORA_DEL_HECHO}, x.hora_servidor from app.eventos x"
     "   join app.eventos v on v.id = x.corrige_evento_id"
     f"  where x.cuenta_id = :cuenta and x.hora_servidor >= :desde and x.tipo = 'CORRECCION'"
     f"   and {_ES_DE_OPERACION}"

@@ -273,6 +273,25 @@ def test_un_pendiente_se_lee_al_cierre_de_cada_dia(sesion_lucg: Session) -> None
     }
 
 
+def test_lo_terminado_antes_de_la_ventana_no_se_lee_aunque_se_haya_registrado_hoy(
+    sesion_lucg: Session,
+) -> None:
+    """La carga inicial registra meses de historia el mismo día: de lo terminado manda la hora del hecho."""
+    s = sesion_lucg
+    cuenta = crear_cuenta_imile(s)
+    dia = hoy_bogota() - timedelta(days=20)
+    viejo, envio_viejo = llegada(s, cuenta, dia - timedelta(days=10))
+    entrega_imile(s, envio_viejo, a_las(dia - timedelta(days=9)))
+    pendiente, envio_pendiente = llegada(s, cuenta, dia - timedelta(days=10))
+    entrega_imile(s, envio_pendiente, a_las(dia + timedelta(days=5)))
+    posterior, _ = llegada(s, cuenta, dia + timedelta(days=1))
+
+    envios = fuentes.plataforma(s, cuenta, dia).envios
+
+    assert viejo not in envios and posterior not in envios
+    assert (envios[pendiente].pendiente, envios[pendiente].pendiente_anterior) == (True, True)
+
+
 def test_un_anulado_queda_excluido_de_pendientes(sesion_lucg: Session) -> None:
     s = sesion_lucg
     cuenta = crear_cuenta_imile(s)
