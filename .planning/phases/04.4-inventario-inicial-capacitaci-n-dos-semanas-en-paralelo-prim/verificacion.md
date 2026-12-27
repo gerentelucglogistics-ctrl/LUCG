@@ -163,3 +163,33 @@ Pruebas de R6. Los archivos `test_*.py` están en `apps/api/tests/cruce/`; «e2e
 | Respaldo 1: 600 diferencias | e2e «con 600 diferencias: pagina, la guía queda fija y se anotan en una acción» |
 | Respaldo 2: ningún paso partido ni páginas de más | `bash scripts/guias-pdf.sh --comprobar`: las tres guías, sin problemas |
 | Respaldo 3: ningún texto de captura bajo 10 px | El mismo comprobador |
+
+## Suite local
+
+2026-12-27, base local recreada con `just db-reset` (33 migraciones, hasta `20261228000100`) y con los usuarios de prueba
+sembrados. Migraciones de la fase frente a `origin/dev`: solo `20261228000000_0032_cruce.sql` y
+`20261228000100_0033_rol_respaldo.sql`. Los pasos del `<verify>` se corrieron por partes, sobre el código de `939cbb61`.
+
+| Comprobación | Resultado |
+|---|---|
+| API, `pytest --cov` | 9.211 en verde, 3 saltadas, 0 fallos, 11 min |
+| Cobertura global | 99,37 % (21.126 sentencias, 134 sin cubrir) |
+| Cobertura `envios` | 99 % (2.813, 8 sin cubrir) |
+| Cobertura `cruce` | 99 % (1.503, 3 sin cubrir) |
+| Cobertura `reportes` | 99 % (1.610, 4 sin cubrir) |
+| Cobertura `conectores/imile` | 99 % (1.466, 4 sin cubrir) |
+| Demás umbrales del `justfile` | todos cumplidos |
+| `pnpm test` | web 1.764, repartidor 580, ui 135; 0 fallos |
+| `just lint` | 0 |
+| Builds de la web y del repartidor | 0 y 0 |
+| `just test-scripts` | 0 |
+| `pnpm e2e` (`local` y `consola-imile`) | 121 en verde |
+| `scripts/contrato-api.sh local` | VERDE: 190 operaciones (16 excluidas), 4.198 casos, 0 respuestas 5xx, 17 s, semilla `2038248174` |
+| `scripts/compuerta-4-4.sh local todo` | 44 ok, 0 fallos |
+
+- La primera corrida de e2e dio 119 en verde y 2 fallos (`recepcion.spec` y `reportes.spec`): esas dos llaman al CLI de la API y
+  faltaban en el entorno la base y la clave del Supabase local. Con las variables puestas se repitió la suite entera.
+- Los tres fallos de la API vistos antes de este plan salían de datos viejos de la base local y de una prueba que ordenaba con
+  Python lo que ordena la base (`84686220`). Con la base nueva no volvieron.
+- El contraste local de la jornada (plan 24) corrió antes de recrear la base: 7 ok, 0 fallos.
+- No se corrieron los proyectos de Playwright del repartidor: van en CI, contra `preview` y dev.
