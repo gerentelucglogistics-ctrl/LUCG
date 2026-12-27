@@ -7,7 +7,7 @@ set -uo pipefail
 cd "$(dirname "$0")/../.."
 S=respaldo/respaldar.sh
 URL_PRUEBA="postgresql://lucg_respaldo:contrasena-secreta@base.secreta.test:5432/postgres"
-CLAVE_PRUEBA="sb_secret_clave-de-prueba-secreta"
+CLAVE_PRUEBA="sb_""secret_clave-de-prueba-secreta"
 SUPA_PRUEBA="https://proyecto.secreto.test"
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT

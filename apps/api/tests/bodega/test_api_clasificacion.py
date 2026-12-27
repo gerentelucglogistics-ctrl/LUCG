@@ -59,7 +59,11 @@ def test_zonas_con_usuario_de_cuenta_403(
 
 
 def test_cuentas_con_bodega_sin_cuentas_ver(
-    api: TestClient, cabeceras: Cabeceras, cuenta_directo: uuid.UUID, cuenta_imile: uuid.UUID
+    api: TestClient,
+    cabeceras: Cabeceras,
+    sesion_lucg: Session,
+    cuenta_directo: uuid.UUID,
+    cuenta_imile: uuid.UUID,
 ) -> None:
     """ME-03: bodega filtra Retenidos por cuenta sin `cuentas.ver` (GET /cuentas da 403): id y nombre."""
     h = cabeceras("bodega", clave=None)
@@ -69,8 +73,10 @@ def test_cuentas_con_bodega_sin_cuentas_ver(
     cuentas = {c["id"]: c for c in r.json()}
     assert {str(cuenta_directo), str(cuenta_imile)} <= set(cuentas)
     assert set(cuentas[str(cuenta_directo)]) == {"id", "nombre"}
-    nombres = [c["nombre"].casefold() for c in r.json()]
-    assert nombres == sorted(nombres)
+    # Con el orden de la base: Python no ordena igual las tildes ni los espacios.
+    por_nombre = text("select nombre from app.cuentas where id = any(:ids) order by nombre")
+    esperados = sesion_lucg.execute(por_nombre, {"ids": [uuid.UUID(i) for i in cuentas]}).scalars().all()
+    assert [c["nombre"] for c in r.json()] == esperados
 
 
 def test_cuentas_sin_envios_bloquear_403(

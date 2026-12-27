@@ -70,7 +70,7 @@ Los pasos van en orden. Cada uno dice **Quién**, **Cómo** y **Resultado**.
     `scripts/sembrar-practica.sh` y una carpeta fuera del repositorio.
   - El script solo envía datos y claves a dev: la URL de la API debe ser `https://…-dev.lucglogistics.com` y la de Supabase
     la del proyecto de dev. Para comprobarlo consulta GitHub, así que hace falta `gh` con sesión iniciada. Con otro destino
-    se detiene (código 3) sin enviar nada:
+    se detiene (código 3) sin enviar nada.
 
     ```bash
     just sembrar-practica-dev <carpeta> --usuarios
