@@ -7,6 +7,7 @@ import {
   ClipboardList,
   FileCheck,
   Gauge,
+  GitCompare,
   GitMerge,
   History,
   LayoutDashboard,
@@ -34,6 +35,7 @@ import type { ComponentType } from "react";
 import Cuenta from "./pantallas/Cuenta";
 import Cuentas from "./pantallas/Cuentas";
 import CierreMes from "./pantallas/CierreMes";
+import CrucesDiarios from "./pantallas/CrucesDiarios";
 import { DetalleActa } from "./pantallas/Acta";
 import { ListaActas } from "./pantallas/Actas";
 import Carga from "./pantallas/Carga";
@@ -124,7 +126,9 @@ export const rutasConsola: RutaConsola[] = [
     permiso: "importacion.ver",
     oculta: true,
   },
-  { path: "imile/hallazgos", texto: "Hallazgos de calidad", Icono: ShieldAlert, seccion: "IMILE", conector: "IMILE", Pantalla: Hallazgos, permiso: "calidad.ver" },
+  // Cruce diario (4.4, ADR-038): el archivo se carga, se importa y se cruza.
+  { path: "imile/cruce", texto: "Cruce diario", Icono: GitCompare, seccion: "IMILE", conector: "IMILE", Pantalla: CrucesDiarios, permiso: "cruce.ver" },
+  { path: "imile/hallazgos",texto: "Hallazgos de calidad", Icono: ShieldAlert, seccion: "IMILE", conector: "IMILE", Pantalla: Hallazgos, permiso: "calidad.ver" },
   { path: "imile/equivalencias", texto: "Equivalencias", Icono: GitMerge, seccion: "IMILE", conector: "IMILE", Pantalla: Equivalencias, permiso: "liquidacion.ver" },
   { path: "imile/cierre", texto: "Cierre de mes", Icono: Lock, seccion: "IMILE", conector: "IMILE", Pantalla: CierreMes, permiso: "liquidacion.ver" },
   {

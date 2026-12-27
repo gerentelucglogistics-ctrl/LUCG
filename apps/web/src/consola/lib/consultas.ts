@@ -143,6 +143,11 @@ export const claves = {
     ficha: (id: string) => ["pqr", "ficha", id] as const,
     responsables: ["pqr", "responsables"] as const,
   },
+  // Cruce diario de 4.4: todo cuelga de `todo`.
+  cruce: {
+    todo: ["cruce"] as const,
+    dias: (cuenta: string, filtros: object) => ["cruce", "dias", cuenta, filtros] as const,
+  },
 };
 
 /** Filas por página de las tablas del tablero. */
@@ -2615,5 +2620,17 @@ export function usePqrUrlAdjunto(id: string) {
           params: { path: { pqr_id: id, movimiento_id: movimientoId } },
         }),
       ),
+  });
+}
+
+// --- Cruce diario (4.4, ADR-038): la API mide cada día y decide su resultado ---
+
+export function useDiasCruce(cuenta: string | undefined, posicion: number) {
+  return useQuery({
+    queryKey: claves.cruce.dias(cuenta ?? "", { posicion }),
+    enabled: cuenta !== undefined,
+    placeholderData: keepPreviousData,
+    queryFn: async () =>
+      datos(await api.GET("/api/v1/cruce/dias", { params: { query: { cuenta_id: cuenta!, posicion, limite: LIMITE_PAGINA } } })),
   });
 }
