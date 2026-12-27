@@ -68,6 +68,10 @@ jobs:
       # CLI fija (T-0.1-33). v3 publica JWKS ES256 por defecto: no hace falta signing_keys_path.
       - uses: supabase/setup-cli@v3
         with: { version: 3.4.0 }
+      # Los puertos de supabase/config.toml están en el rango que Linux da a las conexiones salientes: mientras se
+      # descargan las imágenes, una puede ocuparlos y el arranque falla con «address already in use».
+      - name: Reservar los puertos de Supabase
+        run: sudo sysctl -w net.ipv4.ip_local_reserved_ports=55320-55329
       - name: Supabase local
         run: supabase start -x studio,imgproxy,edge-runtime,logflare,vector,supavisor
         working-directory: ${{ github.workspace }}
