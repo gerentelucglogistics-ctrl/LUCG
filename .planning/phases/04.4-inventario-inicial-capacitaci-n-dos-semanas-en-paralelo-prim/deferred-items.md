@@ -9,3 +9,9 @@
   quedan pendientes.
 - El campo de fecha nativo de las capturas muestra mes/día/año (diálogo «Nueva hoja de ruta»): el Chromium de las capturas sigue
   el idioma de macOS y no el `locale` del contexto. En un equipo en español se ve día/mes/año.
+  En el plan 04.4-23 se probó con `--lang=es-CO` (canal `chromium`) y con `LANG`/`LANGUAGE`/`LC_ALL`: no cambia. Se deja así.
+
+## Vistos en el plan 04.4-23
+
+- La tabla de «Conflictos» a 1024 px deja la columna «Por qué no se aceptó» tan estrecha que el motivo sale palabra por
+  palabra (página 3 de la guía de coordinación). Es la pantalla real de la consola.
