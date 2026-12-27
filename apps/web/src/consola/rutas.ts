@@ -35,6 +35,7 @@ import type { ComponentType } from "react";
 import Cuenta from "./pantallas/Cuenta";
 import Cuentas from "./pantallas/Cuentas";
 import CierreMes from "./pantallas/CierreMes";
+import CruceDiario from "./pantallas/CruceDiario";
 import CrucesDiarios from "./pantallas/CrucesDiarios";
 import { DetalleActa } from "./pantallas/Acta";
 import { ListaActas } from "./pantallas/Actas";
@@ -128,6 +129,15 @@ export const rutasConsola: RutaConsola[] = [
   },
   // Cruce diario (4.4, ADR-038): el archivo se carga, se importa y se cruza.
   { path: "imile/cruce", texto: "Cruce diario", Icono: GitCompare, seccion: "IMILE", conector: "IMILE", Pantalla: CrucesDiarios, permiso: "cruce.ver" },
+  {
+    path: "imile/cruce/:dia",
+    texto: "Cruce del día",
+    Icono: GitCompare,
+    seccion: "IMILE", conector: "IMILE",
+    Pantalla: CruceDiario,
+    permiso: "cruce.ver",
+    oculta: true,
+  },
   { path: "imile/hallazgos",texto: "Hallazgos de calidad", Icono: ShieldAlert, seccion: "IMILE", conector: "IMILE", Pantalla: Hallazgos, permiso: "calidad.ver" },
   { path: "imile/equivalencias", texto: "Equivalencias", Icono: GitMerge, seccion: "IMILE", conector: "IMILE", Pantalla: Equivalencias, permiso: "liquidacion.ver" },
   { path: "imile/cierre", texto: "Cierre de mes", Icono: Lock, seccion: "IMILE", conector: "IMILE", Pantalla: CierreMes, permiso: "liquidacion.ver" },

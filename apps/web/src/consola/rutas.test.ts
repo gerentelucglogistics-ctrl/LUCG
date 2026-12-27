@@ -212,13 +212,14 @@ describe("rutas de la consola: conector IMILE (fase 3.5.1, D-03, D-04)", () => {
     "imile/importaciones",
     "imile/importaciones/:id",
     "imile/cruce",
+    "imile/cruce/:dia",
     "imile/hallazgos",
     "imile/equivalencias",
     "imile/cierre",
     "imile/cierre/:periodo",
   ];
 
-  it("las nueve rutas de la sección IMILE, y ninguna otra, piden el conector", () => {
+  it("las diez rutas de la sección IMILE, y ninguna otra, piden el conector", () => {
     expect(rutasConsola.filter((r) => r.conector === "IMILE").map((r) => r.path)).toEqual(PATHS_IMILE);
     expect(rutasConsola.filter((r) => r.seccion === "IMILE").map((r) => r.path)).toEqual(PATHS_IMILE);
     expect(rutasConsola.filter((r) => r.seccion === "Liquidación").every((r) => r.conector === undefined)).toBe(true);
@@ -307,5 +308,21 @@ describe("rutas de la consola: sección Inicio (fase 4.3, D-06, D-09, D-15)", ()
   ])("el enlace %s abre la ruta %s", (enlace, path) => {
     const registradas = rutasConsola.map((r) => ({ path: `/consola/${r.path}` }));
     expect(matchRoutes(registradas, enlace.split("?")[0]!)?.at(-1)?.route.path).toBe(`/consola/${path}`);
+  });
+});
+
+describe("rutas de la consola: cruce de un día (fase 4.4, D-09)", () => {
+  it("pide cruce.ver, no sale en el menú y su enlace abre la ruta", () => {
+    expect(porPath("imile/cruce/:dia")).toMatchObject({
+      texto: "Cruce del día",
+      seccion: "IMILE",
+      conector: "IMILE",
+      permiso: "cruce.ver",
+      oculta: true,
+    });
+    const registradas = rutasConsola.map((r) => ({ path: `/consola/${r.path}` }));
+    expect(matchRoutes(registradas, "/consola/imile/cruce/2026-12-24")?.at(-1)?.route.path).toBe(
+      "/consola/imile/cruce/:dia",
+    );
   });
 });
