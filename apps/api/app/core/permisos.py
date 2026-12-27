@@ -129,6 +129,11 @@ PERMISOS: dict[str, frozenset[str]] = {
     "indicadores.ver": frozenset({_S, _C}),
     "pqr.ver": frozenset({_S, _C}),
     "pqr.gestionar": frozenset({_S, _C}),
+    # Fase 4.4, cruce diario (ADR-038). Ningún rol externo, bodega ni repartidor (D-09). Marcar un error
+    # corregido, y sacar una causa de ERROR_PLATAFORMA, es solo del superadministrador.
+    "cruce.ver": frozenset({_S, _C}),
+    "cruce.anotar": frozenset({_S, _C}),
+    "cruce.corregir_error": frozenset({_S}),
 }
 
 
