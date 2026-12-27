@@ -1082,7 +1082,7 @@ Plans:
 
   Compuerta del hito H4, **sin marcar al cerrar esta fase**: diez días reales de conciliación sin diferencias; MVP en prod. No frena H5 (D-20).
 
-**Plans**: 13/30 planes ejecutados, en 17 olas
+**Plans**: 14/30 planes ejecutados, en 17 olas
 Plans:
 **Wave 1**
 - [x] 04.4-01-PLAN.md — (ola 1) [BLOCKING] migraciones 0032 (cruce) y 0033 (rol de copias), RLS y tipos
@@ -1113,7 +1113,7 @@ Plans:
 - [ ] 04.4-17-PLAN.md — (ola 6) volumen: 2.000 filas al día y dos meses de archivos
 
 **Wave 7** *(blocked on Wave 6 completion)*
-- [ ] 04.4-16-PLAN.md — (ola 7) cliente generado, consultas y textos de la consola
+- [x] 04.4-16-PLAN.md — (ola 7) cliente generado, consultas y textos de la consola
 
 **Wave 8** *(blocked on Wave 7 completion)*
 - [ ] 04.4-18-PLAN.md — (ola 8) diálogos del cruce y ancho de la lista paginada
