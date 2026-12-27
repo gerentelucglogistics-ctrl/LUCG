@@ -256,3 +256,32 @@ Jornada del 2026-12-27: 8 ok, 0 fallos. De 18:08 a 18:09 de Bogotá, con `script
   cuenta ni se le cargan archivos.
 - La sesión de la consola fue la del coordinador del simulacro, pasada por el entorno: en este equipo no hay superadministrador
   de dev y para este paso basta el coordinador. El contraste puede correr igual; el paso `cierre` sí pide superadministrador.
+
+## Copias en dev
+
+2026-12-27, servicio `respaldo` de Railway dev. Horas de Bogotá. El punto de control se saltó: P1 dio «agente» y había un monitor
+de Sentry libre.
+
+Corrida con archivos: 921 archivos, código 0. A las 18:13, dentro de Railway, 130 s: base 5.137.320 bytes en 7 s; evidencias (405)
+55.056.128 bytes en 56 s; documentos (516) 2.959.712 bytes en 67 s; 0 pendientes. El registro no dice cuántos archivos son: el
+número sale de los paquetes de la copia hecha después en esta Mac, que miden lo mismo.
+
+Corrida programada: 2026-12-27 18:20, código 0. La lanzó el horario (`*/5 * * * *`, solo para la prueba): base 5.138.062 bytes en 5 s.
+
+Aviso de fallo: a las 18:21, con `COPIAR_BASE=0` y `COPIAR_ARCHIVOS=0`, la corrida falló con «configuración inválida», Sentry
+recibió el check-in `error` y abrió «Cron failure: respaldo». La corrida siguiente, a las 18:22, salió bien y Sentry lo cerró solo.
+No se comprobó a quién le llega el correo de ese aviso.
+
+| Qué | Estado |
+|---|---|
+| Contraseña de `lucg_respaldo` | Generada en local, guardada en el llavero y enviada a la base solo como verificador SCRAM. El rol entra por el pooler de sesión en solo lectura |
+| `URL_BASE` y `AGE_DESTINATARIOS` | Cargadas por entrada estándar; las dos llaves son de prueba |
+| Clave propia de Supabase (`sb_secret_`) | Funciona: con ella bajaron los archivos |
+| `RESPALDO_ACTIVO` | `1` en el entorno `dev` de GitHub, creada después de la primera corrida buena |
+| Horario | `0 6 * * *` (01:00 de Bogotá), leído del servicio vivo; reinicio `NEVER` |
+| Variables al terminar | `COPIAR_BASE=1`, `COPIAR_ARCHIVOS=0`: el destino de dev se pierde al terminar |
+| Registros | Solo etapas, tamaños y segundos; ningún secreto |
+
+- La corrida de las 01:00 la mira el plan 29.
+- Hallazgo: `age` 1.4 crea por defecto llaves de un tipo nuevo (`age1pq…`) y no deja mezclarlas con las clásicas (`age1…`). Con una
+  de cada tipo la copia fallaría. `copias.md` pide ahora que las dos sean del mismo tipo.
