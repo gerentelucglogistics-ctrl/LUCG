@@ -210,6 +210,8 @@ Además:
 - La plataforma se lee por la **hora del hecho**: los envíos terminados antes de dos días antes del día medido no se leen,
   aunque se hayan registrado después. Antes, en la carga inicial, cada día leía la cuenta entera (hasta 89 s por día).
 - El logro (§7) no se guarda, tampoco al medir, mientras un día desde el inicio se vea comparado con el reconteo pendiente.
+- El worker lo guarda en una transacción corta aparte, después de confirmar la medición y con el candado de la cuenta: la foto
+  con la que se mide puede tener más de un minuto, y un error anotado entretanto no se vería.
 
 ## Límites conocidos
 - En la carga inicial, los 7 días recientes pasan de 20 s cada uno (hasta 71 s) por el recuento. El worker corre una tarea a

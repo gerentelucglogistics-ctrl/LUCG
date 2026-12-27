@@ -9,6 +9,7 @@ import json
 import uuid
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import nullcontext
 from datetime import date, datetime, timedelta
 from itertools import permutations
 from typing import Any
@@ -18,6 +19,7 @@ from sqlalchemy import Engine, text
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
+from app.jobs import worker
 from app.modules.conectores.imile import servicio
 from app.modules.cruce import archivos, medicion
 from app.modules.cruce.comparacion import Cobertura, Comparacion, EstadoCobertura, Total
@@ -140,7 +142,10 @@ def todas(s: Session, cuenta: uuid.UUID) -> list[tuple[Any, ...]]:
 
 
 def medir(s: Session, cuenta: uuid.UUID, dia: date = D, motivo: str = "MANUAL") -> bool:
-    return medir_dia(s, cuenta, dia, motivo=motivo)
+    """Como el worker: mide y después guarda el logro si se completó."""
+    nueva = medir_dia(s, cuenta, dia, motivo=motivo)
+    medicion.guardar_logro(s, cuenta)
+    return nueva
 
 
 def inicio_de_los_diez(s: Session, cuenta: uuid.UUID, dia: date) -> None:
@@ -731,6 +736,35 @@ def test_medir_no_guarda_el_logro_mientras_un_dia_se_vea_comparado_sin_reconteo(
     medicion.registrar_logro(s, cuenta_imile, D)
 
     assert logros(s, cuenta_imile) == [(D, inicio)]
+
+
+def test_un_error_anotado_mientras_se_mide_el_decimo_dia_impide_el_logro(
+    sesion_lucg: Session, cuenta_imile: uuid.UUID, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """La foto con la que se mide es anterior a ese error; el logro no se retira: se guarda aparte."""
+    s = sesion_lucg
+    monkeypatch.setattr(worker, "SessionLocal", lambda: nullcontext(s))
+    monkeypatch.setattr(diario, "sesion_de_foto", lambda: nullcontext(s))
+    inicio = D - timedelta(days=9)
+    for k in range(9):
+        dia_limpio(s, cuenta_imile, inicio + timedelta(days=k))
+    inicio_de_los_diez(s, cuenta_imile, inicio)
+    guia, envio = llegada(s, cuenta_imile, D)
+    entrega_imile(s, envio, a_las(D, 15))
+    cubrir(s, cuenta_imile, TipoArchivoCruce.LLEGADA, [(guia, a_las(D, 8))])
+    cubrir(s, cuenta_imile, TipoArchivoCruce.ENTREGAS, [(guia, a_las(D, 15))])
+
+    def medir_y_que_otro_anote(s: Session, cuenta: uuid.UUID, dia: date, *, motivo: str) -> bool:
+        nueva = medir_dia(s, cuenta, dia, motivo=motivo)
+        llave = ("YA-NO", "ENTREGAS", "APP_SIN_ARCHIVO")
+        anotar(s, cuenta, inicio + timedelta(days=4), llave, "ERROR_PLATAFORMA")
+        return nueva
+
+    monkeypatch.setattr(medicion, "medir_dia", medir_y_que_otro_anote)
+    worker.medir_cruce.func(cuenta_id=str(cuenta_imile), dia=D.isoformat(), motivo="MANUAL")
+
+    assert resultado(s, cuenta_imile) == "SIN_DIFERENCIAS"
+    assert logros(s, cuenta_imile) == []
 
 
 # --- dos a la vez ---------------------------------------------------------------------------------------

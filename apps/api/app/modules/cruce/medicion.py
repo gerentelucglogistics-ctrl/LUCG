@@ -118,7 +118,7 @@ def medir_dia(s: Session, cuenta_id: uuid.UUID, dia: date, *, motivo: str) -> bo
     """Compara el día y guarda una medición nueva solo si cambió (ADR-015). True si la guardó.
 
     Hoy y los días futuros no se miden. La primera medición de un día lleva el motivo PRIMERA. Un día sin
-    cubrir queda EN_ESPERA y sin diferencias. Al completar los diez días guarda el logro.
+    cubrir queda EN_ESPERA y sin diferencias. El logro lo guarda después `guardar_logro`, en otra transacción.
     """
     hoy = diario.hora_de_la_base(s).astimezone(BOGOTA).date()
     if dia >= hoy:
@@ -160,7 +160,6 @@ def medir_dia(s: Session, cuenta_id: uuid.UUID, dia: date, *, motivo: str) -> bo
                 for d in lote
             ],
         )
-    registrar_logro(s, cuenta_id, hoy - timedelta(days=1))
     return True
 
 
@@ -363,6 +362,17 @@ def por_recontar(s: Session, cuenta_id: uuid.UUID) -> list[tuple[date, str]]:
         return []
     filas = s.execute(_POR_RECONTAR, {"cuenta": cuenta_id, "inicio": inicio})
     return [(f.dia, f.resultado) for f in filas]
+
+
+def guardar_logro(s: Session, cuenta_id: uuid.UUID) -> None:
+    """`registrar_logro` hasta ayer, con el candado de la cuenta, que comparten las escrituras.
+
+    En `READ COMMITTED` y nunca dentro de la foto con la que se mide: tarda, y un error anotado entretanto no
+    se vería. El logro no se retira.
+    """
+    s.execute(_BLOQUEAR, {"llave": f"cruce:{cuenta_id}"})
+    hoy = diario.hora_de_la_base(s).astimezone(BOGOTA).date()
+    registrar_logro(s, cuenta_id, hoy - timedelta(days=1))
 
 
 def registrar_logro(s: Session, cuenta_id: uuid.UUID, hasta: date) -> None:

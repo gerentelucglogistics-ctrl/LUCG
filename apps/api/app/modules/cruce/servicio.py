@@ -10,7 +10,7 @@ agregar: corregir o cambiar es otra fila. Cada escritura:
 
 import uuid
 from collections.abc import Callable, Collection, Mapping
-from datetime import date, timedelta
+from datetime import date
 from typing import Any
 
 from pydantic import BaseModel
@@ -46,7 +46,7 @@ from app.modules.cruce.esquemas import (
     InicioIn,
     InicioOut,
 )
-from app.modules.cruce.medicion import dias_para_avance, por_recontar, registrar_logro
+from app.modules.cruce.medicion import dias_para_avance, guardar_logro, por_recontar
 from app.modules.envios.plazos import BOGOTA
 from app.modules.reportes import diario
 
@@ -152,7 +152,7 @@ def anotar_causas(
                 "situacion": filtro["situacion"],
             },
         )
-        _guardar_logro(s, cuenta_id)
+        guardar_logro(s, cuenta_id)
         return CausasAnotadasOut(medicion_id=datos.medicion_id, lote_id=lote, cantidad=len(anotadas))
 
     _bloquear_dia(s, cuenta_id, dia)
@@ -211,7 +211,7 @@ def corregir_causa(
             {"cuenta_id": cuenta_id, "dia": anterior.dia, "causa": datos.causa},
             antes={"causa": anterior.causa},
         )
-        _guardar_logro(s, cuenta_id)
+        guardar_logro(s, cuenta_id)
         return CausaCorregidaOut(id=nueva)
 
     _bloquear_dia(s, cuenta_id, anterior.dia)
@@ -243,7 +243,7 @@ def marcar_error_corregido(
             _MARCAR_CORREGIDO, {"cuenta": cuenta_id, "dia": dia, "nota": datos.nota, "actor": actor}
         ).scalar_one()
         _auditar(s, actor, "CRUCE_ERROR_CORREGIDO", nueva, {"cuenta_id": cuenta_id, "dia": dia})
-        _guardar_logro(s, cuenta_id)
+        guardar_logro(s, cuenta_id)
         return ErrorCorregidoOut(id=nueva, dia=dia)
 
     _bloquear_dia(s, cuenta_id, dia)
@@ -281,7 +281,7 @@ def registrar_inicio(
             {"cuenta_id": cuenta_id, "dia": datos.dia},
             antes=None if anterior is None else {"dia": anterior},
         )
-        _guardar_logro(s, cuenta_id)
+        guardar_logro(s, cuenta_id)
         return InicioOut(id=nuevo, dia=datos.dia)
 
     if s.execute(_HAY_CUENTA, {"cuenta": cuenta_id}).first() is None:
@@ -337,12 +337,6 @@ def _medicion_vigente(s: Session, cuenta_id: uuid.UUID, dia: date) -> uuid.UUID:
 def _exigir_causa(s: Session, causa: str) -> None:
     if s.execute(_CAUSA_ACTIVA, {"causa": causa}).first() is None:
         raise CausaInvalida()
-
-
-def _guardar_logro(s: Session, cuenta_id: uuid.UUID) -> None:
-    """`registrar_logro` hasta ayer. El candado de la cuenta deja ver lo que otra escritura confirmó."""
-    _bloquear_cuenta(s, cuenta_id)
-    registrar_logro(s, cuenta_id, _hoy(s) - timedelta(days=1))
 
 
 def _auditar(

@@ -434,6 +434,11 @@ def medir_cruce(cuenta_id: str, dia: str, motivo: str) -> None:
     def medir() -> None:
         with diario.sesion_de_foto() as s:
             cruce.medir_dia(s, uuid.UUID(cuenta_id), date.fromisoformat(dia), motivo=motivo)
+        # Siempre, aunque la medición no cambie: un reintento recupera el logro que no se alcanzó a guardar.
+        with SessionLocal() as s:
+            fijar_contexto(s, None)
+            cruce.guardar_logro(s, uuid.UUID(cuenta_id))
+            s.commit()
 
     _, fallo = _sin_valores(medir)
     if fallo is not None:
