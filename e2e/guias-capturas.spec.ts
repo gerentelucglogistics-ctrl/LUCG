@@ -3,13 +3,13 @@ import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import type { Browser, Locator, Page } from "@playwright/test";
+import { devices, type Browser, type Locator, type Page } from "@playwright/test";
 import { expect } from "./bypass";
 import { entrega, novedadAusente, rutaIniciada, custodia, subirComoRepartidor, telefonoDelRepartidor } from "./cierre-ruta-datos";
 import { apiConSesion, haySesion, testConSesion as test } from "./consola";
 import { importar, type Fila } from "./cruce-datos";
-import { registrarSalida } from "./driver-entrega-datos";
-import { contextoConSesion, sesionDe, type DestinoDriver } from "./driver-sesion";
+import { fotoSintetica, registrarSalida } from "./driver-entrega-datos";
+import { contextoConSesion, escribirCodigo, esperarEstado, sesionDe, type DestinoDriver } from "./driver-sesion";
 import { escribir, hoyBogota } from "./recepcion-datos";
 import { asignarPorApi, crearHojaPorApi, elegir, fechaBogota, leerConLector, subirRelacion, type CorridaRutas, type Credenciales } from "./rutas-datos";
 import { sesionPorApi } from "./sesion";
@@ -680,5 +680,235 @@ test.describe("bodega", () => {
     // Con dos basta para reconocer la lista.
     await lecturas.evaluate((l) => [...l.querySelectorAll<HTMLElement>("li")].slice(2).forEach((f) => (f.style.display = "none")));
     await capturar(bodega, ROL, "contar", [rotuloCodigo(bodega), lecturas], [{ el: campo, lado: "arriba" }]);
+  });
+});
+
+/** Teléfono Pixel 7 alto: toda la pantalla se recorta sin desplazar. La barra de abajo queda al final. */
+const TELEFONO: DestinoDriver = {
+  baseURL: DRIVER,
+  dispositivo: { ...devices["Pixel 7"], viewport: { width: 412, height: 1800 }, deviceScaleFactor: 2, locale: "es-CO", timezoneId: "America/Bogota" },
+};
+/** El punto de la prueba: Apartadó. */
+const GPS = { latitude: 7.8839, longitude: -76.6273 };
+
+type Envio = Awaited<ReturnType<typeof enviosEnBodega>>[number];
+
+/** La tarjeta de la parada que lleva ese código, en «Mi hoja». */
+const tarjetaDe = (page: Page, codigo: string) =>
+  page.getByRole("listitem").filter({ has: page.getByRole("link") }).filter({ hasText: codigo });
+
+/**
+ * El teléfono del repartidor con su ruta recortada a los envíos de esta corrida: lo de otras no sale en las capturas. Es
+ * como `entrar` de driver-sesion, con el filtro puesto antes de la primera descarga de la ruta.
+ */
+async function entrarSoloCon(browser: Browser, cred: Credenciales, envioIds: string[]) {
+  const contexto = await contextoConSesion(browser, await sesionDe((r) => sesionPorApi(r, cred)), TELEFONO);
+  await contexto.route("**/api/v1/hojas-ruta/mia/descarga", async (route) => {
+    if (route.request().method() !== "GET") return route.continue();
+    const r = await route.fetch();
+    if (!r.ok()) return route.fulfill({ response: r });
+    const ruta = (await r.json()) as { paradas: { envio_id: string }[] };
+    await route.fulfill({ response: r, json: { ...ruta, paradas: ruta.paradas.filter((p) => envioIds.includes(p.envio_id)) } });
+  });
+  const page = await contexto.newPage();
+  await page.goto("/ingreso");
+  await page.goto("/");
+  const hoja = page.getByRole("heading", { name: "Mi hoja de hoy" });
+  const registrar = boton(page, "Registrar este teléfono");
+  const despues = boton(page, "Ahora no");
+  await expect(despues).toBeVisible({ timeout: 20_000 });
+  await despues.click();
+  await expect(hoja.or(registrar)).toBeVisible({ timeout: 20_000 });
+  if (await registrar.isVisible()) await registrar.click();
+  await expect(hoja).toBeVisible({ timeout: 20_000 });
+  return { contexto, page };
+}
+
+// La guía del repartidor: un repartidor de práctica recibe tres bultos, entrega uno, reporta una novedad en otro y, sin
+// señal, entrega el tercero cuando bodega ya lo dio por faltante, para que se vea «No se pudo subir».
+test.describe("repartidor", () => {
+  test.describe.configure({ mode: "serial" });
+
+  const ROL = "repartidor";
+  let hojaId: string;
+  let envios: Envio[];
+  let telefono: Awaited<ReturnType<typeof entrarSoloCon>> | undefined;
+  let repartidor: number;
+
+  test.beforeEach(() => soloLocal());
+
+  test.afterAll(async () => {
+    // Una descarga de la ruta puede estar en camino al cerrar.
+    await telefono?.contexto.unrouteAll({ behavior: "ignoreErrors" });
+    await telefono?.contexto.close();
+  });
+
+  test("datos de práctica", async ({ page }) => {
+    test.setTimeout(900_000);
+    fs.rmSync(tmp(), { recursive: true, force: true });
+    sembrar(tmp());
+    await page.goto("/consola");
+    const tienda = await asegurarTienda(page);
+    const fichas = await apiConSesion<Ficha[]>(page, "GET", "/api/v1/repartidores");
+    const vehiculos = await apiConSesion<{ id: string; placa: string }[]>(page, "GET", "/api/v1/vehiculos");
+    const hojas = await apiConSesion<Hoja[]>(page, "GET", `/api/v1/hojas-ruta?fecha=${hoyBogota()}`);
+    const ids = NOMBRES.map((n) => fichas.find((f) => f.nombre === n)!.id);
+    // El primero sin hoja hoy; con las cuatro usadas se reutiliza el último.
+    const libre = ids.findIndex((id) => !hojas.some((h) => h.repartidor_id === id));
+    repartidor = libre < 0 ? ids.length - 1 : libre;
+    envios = await enviosEnBodega(page, tienda, 3);
+    hojaId = await crearHojaPorApi(page, {
+      repartidorId: ids[repartidor]!,
+      fecha: fechaBogota(0),
+      vehiculoId: vehiculos.find((v) => v.placa === PLACA)!.id,
+    });
+    for (const e of envios) await asignarPorApi(page, hojaId, e.bultoId);
+  });
+
+  test("entrar y recibir", async ({ browser }) => {
+    test.setTimeout(120_000);
+    const sinSesion = await browser.newContext({ ...TELEFONO.dispositivo, baseURL: DRIVER });
+    const ingreso = await sinSesion.newPage();
+    await ingreso.goto("/ingreso");
+    await boton(ingreso, "Ahora no").click();
+    const entrarBoton = boton(ingreso, "Entrar");
+    await capturar(ingreso, ROL, "ingreso", [ingreso.getByText("Correo", { exact: true }), entrarBoton], [
+      { el: entrarBoton, lado: "abajo" },
+    ], 16);
+    await sinSesion.close();
+
+    telefono = await entrarSoloCon(browser, credenciales(repartidor), envios.map((e) => e.envioId));
+    const { page, contexto } = telefono;
+    await contexto.grantPermissions(["geolocation"]);
+    await contexto.setGeolocation(GPS);
+    const escanear = boton(page, "Escanear bulto");
+    const escribirBoton = boton(page, "Escribir código");
+    await esperarEstado(page, envios[0]!.codigo, "Por recibir");
+    await capturar(page, ROL, "mi-hoja", [page.getByText(/^Recibidos \d+ de \d+$/), escanear, escribirBoton], [
+      { el: escanear, lado: "arriba" },
+      { el: escribirBoton, lado: "arriba" },
+    ], 8);
+
+    for (const e of envios) {
+      await escribirCodigo(page, e.codigo);
+      await esperarEstado(page, e.codigo, "Recibido");
+    }
+  });
+
+  test("iniciar la ruta y la parada", async ({ page: admin }) => {
+    await admin.goto("/consola");
+    await registrarSalida(admin, hojaId);
+    const { page } = telefono!;
+    await boton(page, "Actualizar").click();
+    const iniciar = boton(page, "Iniciar ruta");
+    // Cuando el teléfono ya tiene la salida de bodega, se quita el aviso de que falta.
+    await expect(page.getByText(/^Tu teléfono aún no tiene la salida/)).toHaveCount(0, { timeout: 20_000 });
+    await iniciar.click();
+    for (const e of envios) await esperarEstado(page, e.codigo, "En ruta");
+
+    const parada = tarjetaDe(page, envios[0]!.codigo);
+    const nombre = parada.getByRole("link").first();
+    await capturar(page, ROL, "parada", [nombre, parada.getByText(/^Cobrar /)], [{ el: nombre, lado: "arriba" }], 14);
+    await nombre.click();
+    const entregar = page.getByRole("link", { name: "Entregar", exact: true });
+    const novedad = page.getByRole("link", { name: "Reportar novedad", exact: true });
+    await capturar(page, ROL, "acciones", [entregar, novedad], [
+      { el: entregar, lado: "abajo" },
+      { el: novedad, lado: "arriba" },
+    ], 24);
+    await entregar.click();
+  });
+
+  test("entregar", async () => {
+    const { page } = telefono!;
+    const nombre = page.getByLabel("Nombre de quien recibe", { exact: true });
+    const receptor = page.getByRole("radiogroup", { name: "¿Quién recibe?" });
+    await receptor.getByRole("radio").first().click();
+    await nombre.fill("Receptor de prueba");
+    await capturar(page, ROL, "receptor", [page.getByText("¿Quién recibe?", { exact: true }), nombre], [], 12);
+
+    await page.getByRole("radiogroup", { name: "Tipo de documento" }).getByRole("radio", { name: /Cédula de ciudadanía/ }).click();
+    const documento = page.getByLabel("Número de documento", { exact: true });
+    await documento.fill("10203040");
+    await capturar(page, ROL, "documento", [
+      page.getByText("Número de documento", { exact: true }),
+      page.getByText("Se digita. Nunca le tomes foto al documento."),
+    ], [], 12);
+
+    await boton(page, "Tomar foto").click();
+    const confirmar = boton(page, "Entendido, tomar foto");
+    await capturar(page, ROL, "antes-de-la-foto", [page.getByRole("group", { name: "Antes de la foto" })], [
+      { el: confirmar, lado: "abajo" },
+    ], 16);
+    const camara = page.waitForEvent("filechooser");
+    await confirmar.click();
+    await (await camara).setFiles(fotoSintetica());
+    await expect(page.getByText("1 foto", { exact: true })).toBeVisible({ timeout: 15_000 });
+
+    const cobro = page.getByRole("checkbox", { name: /en efectivo$/ });
+    await cobro.click();
+    const recaudo = page.getByRole("heading", { name: "Recaudo", exact: true }).locator("..");
+    await capturar(page, ROL, "cobro", [recaudo], [], 12);
+    await boton(page, "Guardar entrega").click();
+    await expect(page.getByText("Entregada · por subir", { exact: true })).toBeVisible({ timeout: 15_000 });
+    await page.getByRole("link", { name: "Volver a «Mi hoja»" }).click();
+  });
+
+  test("reportar una novedad", async () => {
+    const { page } = telefono!;
+    await tarjetaDe(page, envios[1]!.codigo).getByRole("link").first().click();
+    await page.getByRole("link", { name: "Reportar novedad", exact: true }).click();
+    const causas = page.getByRole("radiogroup", { name: "¿Por qué no se entregó?" });
+    await causas.getByRole("radio", { name: /ausente/i }).click();
+    // La lista es larga: con las primeras causas se reconoce.
+    await capturar(page, ROL, "causas", [page.getByText("¿Por qué no se entregó?", { exact: true }), causas.getByRole("radio").nth(2)], [], 20);
+    await boton(page, "Tomar foto").click();
+    const camara = page.waitForEvent("filechooser");
+    await boton(page, "Entendido, tomar foto").click();
+    await (await camara).setFiles(fotoSintetica());
+    await expect(page.getByText("1 foto", { exact: true })).toBeVisible({ timeout: 15_000 });
+    await boton(page, "Guardar novedad").click();
+    await expect(page.getByText("Novedad guardada.")).toBeVisible();
+    await page.getByRole("link", { name: "Volver a la parada" }).last().click();
+    await page.getByRole("link", { name: "Volver a «Mi hoja»" }).click();
+    await expect(page.getByText("Todo subido")).toBeVisible({ timeout: 60_000 });
+  });
+
+  test("sin señal y al terminar", async ({ page: admin }) => {
+    test.setTimeout(150_000);
+    const { page, contexto } = telefono!;
+    await tarjetaDe(page, envios[2]!.codigo).getByRole("link").first().click();
+    await page.getByRole("link", { name: "Entregar", exact: true }).click();
+    await expect(boton(page, "Guardar entrega")).toBeVisible();
+    await contexto.setOffline(true);
+    // Bodega lo da por faltante antes de que suba esta entrega: al volver la señal el sistema no la acepta.
+    await admin.goto("/consola");
+    await escribir(admin, "POST", `/api/v1/hojas-ruta/${hojaId}/faltantes`, {
+      bulto_id: envios[2]!.bultoId,
+      observacion: "Práctica: no apareció al revisar el vehículo.",
+    });
+    await page.getByRole("radiogroup", { name: "¿Quién recibe?" }).getByRole("radio").first().click();
+    await page.getByLabel("Nombre de quien recibe", { exact: true }).fill("Receptor de prueba");
+    await page.getByRole("radiogroup", { name: "Tipo de documento" }).getByRole("radio", { name: /Cédula de ciudadanía/ }).click();
+    await page.getByLabel("Número de documento", { exact: true }).fill("10203040");
+    await boton(page, "Guardar entrega").click();
+    await page.getByRole("link", { name: "Volver a «Mi hoja»" }).click();
+    const porSubir = page.getByRole("status").filter({ hasText: "por subir" }).first();
+    const aviso = page.getByText("Sin señal. Lo que recibas queda guardado y se sube cuando vuelva la señal.");
+    await capturar(page, ROL, "sin-senal", [porSubir, boton(page, "Actualizar"), aviso], [], 8);
+
+    await contexto.setOffline(false);
+    const noSubido = page.getByRole("button").filter({ hasText: "no se pudo subir" });
+    await expect(noSubido).toBeVisible({ timeout: 90_000 });
+    await noSubido.click();
+    const lista = page.getByRole("region", { name: "No se pudo subir" });
+    const entendido = lista.getByRole("button", { name: /^Entendido/ }).first();
+    const titulo = lista.getByRole("heading", { name: "No se pudo subir" });
+    await capturar(page, ROL, "no-se-pudo", [titulo, lista.getByText("El coordinador lo revisa. No tienes que hacer nada más.")], [
+      { el: entendido, lado: "abajo" },
+    ], 10);
+    await entendido.click();
+    const todo = page.getByRole("status").filter({ hasText: "Todo subido" });
+    await expect(todo).toBeVisible({ timeout: 90_000 });
   });
 });

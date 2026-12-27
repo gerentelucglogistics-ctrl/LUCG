@@ -184,6 +184,35 @@ function existeEnElCodigo(rotulo, codigo) {
     });
 }
 
+/**
+ * Lo mismo que `armar` para un equipo sin navegador, leyendo la fuente como texto. No mide: se queda sin revisar que cada
+ * número esté en su paso y que el texto de las capturas se imprima de 10px o más.
+ */
+function leerFuente(rol) {
+  const json = capturas(rol);
+  const html = fs.readFileSync(fuente(rol), "utf8").replace(/<!--[\s\S]*?-->/g, "");
+  const problemas = [];
+  const textos = [];
+  for (const [figura] of html.matchAll(/<figure\b[\s\S]*?<\/figure>/g)) {
+    const nombre = figura.match(/data-captura="([^"]*)"/)?.[1];
+    const alt = figura.match(/\balt="([^"]*)"/)?.[1].trim() ?? "";
+    if (!alt) problemas.push(`captura sin texto alternativo: ${nombre}`);
+    const datos = json[nombre];
+    if (!datos || !fs.existsSync(path.join(GUIAS, rol, "capturas", `${nombre}.png`))) {
+      problemas.push(`falta la captura o su JSON: ${nombre}`);
+      continue;
+    }
+    const marcas = (figura.match(/data-marcas="([^"]*)"/)?.[1] ?? "").split(",").filter(Boolean);
+    if (marcas.length !== datos.controles.length) {
+      problemas.push(`${nombre}: ${marcas.length} números para ${datos.controles.length} controles`);
+    }
+    textos.push(datos.texto, alt);
+  }
+  const texto = html.replace(/<[^>]+>/g, " ");
+  const bloques = [...html.matchAll(/class="(?:[^"]*\s)?paso(?:\s[^"]*)?"/g)].length;
+  return { problemas, texto, capturas: textos.join("\n"), bloques };
+}
+
 /** Lo que se lee del PDF de Chromium (sus diccionarios van sin comprimir): páginas, tamaño y destino de cada testigo. */
 function leerPdf(ruta) {
   const pdf = fs.readFileSync(ruta, "latin1");
@@ -204,7 +233,7 @@ async function comprobar(navegador, rol, codigo) {
   if (!fs.existsSync(salida)) problemas.push(`falta el PDF ${g.archivo}`);
   if (!fs.existsSync(fuente(rol))) return [...problemas, `falta la fuente ${rol}/guia.html`];
 
-  const { page, informe } = await armar(navegador, rol);
+  const { page, informe } = navegador ? await armar(navegador, rol) : { informe: leerFuente(rol) };
   problemas.push(...informe.problemas);
   const todo = `${informe.texto}\n${informe.capturas}`;
   if (CORREO.test(todo)) problemas.push("hay un correo en el texto o en una captura");
@@ -212,7 +241,7 @@ async function comprobar(navegador, rol, codigo) {
   if (UUID.test(todo)) problemas.push("hay un identificador interno en el texto o en una captura");
   const rotulos = new Set([...informe.texto.matchAll(/«([^«»]+)»/g)].map((m) => m[1].replace(/\s+/g, " ")));
   for (const r of rotulos) if (!existeEnElCodigo(r, codigo)) problemas.push(`«${r}» no existe en la consola ni en la app`);
-  await page.close();
+  await page?.close();
 
   if (!fs.existsSync(salida)) return problemas;
   const pdf = leerPdf(salida);
@@ -260,7 +289,12 @@ async function generar(navegador, rol) {
   }
 
   const { chromium } = require("@playwright/test");
-  const navegador = await chromium.launch();
+  // El job `guardia` de CI no instala navegadores: ahí se comprueba lo que se puede sin él.
+  const navegador = await chromium.launch().catch((e) => {
+    if (!soloComprobar || !e.message.includes("Executable doesn't exist")) throw e;
+    console.log("guías: sin navegador; no se revisa dónde va cada número ni el tamaño del texto de las capturas");
+    return null;
+  });
   let fallos = 0;
   try {
     const codigo = soloComprobar ? textoDelCodigo() : "";
@@ -271,7 +305,7 @@ async function generar(navegador, rol) {
       if (problemas.length === 0) console.log(`${rol}: ${soloComprobar ? "sin problemas" : ROLES[rol].archivo}`);
     }
   } finally {
-    await navegador.close();
+    await navegador?.close();
   }
   process.exitCode = fallos ? 1 : 0;
 })().catch((e) => {

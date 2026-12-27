@@ -159,7 +159,7 @@ jobs:
         run: bash scripts/tests/sin-prototipo.test.sh
 
   guardia:
-    # Check requerido de dev (D-07): pruebas de la guardia, la compuerta, fusionar-dev, clasificador de cambios, registro cerrado, artefactos, coherencia del dominio, legal, glosario, contrato de API, trabajo de copias y siembra de práctica (con falsos). Sin secretos.
+    # Check requerido de dev (D-07): pruebas de la guardia, la compuerta, fusionar-dev, clasificador de cambios, registro cerrado, artefactos, coherencia del dominio, legal, glosario, contrato de API, trabajo de copias y siembra de práctica (con falsos) y las guías en PDF (sin navegador). Sin secretos.
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -194,6 +194,7 @@ jobs:
           bash scripts/tests/respaldo.test.sh
           bash scripts/tests/sembrar-practica.test.sh
           bash scripts/tests/compuerta-4-4.test.sh
+          bash scripts/guias-pdf.sh --comprobar
 
   e2e-preview:
     # Check exigido por fusionar-dev.sh (D-14); no es requerido por la protección de dev.
