@@ -50,6 +50,8 @@ class AvisoAvanceOut(BaseModel):
     tipo: Resultado
     dia: date
     cantidad: int | None
+    #: Con EN_ESPERA: los archivos ya están y solo falta el reconteo del día.
+    falta_reconteo: bool
 
 
 class AvanceOut(BaseModel):
@@ -80,6 +82,8 @@ class DiaCruceOut(BaseModel):
     entregas_sin_hoja: int | None
     #: Hubo otra medición después de la primera que comparó.
     cambio_despues: bool
+    #: Con EN_ESPERA: los archivos ya están y solo falta el reconteo del día.
+    falta_reconteo: bool
     medido_en: HoraUTC
 
 

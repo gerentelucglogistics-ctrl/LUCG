@@ -11,8 +11,16 @@ import { useParamsUrl } from "../lib/useParamsUrl";
 
 // Solo presentación (regla 5): el resultado y las cifras de cada día los da la API.
 
-export function ResultadoCruceInsignia({ resultado, diferencias }: { resultado: ResultadoCruce; diferencias: number | null }) {
-  const { texto, punto } = resultadoCruce(resultado, diferencias);
+export function ResultadoCruceInsignia({
+  resultado,
+  diferencias,
+  faltaReconteo,
+}: {
+  resultado: ResultadoCruce;
+  diferencias: number | null;
+  faltaReconteo?: boolean;
+}) {
+  const { texto, punto } = resultadoCruce(resultado, diferencias, faltaReconteo);
   return (
     <span className="inline-flex items-center gap-2 text-sm font-bold text-ink">
       <span className={`size-2.5 shrink-0 rounded-full ${punto}`} aria-hidden="true" />
@@ -29,7 +37,9 @@ const columnas: ColumnaTabla<Dia>[] = [
   {
     clave: "resultado",
     titulo: C.resultado,
-    celda: (d) => <ResultadoCruceInsignia resultado={d.resultado} diferencias={d.diferencias} />,
+    celda: (d) => (
+      <ResultadoCruceInsignia resultado={d.resultado} diferencias={d.diferencias} faltaReconteo={d.falta_reconteo} />
+    ),
   },
   {
     clave: "diferencias",

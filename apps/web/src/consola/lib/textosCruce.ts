@@ -64,7 +64,9 @@ const RESULTADO: Record<ResultadoCruce, (diferencias: number | null) => Estado> 
   SIN_MOVIMIENTO: () => ({ texto: "Sin movimiento", punto: "bg-muted" }),
 };
 
-export function resultadoCruce(codigo: ResultadoCruce, cantidad: number | null): Estado {
+/** `faltaReconteo`: el día espera con los archivos ya cargados (la UI-SPEC no traía este caso). */
+export function resultadoCruce(codigo: ResultadoCruce, cantidad: number | null, faltaReconteo = false): Estado {
+  if (codigo === "EN_ESPERA" && faltaReconteo) return { texto: "Falta el reconteo", punto: "bg-estado-info" };
   return RESULTADO[codigo]?.(cantidad) ?? RESULTADO_DESCONOCIDO;
 }
 
@@ -113,7 +115,7 @@ export const TEXTOS_AVANCE = {
 };
 
 /** El único aviso del avance: el día con problema más antiguo. */
-export function avisoAvance({ tipo, dia, cantidad }: AvisoAvanceCruce): { tipo: TonoAviso; texto: string } {
+export function avisoAvance({ tipo, dia, cantidad, falta_reconteo }: AvisoAvanceCruce): { tipo: TonoAviso; texto: string } {
   const fecha = fechaCorta(dia);
   if (tipo === "POR_EXPLICAR") {
     const n = cantidad ?? 0;
@@ -130,6 +132,9 @@ export function avisoAvance({ tipo, dia, cantidad }: AvisoAvanceCruce): { tipo: 
     };
   }
   if (tipo === "EN_ESPERA") {
+    if (falta_reconteo) {
+      return { tipo: "info", texto: `Falta el reconteo del ${fecha}. El avance puede cambiar cuando se haga.` };
+    }
     return { tipo: "info", texto: `Faltan archivos de IMILE del ${fecha}. El avance puede cambiar cuando se carguen.` };
   }
   return { tipo: "info", texto: `${fecha}: ${tipo}` };

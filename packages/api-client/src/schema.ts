@@ -4398,6 +4398,8 @@ export interface components {
             dia: string;
             /** Cantidad */
             cantidad: number | null;
+            /** Falta Reconteo */
+            falta_reconteo: boolean;
         };
         /**
          * AvisoBultoOut
@@ -6256,6 +6258,8 @@ export interface components {
             entregas_sin_hoja: number | null;
             /** Cambio Despues */
             cambio_despues: boolean;
+            /** Falta Reconteo */
+            falta_reconteo: boolean;
             /**
              * Medido En
              * Format: date-time
@@ -6452,6 +6456,8 @@ export interface components {
             entregas_sin_hoja: number | null;
             /** Cambio Despues */
             cambio_despues: boolean;
+            /** Falta Reconteo */
+            falta_reconteo: boolean;
             /**
              * Medido En
              * Format: date-time

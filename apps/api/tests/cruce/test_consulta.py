@@ -226,7 +226,12 @@ def test_el_logro_guardado_no_desaparece_con_un_error_posterior(
     a = leer("/avance")
 
     assert (a["situacion"], a["completado_el"]) == ("COMPLETO", hace(2).isoformat())
-    assert a["aviso"] == {"tipo": "ERROR_PLATAFORMA", "dia": hace(10).isoformat(), "cantidad": None}
+    assert a["aviso"] == {
+        "tipo": "ERROR_PLATAFORMA",
+        "dia": hace(10).isoformat(),
+        "cantidad": None,
+        "falta_reconteo": False,
+    }
 
 
 # --- lista -----------------------------------------------------------------------------------------------
@@ -408,6 +413,37 @@ def test_en_espera_dice_que_falta_y_si_se_esta_midiendo(
 
     assert (d["faltan"], d["midiendo"], d["reconteo"], d["comparacion"]) == (["ENTREGAS"], True, None, [])
     assert (d["diferencias"], d["sin_causa"]) == (None, None)
+
+
+@pytest.mark.parametrize(
+    ("resultado", "cobertura", "esperado"),
+    [
+        ("EN_ESPERA", {"cobertura": {"estado": "CUBIERTO", "faltan": []}, "reconteo": "PENDIENTE"}, True),
+        ("EN_ESPERA", {"cobertura": {"estado": "EN_ESPERA", "faltan": ["LLEGADA"]}, "reconteo": None}, False),
+        ("EN_ESPERA", {}, False),
+        ("SIN_DIFERENCIAS", {"cobertura": {"estado": "CUBIERTO", "faltan": []}}, False),
+    ],
+    ids=["solo-reconteo", "falta-archivo", "medicion-vieja", "comparado"],
+)
+def test_lista_detalle_y_avance_distinguen_la_espera_por_reconteo(
+    leer: Leer,
+    sesion_lucg: Session,
+    cuenta_imile: uuid.UUID,
+    resultado: str,
+    cobertura: dict[str, Any],
+    esperado: bool,
+) -> None:
+    s, c = sesion_lucg, cuenta_imile
+    inicio(s, c, hace(0))
+    medicion(s, c, hace(0), resultado, contenido=cobertura)
+
+    assert leer(f"/dias/{hace(0)}")["falta_reconteo"] is esperado
+    assert por_dia(leer("/dias"))[hace(0).isoformat()]["falta_reconteo"] is esperado
+    aviso = leer("/avance")["aviso"]
+    if resultado == "EN_ESPERA":
+        assert (aviso["tipo"], aviso["falta_reconteo"]) == ("EN_ESPERA", esperado)
+    else:
+        assert aviso is None
 
 
 def test_una_medicion_anterior_sin_las_claves_nuevas_se_lee(

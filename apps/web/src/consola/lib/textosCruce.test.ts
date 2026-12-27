@@ -51,6 +51,10 @@ describe("resultado y días seguidos", () => {
     expect(resultadoCruce(codigo, n)).toEqual({ texto, punto });
   });
 
+  it("en espera solo por el reconteo no dice que falten archivos", () => {
+    expect(resultadoCruce("EN_ESPERA", null, true)).toEqual({ texto: "Falta el reconteo", punto: "bg-estado-info" });
+  });
+
   it("un resultado desconocido no rompe", () => {
     expect(resultadoCruce("NUEVO" as never, 1)).toEqual({ texto: "Resultado desconocido", punto: "bg-muted" });
   });
@@ -217,22 +221,27 @@ describe("aviso del día", () => {
 describe("avance, reconteo y entregas sin hoja", () => {
   it.each([
     [
-      { tipo: "POR_EXPLICAR", dia: "2027-01-15", cantidad: 1 },
+      { tipo: "POR_EXPLICAR", dia: "2027-01-15", cantidad: 1, falta_reconteo: false },
       "alerta",
       "El 15 ene 2027 tiene 1 diferencia sin causa. Los días no avanzan hasta explicarla.",
     ],
     [
-      { tipo: "POR_EXPLICAR", dia: "2027-01-15", cantidad: 3 },
+      { tipo: "POR_EXPLICAR", dia: "2027-01-15", cantidad: 3, falta_reconteo: false },
       "alerta",
       "El 15 ene 2027 tiene 3 diferencias sin causa. Los días no avanzan hasta explicarlas.",
     ],
     [
-      { tipo: "ERROR_PLATAFORMA", dia: "2027-01-13", cantidad: null },
+      { tipo: "ERROR_PLATAFORMA", dia: "2027-01-13", cantidad: null, falta_reconteo: false },
       "error",
       "Hay un error de la plataforma sin corregir, del 13 ene 2027. Los días vuelven a empezar cuando se corrija.",
     ],
     [
-      { tipo: "EN_ESPERA", dia: "2027-01-15", cantidad: null },
+      { tipo: "EN_ESPERA", dia: "2027-01-15", cantidad: null, falta_reconteo: true },
+      "info",
+      "Falta el reconteo del 15 ene 2027. El avance puede cambiar cuando se haga.",
+    ],
+    [
+      { tipo: "EN_ESPERA", dia: "2027-01-15", cantidad: null, falta_reconteo: false },
       "info",
       "Faltan archivos de IMILE del 15 ene 2027. El avance puede cambiar cuando se carguen.",
     ],

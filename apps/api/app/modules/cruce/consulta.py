@@ -72,6 +72,7 @@ _LOGRO = text("select completado_el from app.cruce_logros where cuenta_id = :cue
 _VIGENTES = text(
     "select distinct on (dia) dia, id, numero, diferencias, medido_en,"
     " (contenido ->> 'entregas_sin_hoja')::int as entregas_sin_hoja,"
+    " coalesce(jsonb_array_length(contenido #> '{cobertura,faltan}') = 0, false) as archivos_completos,"
     " min(numero) filter (where resultado <> 'EN_ESPERA') over (partition by dia) as primera_comparada"
     " from app.cruce_mediciones where cuenta_id = :cuenta and dia between :desde and :hasta"
     " order by dia, numero desc"
@@ -192,10 +193,20 @@ def leer_avance(s: Session, cuenta_id: uuid.UUID, *, permisos: Collection[str]) 
         inicio=cruce.inicio,
         casillas=[CasillaOut(numero=c.numero, dia=c.dia) for c in a.casillas],
         reinicio=None if a.reinicio is None else ReinicioOut(**asdict(a.reinicio)),
-        aviso=None if a.aviso is None else AvisoAvanceOut(**asdict(a.aviso)),
+        aviso=None
+        if a.aviso is None
+        else AvisoAvanceOut(**asdict(a.aviso), falta_reconteo=_falta_reconteo(cruce, a.aviso.dia)),
         completado_el=completado_el,
         acciones_permitidas=[accion] if "cruce.anotar" in permisos else [],
     )
+
+
+def _falta_reconteo(cruce: _Cruce, dia: date) -> bool:
+    """El día espera y no por un archivo. Un día sin medición espera sus archivos."""
+    medido, fila = cruce.dias.get(dia), cruce.vigentes.get(dia)
+    if medido is None or fila is None or medido.resultado is not Resultado.EN_ESPERA:
+        return False
+    return bool(fila["archivos_completos"])
 
 
 def _dia(cruce: _Cruce, dia: date) -> DiaCruceOut:
@@ -211,6 +222,7 @@ def _dia(cruce: _Cruce, dia: date) -> DiaCruceOut:
         sin_causa=None if en_espera else medido.sin_causa,
         entregas_sin_hoja=None if en_espera else fila["entregas_sin_hoja"],
         cambio_despues=primera is not None and fila["numero"] > primera,
+        falta_reconteo=_falta_reconteo(cruce, dia),
         medido_en=fila["medido_en"],
     )
 
