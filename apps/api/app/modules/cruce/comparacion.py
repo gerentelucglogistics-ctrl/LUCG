@@ -180,9 +180,14 @@ def comparar(
     )
     diferencias: list[Diferencia] = []
     if cubierto.estado is EstadoCobertura.CUBIERTO:
-        for guia in guias:
-            diferencias += _de_la_guia(dia, guia, archivos, envios.get(guia), propios, guia in en_la_app)
         diferencias += _ilegibles(dia, archivos, envios)
+        con_fila_ilegible = {d.guia for d in diferencias}
+        for guia in guias:
+            suyas = _de_la_guia(dia, guia, archivos, envios.get(guia), propios, guia in en_la_app)
+            # El pendiente distinto sale solo si la guía no tiene ya otra diferencia.
+            if guia in con_fila_ilegible:
+                suyas = [d for d in suyas if d.concepto is not Concepto.PENDIENTES]
+            diferencias += suyas
     diferencias.sort(key=_orden)
 
     def total(concepto: Concepto, archivo: int, en_plataforma: int, propio: int | None) -> Total:

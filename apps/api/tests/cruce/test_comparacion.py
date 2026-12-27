@@ -512,3 +512,11 @@ def test_barajar_las_entradas_no_cambia_la_salida() -> None:
         )
         assert c == esperado
     assert salen(esperado) == sorted(salen(esperado))
+
+
+def test_una_guia_con_fila_ilegible_ese_dia_no_sale_ademas_como_pendiente_distinto() -> None:
+    roto = archivo(TipoArchivo.ENTREGAS, D, D, a_las(DESPUES), (FilaIlegible(2, G, "HORA_ILEGIBLE"),))
+
+    c = comparar(D, archivos(cargados=[*CUBREN, roto]), plataforma({G: _PEND}), propios())
+
+    assert salen(c) == [(G, AR, S.FILA_ILEGIBLE)]
