@@ -19,7 +19,7 @@ from app.modules.cruce.avance import (
     avance,
     resultado_del_dia,
 )
-from app.modules.cruce.tipos import Concepto, Resultado, Situacion
+from app.modules.cruce.tipos import Concepto, Resultado, SituacionCruce
 from app.modules.envios.plazos import BOGOTA
 
 SIN = Resultado.SIN_DIFERENCIAS
@@ -76,8 +76,8 @@ def _efectos(a: Avance, *dias: int) -> list[tuple[Efecto, int | None]]:
 
 # --- el resultado del día ---------------------------------------------------------------------------------
 
-_LLAVE: Llave = ("G-1", Concepto.ENTREGAS, Situacion.APP_SIN_ARCHIVO)
-_OTRA: Llave = ("G-2", Concepto.LLEGADAS, Situacion.VISTO_SIN_ARCHIVO)
+_LLAVE: Llave = ("G-1", Concepto.ENTREGAS, SituacionCruce.APP_SIN_ARCHIVO)
+_OTRA: Llave = ("G-2", Concepto.LLEGADAS, SituacionCruce.VISTO_SIN_ARCHIVO)
 
 
 @pytest.mark.parametrize(
@@ -146,10 +146,10 @@ def test_dia_sin_diferencias(operacion: bool) -> None:
 @pytest.mark.parametrize(
     "llave",
     [
-        ("G-1", Concepto.RECONTEO, Situacion.RECONTEO_NO_COINCIDE),
-        ("G-1", Concepto.ENTREGAS, Situacion.HISTORIA_ILEGIBLE),
-        ("G-1", Concepto.LLEGADAS, Situacion.PLATAFORMA_SIN_ARCHIVO),
-        ("G-1", Concepto.PENDIENTES, Situacion.PENDIENTE_DISTINTO),
+        ("G-1", Concepto.RECONTEO, SituacionCruce.RECONTEO_NO_COINCIDE),
+        ("G-1", Concepto.ENTREGAS, SituacionCruce.HISTORIA_ILEGIBLE),
+        ("G-1", Concepto.LLEGADAS, SituacionCruce.PLATAFORMA_SIN_ARCHIVO),
+        ("G-1", Concepto.PENDIENTES, SituacionCruce.PENDIENTE_DISTINTO),
     ],
 )
 @pytest.mark.parametrize(

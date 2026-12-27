@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 
 from app.modules.cruce import fuentes
 from app.modules.cruce.comparacion import RegistrosPropios
-from app.modules.cruce.tipos import TipoArchivo
+from app.modules.cruce.tipos import TipoArchivoCruce
 from app.modules.envios.cargos import registrar_cargo_generado, registrar_reverso_cargo
 from app.modules.envios.estados import ActorTipo, EstadoOperativo, TipoEvento
 from app.modules.envios.plazos import BOGOTA
@@ -187,7 +187,7 @@ def lectura_de_conteo(
 def sembrar_archivo(
     s: Session,
     cuenta: uuid.UUID,
-    tipo: TipoArchivo,
+    tipo: TipoArchivoCruce,
     hechos: list[tuple[str, datetime]],
     *,
     cargado: datetime,
@@ -329,7 +329,7 @@ def test_un_envio_de_otra_cuenta_nunca_aparece(sesion_lucg: Session) -> None:
     guia, _ = llegada(s, cuenta, D1)
     _, ajeno = llegada(s, otra, D1)
     lectura_de_conteo(s, otra, "AJENA", D1, ajeno)
-    sembrar_archivo(s, otra, TipoArchivo.LLEGADA, [("AJENA-ARCHIVO", a_las(D1))], cargado=a_las(D2))
+    sembrar_archivo(s, otra, TipoArchivoCruce.LLEGADA, [("AJENA-ARCHIVO", a_las(D1))], cargado=a_las(D2))
 
     assert list(fuentes.plataforma(s, cuenta, D1).envios) == [guia]
     assert fuentes.plataforma(s, cuenta, D1).registros == 1
@@ -429,7 +429,7 @@ def test_un_bulto_leido_en_el_conteo_aparece_como_visto(sesion_lucg: Session) ->
     guia, envio = llegada(s, cuenta, SABADO)
     lectura_de_conteo(s, cuenta, "CUALQUIER-BULTO", D1, envio)
     sin_cuenta, desconocida = guia_unica(), guia_unica()
-    sembrar_archivo(s, cuenta, TipoArchivo.LLEGADA, [(sin_cuenta, a_las(SABADO))], cargado=a_las(D2))
+    sembrar_archivo(s, cuenta, TipoArchivoCruce.LLEGADA, [(sin_cuenta, a_las(SABADO))], cargado=a_las(D2))
     lectura_de_conteo(s, None, f" {sin_cuenta.lower()} ", D1)
     lectura_de_conteo(s, None, desconocida, D1)
 
@@ -451,14 +451,14 @@ def test_los_archivos_del_dia(sesion_lucg: Session) -> None:
     sembrar_archivo(
         s,
         cuenta,
-        TipoArchivo.LLEGADA,
+        TipoArchivoCruce.LLEGADA,
         [(a, a_las(D2)), (b, a_las(D1))],
         cargado=a_las(D3),
         ilegibles=ilegible,
     )
-    sembrar_archivo(s, cuenta, TipoArchivo.LLEGADA, [(a, a_las(D1))], cargado=a_las(D3))
-    sembrar_archivo(s, cuenta, TipoArchivo.ENTREGAS, [(a, a_las(D2, 15))], cargado=a_las(D3))
-    sembrar_archivo(s, cuenta, TipoArchivo.ENTREGAS, [], cargado=a_las(D3), error="LIBRO_ILEGIBLE")
+    sembrar_archivo(s, cuenta, TipoArchivoCruce.LLEGADA, [(a, a_las(D1))], cargado=a_las(D3))
+    sembrar_archivo(s, cuenta, TipoArchivoCruce.ENTREGAS, [(a, a_las(D2, 15))], cargado=a_las(D3))
+    sembrar_archivo(s, cuenta, TipoArchivoCruce.ENTREGAS, [], cargado=a_las(D3), error="LIBRO_ILEGIBLE")
 
     archivos = fuentes.archivos_del_dia(s, cuenta, D2)
 
@@ -466,9 +466,9 @@ def test_los_archivos_del_dia(sesion_lucg: Session) -> None:
     assert archivos.entregas == {a: a_las(D2, 15)}
     assert archivos.hechos == 2
     assert sorted((x.tipo, x.primer_dia, x.ultimo_dia, len(x.ilegibles)) for x in archivos.archivos) == [
-        (TipoArchivo.ENTREGAS, D2, D2, 0),
-        (TipoArchivo.LLEGADA, D1, D1, 0),
-        (TipoArchivo.LLEGADA, D1, D2, 1),
+        (TipoArchivoCruce.ENTREGAS, D2, D2, 0),
+        (TipoArchivoCruce.LLEGADA, D1, D1, 0),
+        (TipoArchivoCruce.LLEGADA, D1, D2, 1),
     ]
     assert archivos.pendiente(a, D1)
     assert not archivos.pendiente(a, D2)

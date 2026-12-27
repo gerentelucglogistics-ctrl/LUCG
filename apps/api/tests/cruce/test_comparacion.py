@@ -24,7 +24,7 @@ from app.modules.cruce.comparacion import (
     cobertura,
     comparar,
 )
-from app.modules.cruce.tipos import Concepto, FilaIlegible, Situacion, TipoArchivo
+from app.modules.cruce.tipos import Concepto, FilaIlegible, SituacionCruce, TipoArchivoCruce
 from app.modules.envios.estados import EstadoOperativo
 from app.modules.envios.plazos import BOGOTA
 
@@ -36,7 +36,7 @@ SHA = "a1b2c3d4" + "0" * 56
 G = "GUIA1"
 
 LL, EN, PE, AR = Concepto.LLEGADAS, Concepto.ENTREGAS, Concepto.PENDIENTES, Concepto.ARCHIVO
-S = Situacion
+S = SituacionCruce
 
 
 def a_las(dia: date, hora: int = 12) -> datetime:
@@ -44,7 +44,7 @@ def a_las(dia: date, hora: int = 12) -> datetime:
 
 
 def archivo(
-    tipo: TipoArchivo,
+    tipo: TipoArchivoCruce,
     primero: date | None = ANTES,
     ultimo: date | None = DESPUES,
     cargado: datetime | None = None,
@@ -56,7 +56,7 @@ def archivo(
 
 
 #: Un archivo de cada tipo que cubre de sobra el 23, el 24 y el 25.
-CUBREN = (archivo(TipoArchivo.LLEGADA), archivo(TipoArchivo.ENTREGAS))
+CUBREN = (archivo(TipoArchivoCruce.LLEGADA), archivo(TipoArchivoCruce.ENTREGAS))
 
 
 def archivos(
@@ -109,13 +109,13 @@ def propios(vistos: Iterable[str] = (), entregas: Iterable[str] = (), registros:
     )
 
 
-def salen(c: Comparacion) -> list[tuple[str, Concepto, Situacion]]:
+def salen(c: Comparacion) -> list[tuple[str, Concepto, SituacionCruce]]:
     return [(d.guia, d.concepto, d.situacion) for d in c.diferencias]
 
 
 # --- cada situación: la produce y uno parecido que no --------------------------------------------------
 
-Caso = tuple[ArchivosDelDia, EstadoPlataforma, RegistrosPropios, list[tuple[str, Concepto, Situacion]]]
+Caso = tuple[ArchivosDelDia, EstadoPlataforma, RegistrosPropios, list[tuple[str, Concepto, SituacionCruce]]]
 
 #: Pendiente en la plataforma desde antes y sin llegada en ningún archivo.
 _PEND = envio(pendiente=True, pendiente_anterior=False)
@@ -285,7 +285,9 @@ def test_un_pendiente_distinto_sale_solo_el_primer_dia() -> None:
     primero = comparar(D, los_archivos, plataforma({G: _PEND}), propios())
     segundo = comparar(
         DESPUES,
-        archivos(cargados=(archivo(TipoArchivo.LLEGADA, ultimo=DESPUES), archivo(TipoArchivo.ENTREGAS))),
+        archivos(
+            cargados=(archivo(TipoArchivoCruce.LLEGADA, ultimo=DESPUES), archivo(TipoArchivoCruce.ENTREGAS))
+        ),
         plataforma({G: replace(_PEND, pendiente_anterior=True)}),
         propios(),
     )
@@ -298,8 +300,8 @@ def test_entrega_en_la_app_el_24_y_en_el_archivo_el_25_sale_una_sola_vez() -> No
     los_archivos = archivos({G: ANTES}, {G: DESPUES})
     el_envio = envio(ANTES, D, pendiente_anterior=True)
     cargados = (
-        archivo(TipoArchivo.LLEGADA, cargado=a_las(DESPUES + timedelta(days=2))),
-        archivo(TipoArchivo.ENTREGAS, cargado=a_las(DESPUES + timedelta(days=2))),
+        archivo(TipoArchivoCruce.LLEGADA, cargado=a_las(DESPUES + timedelta(days=2))),
+        archivo(TipoArchivoCruce.ENTREGAS, cargado=a_las(DESPUES + timedelta(days=2))),
     )
     los_archivos = replace(los_archivos, archivos=cargados)
 
@@ -335,31 +337,31 @@ _TARDE = a_las(DESPUES, 9)
 @pytest.mark.parametrize(
     ("cargados", "movido", "cubierto"),
     [
-        ([archivo(TipoArchivo.ENTREGAS, D, D, _TARDE)], False, True),
-        ([archivo(TipoArchivo.ENTREGAS, D, D, _TARDE)], True, True),
-        ([archivo(TipoArchivo.ENTREGAS, D, D, a_las(D, 14))], False, False),  # a mitad del día
-        ([archivo(TipoArchivo.ENTREGAS, ANTES, ANTES, _TARDE)], False, False),  # termina antes
-        ([archivo(TipoArchivo.ENTREGAS, DESPUES, DESPUES, _TARDE)], False, True),  # en cero
-        ([archivo(TipoArchivo.ENTREGAS, DESPUES, DESPUES, _TARDE)], True, False),
-        ([archivo(TipoArchivo.ENTREGAS, DESPUES, DESPUES, a_las(D, 14))], False, False),
-        ([archivo(TipoArchivo.ENTREGAS, None, None, _TARDE)], False, False),  # ilegible
+        ([archivo(TipoArchivoCruce.ENTREGAS, D, D, _TARDE)], False, True),
+        ([archivo(TipoArchivoCruce.ENTREGAS, D, D, _TARDE)], True, True),
+        ([archivo(TipoArchivoCruce.ENTREGAS, D, D, a_las(D, 14))], False, False),  # a mitad del día
+        ([archivo(TipoArchivoCruce.ENTREGAS, ANTES, ANTES, _TARDE)], False, False),  # termina antes
+        ([archivo(TipoArchivoCruce.ENTREGAS, DESPUES, DESPUES, _TARDE)], False, True),  # en cero
+        ([archivo(TipoArchivoCruce.ENTREGAS, DESPUES, DESPUES, _TARDE)], True, False),
+        ([archivo(TipoArchivoCruce.ENTREGAS, DESPUES, DESPUES, a_las(D, 14))], False, False),
+        ([archivo(TipoArchivoCruce.ENTREGAS, None, None, _TARDE)], False, False),  # ilegible
         ([], False, False),
     ],
 )
 def test_cobertura_de_un_tipo(cargados: list[ArchivoCargado], movido: bool, cubierto: bool) -> None:
-    llegada = archivo(TipoArchivo.LLEGADA, D, D, _TARDE)
+    llegada = archivo(TipoArchivoCruce.LLEGADA, D, D, _TARDE)
     c = cobertura(
-        D, CIERRE, archivos(cargados=[llegada, *cargados]), {TipoArchivo.ENTREGAS} if movido else set()
+        D, CIERRE, archivos(cargados=[llegada, *cargados]), {TipoArchivoCruce.ENTREGAS} if movido else set()
     )
 
-    assert c.faltan == (() if cubierto else (TipoArchivo.ENTREGAS,))
+    assert c.faltan == (() if cubierto else (TipoArchivoCruce.ENTREGAS,))
     assert c.estado is (EstadoCobertura.CUBIERTO if cubierto else EstadoCobertura.EN_ESPERA)
 
 
 def test_sin_cobertura_no_hay_diferencias() -> None:
     c = comparar(D, archivos({G: D}, cargados=()), plataforma(), propios())
 
-    assert (salen(c), c.cobertura.faltan) == ([], (TipoArchivo.LLEGADA, TipoArchivo.ENTREGAS))
+    assert (salen(c), c.cobertura.faltan) == ([], (TipoArchivoCruce.LLEGADA, TipoArchivoCruce.ENTREGAS))
 
 
 DOMINGO = date(2026, 12, 27)
@@ -371,7 +373,7 @@ LUNES = DOMINGO + timedelta(days=1)
 )
 def test_domingo_sin_nada(ultimo: date, cubierto: bool) -> None:
     primero = DOMINGO - timedelta(days=3)
-    cargados = [archivo(t, primero, ultimo, a_las(LUNES + timedelta(days=1))) for t in TipoArchivo]
+    cargados = [archivo(t, primero, ultimo, a_las(LUNES + timedelta(days=1))) for t in TipoArchivoCruce]
     c = comparar(DOMINGO, archivos(cargados=cargados), plataforma(), propios())
 
     assert (c.cobertura.estado is EstadoCobertura.CUBIERTO) is cubierto
@@ -388,7 +390,7 @@ def test_a_cualquier_registro_del_dia_es_operacion(en_plataforma: int, en_propio
 
 
 def test_b_entrega_en_la_app_que_el_archivo_fecha_al_dia_siguiente() -> None:
-    cargados = [archivo(t, DESPUES, DESPUES, a_las(DESPUES + timedelta(days=1))) for t in TipoArchivo]
+    cargados = [archivo(t, DESPUES, DESPUES, a_las(DESPUES + timedelta(days=1))) for t in TipoArchivoCruce]
     c = comparar(
         D,
         archivos(entregas={G: DESPUES}, cargados=cargados),
@@ -408,14 +410,16 @@ def test_b_entrega_en_la_app_que_el_archivo_fecha_al_dia_siguiente() -> None:
         (
             plataforma(),
             archivos(
-                cargados=[archivo(TipoArchivo.ENTREGAS, ilegibles=(FilaIlegible(3, G, "HORA_ILEGIBLE"),))]
+                cargados=[
+                    archivo(TipoArchivoCruce.ENTREGAS, ilegibles=(FilaIlegible(3, G, "HORA_ILEGIBLE"),))
+                ]
             ),
             S.FILA_ILEGIBLE,
         ),
     ],
 )
 def test_c_en_un_domingo_quieto_la_diferencia_sale(
-    la_plataforma: EstadoPlataforma, los_archivos: ArchivosDelDia, situacion: Situacion
+    la_plataforma: EstadoPlataforma, los_archivos: ArchivosDelDia, situacion: SituacionCruce
 ) -> None:
     cargados = [
         replace(a, ultimo_dia=DOMINGO, cargado_en=a_las(LUNES)) for a in (*los_archivos.archivos, *CUBREN)
@@ -431,7 +435,7 @@ def test_c_en_un_domingo_quieto_la_diferencia_sale(
 
 def test_un_archivo_con_todas_las_horas_ilegibles_sale_el_dia_de_la_carga() -> None:
     ilegibles = (FilaIlegible(2, G, "HORA_ILEGIBLE"), FilaIlegible(3, None, "GUIA_ILEGIBLE"))
-    roto = archivo(TipoArchivo.ENTREGAS, None, None, a_las(D, 9), ilegibles)
+    roto = archivo(TipoArchivoCruce.ENTREGAS, None, None, a_las(D, 9), ilegibles)
     los_archivos = archivos(cargados=[*CUBREN, roto])
 
     el_dia = comparar(D, los_archivos, plataforma(), propios())
@@ -446,7 +450,7 @@ def test_un_archivo_con_todas_las_horas_ilegibles_sale_el_dia_de_la_carga() -> N
 
 def test_dos_filas_ilegibles_de_una_guia_salen_como_dos_diferencias() -> None:
     ilegibles = (FilaIlegible(2, G, "HORA_ILEGIBLE"), FilaIlegible(5, G, "HORA_ILEGIBLE"))
-    roto = archivo(TipoArchivo.ENTREGAS, D, D, a_las(DESPUES), ilegibles)
+    roto = archivo(TipoArchivoCruce.ENTREGAS, D, D, a_las(DESPUES), ilegibles)
 
     c = comparar(D, archivos(cargados=[*CUBREN, roto]), plataforma(), propios())
 
@@ -457,7 +461,9 @@ def test_dos_filas_ilegibles_de_una_guia_salen_como_dos_diferencias() -> None:
 
 
 def _mezcla() -> tuple[ArchivosDelDia, EstadoPlataforma, RegistrosPropios]:
-    ilegible = archivo(TipoArchivo.ENTREGAS, ilegibles=(FilaIlegible(9, None, "GUIA_ILEGIBLE"),), ultimo=D)
+    ilegible = archivo(
+        TipoArchivoCruce.ENTREGAS, ilegibles=(FilaIlegible(9, None, "GUIA_ILEGIBLE"),), ultimo=D
+    )
     return (
         archivos({"A": D, "B": D, "C": ANTES}, {"C": D}, [*CUBREN, ilegible], hechos=3),
         plataforma(
@@ -515,7 +521,7 @@ def test_barajar_las_entradas_no_cambia_la_salida() -> None:
 
 
 def test_una_guia_con_fila_ilegible_ese_dia_no_sale_ademas_como_pendiente_distinto() -> None:
-    roto = archivo(TipoArchivo.ENTREGAS, D, D, a_las(DESPUES), (FilaIlegible(2, G, "HORA_ILEGIBLE"),))
+    roto = archivo(TipoArchivoCruce.ENTREGAS, D, D, a_las(DESPUES), (FilaIlegible(2, G, "HORA_ILEGIBLE"),))
 
     c = comparar(D, archivos(cargados=[*CUBREN, roto]), plataforma({G: _PEND}), propios())
 

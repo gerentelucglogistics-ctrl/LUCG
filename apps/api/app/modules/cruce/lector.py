@@ -14,7 +14,7 @@ from typing import Any, Final
 
 from openpyxl import load_workbook
 
-from app.modules.cruce.tipos import ArchivoLeido, FilaIlegible, Hecho, TipoArchivo
+from app.modules.cruce.tipos import ArchivoLeido, FilaIlegible, Hecho, TipoArchivoCruce
 from app.modules.envios.plazos import BOGOTA
 
 #: Filas de datos que se leen de un libro, sumando sus hojas (T-4.4-16).
@@ -25,8 +25,8 @@ _EPOCA_EXCEL = datetime(1899, 12, 30)
 _PRIMERA_HORA = datetime(2020, 1, 1, tzinfo=BOGOTA)
 #: (columna de la guía, columna de la hora, otra columna que identifica el archivo).
 _CABECERAS = {
-    TipoArchivo.LLEGADA: ("Waybill Number", "Scan Time", "Scan Type"),
-    TipoArchivo.ENTREGAS: ("Waybill No.", "Delivered time", None),
+    TipoArchivoCruce.LLEGADA: ("Waybill Number", "Scan Time", "Scan Type"),
+    TipoArchivoCruce.ENTREGAS: ("Waybill No.", "Delivered time", None),
 }
 _ESCANEO_LLEGADA = "llegar"
 
@@ -47,7 +47,7 @@ def leer(datos: bytes) -> ArchivoLeido:
     Un hecho por guía (su hora más temprana). El rango cubre todas las horas legibles. En la llegada, una
     fila con otro `Scan Type` cuenta en `filas` y no es ilegible; una fila vacía no cuenta.
     """
-    tipo: TipoArchivo | None = None
+    tipo: TipoArchivoCruce | None = None
     primera: dict[str, datetime] = {}
     ilegibles: list[FilaIlegible] = []
     dias: set[date] = set()
@@ -60,7 +60,7 @@ def leer(datos: bytes) -> ArchivoLeido:
             continue
         nombre_guia, nombre_hora, _ = _CABECERAS[tipo]
         columna_guia, columna_hora = cabecera.index(nombre_guia), cabecera.index(nombre_hora)
-        columna_escaneo = cabecera.index("Scan Type") if tipo is TipoArchivo.LLEGADA else None
+        columna_escaneo = cabecera.index("Scan Type") if tipo is TipoArchivoCruce.LLEGADA else None
         for numero, fila in enumerate(celdas, start=2):
             if all(v is None or (isinstance(v, str) and not v.strip()) for v in fila):
                 continue
@@ -115,7 +115,7 @@ def _filas(celdas: Iterator[Fila]) -> Iterator[Fila]:
         raise LibroIlegible("una hoja del libro no se puede leer") from None
 
 
-def _tipo_de(cabecera: list[str]) -> TipoArchivo | None:
+def _tipo_de(cabecera: list[str]) -> TipoArchivoCruce | None:
     columnas = set(cabecera)
     return next(
         (t for t, nombres in _CABECERAS.items() if {n for n in nombres if n} <= columnas),

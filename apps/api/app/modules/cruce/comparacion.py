@@ -15,8 +15,8 @@ from app.modules.cruce.tipos import (
     Concepto,
     Diferencia,
     FilaIlegible,
-    Situacion,
-    TipoArchivo,
+    SituacionCruce,
+    TipoArchivoCruce,
     Valores,
     dia_de_ilegibles,
 )
@@ -28,7 +28,7 @@ from app.modules.envios.plazos import BOGOTA
 class ArchivoCargado:
     """Un original que se pudo leer. `primer_dia` y `ultimo_dia` son None si ninguna hora se leyó."""
 
-    tipo: TipoArchivo
+    tipo: TipoArchivoCruce
     sha256: str
     cargado_en: datetime
     primer_dia: date | None
@@ -104,7 +104,7 @@ class EstadoCobertura(StrEnum):
 @dataclass(frozen=True)
 class Cobertura:
     estado: EstadoCobertura
-    faltan: tuple[TipoArchivo, ...]
+    faltan: tuple[TipoArchivoCruce, ...]
 
 
 @dataclass(frozen=True)
@@ -129,12 +129,12 @@ class Comparacion:
 
 
 def cobertura(
-    dia: date, cierre: datetime, archivos: ArchivosDelDia, movido: Collection[TipoArchivo]
+    dia: date, cierre: datetime, archivos: ArchivosDelDia, movido: Collection[TipoArchivoCruce]
 ) -> Cobertura:
     """¿Se puede comparar `dia`? Se responde por tipo de archivo (ADR-038 §3). `movido`: los tipos de los que
     bodega, la app o la plataforma vieron ese día algo que no está en ningún archivo."""
     faltan = []
-    for tipo in TipoArchivo:
+    for tipo in TipoArchivoCruce:
         # Solo sirve el que se cargó después del cierre y tiene alguna hora legible.
         rangos = [
             (a.primer_dia, a.ultimo_dia)
@@ -169,9 +169,9 @@ def comparar(
 
     movido = set()
     if (llegadas_plataforma | propios.vistos.keys()) - archivos.llegadas.keys():
-        movido.add(TipoArchivo.LLEGADA)
+        movido.add(TipoArchivoCruce.LLEGADA)
     if (entregas_plataforma | en_la_app) - archivos.entregas.keys():
-        movido.add(TipoArchivo.ENTREGAS)
+        movido.add(TipoArchivoCruce.ENTREGAS)
     cierre = datetime.combine(dia + timedelta(days=1), time.min, BOGOTA)
     cubierto = cobertura(dia, cierre, archivos, movido)
 
@@ -224,7 +224,7 @@ def _de_la_guia(
 
     def diferencia(
         concepto: Concepto,
-        situacion: Situacion,
+        situacion: SituacionCruce,
         archivo: Valores = None,
         en_plataforma: Valores = None,
         propio: Valores = None,
@@ -244,7 +244,7 @@ def _de_la_guia(
         return [
             diferencia(
                 concepto,
-                Situacion.HISTORIA_ILEGIBLE,
+                SituacionCruce.HISTORIA_ILEGIBLE,
                 _hora(hora) if _dia(hora) == dia else None,
                 [{"error": envio.error}],
             )
@@ -258,7 +258,7 @@ def _de_la_guia(
             salida.append(
                 diferencia(
                     Concepto.LLEGADAS,
-                    Situacion.PLATAFORMA_SIN_ARCHIVO,
+                    SituacionCruce.PLATAFORMA_SIN_ARCHIVO,
                     en_plataforma=_estado(envio, envio.llegada),
                     propio=llegada_propia,
                 )
@@ -267,7 +267,7 @@ def _de_la_guia(
             salida.append(
                 diferencia(
                     Concepto.LLEGADAS,
-                    Situacion.VISTO_SIN_ARCHIVO,
+                    SituacionCruce.VISTO_SIN_ARCHIVO,
                     en_plataforma=None if envio is None else _estado(envio, None),
                     propio=llegada_propia,
                 )
@@ -277,7 +277,7 @@ def _de_la_guia(
             salida.append(
                 diferencia(
                     Concepto.LLEGADAS,
-                    Situacion.ARCHIVO_SIN_PLATAFORMA,
+                    SituacionCruce.ARCHIVO_SIN_PLATAFORMA,
                     _hora(llegada),
                     None if envio is None else _estado(envio, None),
                     llegada_propia,
@@ -287,7 +287,7 @@ def _de_la_guia(
             salida.append(
                 diferencia(
                     Concepto.LLEGADAS,
-                    Situacion.FECHA_DISTINTA,
+                    SituacionCruce.FECHA_DISTINTA,
                     _hora(llegada),
                     _estado(envio, envio.llegada),
                     llegada_propia,
@@ -301,7 +301,7 @@ def _de_la_guia(
             salida.append(
                 diferencia(
                     Concepto.ENTREGAS,
-                    Situacion.APP_SIN_ARCHIVO,
+                    SituacionCruce.APP_SIN_ARCHIVO,
                     en_plataforma=None if envio is None else _estado(envio, envio.entrega),
                     propio=entrega_propia,
                 )
@@ -310,17 +310,17 @@ def _de_la_guia(
             salida.append(
                 diferencia(
                     Concepto.ENTREGAS,
-                    Situacion.PLATAFORMA_SIN_ARCHIVO,
+                    SituacionCruce.PLATAFORMA_SIN_ARCHIVO,
                     en_plataforma=_estado(envio, envio.entrega),
                 )
             )
     elif _dia(entrega) == dia:
         if envio is None:
-            situacion = Situacion.ARCHIVO_SIN_PLATAFORMA
+            situacion = SituacionCruce.ARCHIVO_SIN_PLATAFORMA
         elif envio.entrega is None:
-            situacion = Situacion.IMILE_ENTREGADA_PLATAFORMA_NO
+            situacion = SituacionCruce.IMILE_ENTREGADA_PLATAFORMA_NO
         elif _dia(envio.entrega) != dia:
-            situacion = Situacion.FECHA_DISTINTA
+            situacion = SituacionCruce.FECHA_DISTINTA
         else:
             situacion = None
         if situacion is not None:
@@ -350,7 +350,7 @@ def _de_la_guia(
         salida.append(
             diferencia(
                 Concepto.PENDIENTES,
-                Situacion.PENDIENTE_DISTINTO,
+                SituacionCruce.PENDIENTE_DISTINTO,
                 [{"pendiente": en_archivos}],
                 [{"pendiente": envio.pendiente, "estado": envio.estado}],
             )
@@ -370,7 +370,7 @@ def _ilegibles(
             yield Diferencia(
                 f.guia or f"archivo {sha} fila {f.fila}",
                 Concepto.ARCHIVO,
-                Situacion.FILA_ILEGIBLE,
+                SituacionCruce.FILA_ILEGIBLE,
                 None if envio is None else envio.envio_id,
                 [{"archivo": sha, "fila": f.fila, "motivo": f.motivo}],
                 None,

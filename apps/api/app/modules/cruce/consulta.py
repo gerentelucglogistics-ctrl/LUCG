@@ -48,7 +48,7 @@ from app.modules.cruce.esquemas import (
     TipoEntrada,
 )
 from app.modules.cruce.medicion import dias_para_avance
-from app.modules.cruce.tipos import Concepto, Resultado, Situacion
+from app.modules.cruce.tipos import Concepto, Resultado, SituacionCruce
 from app.modules.envios.plazos import BOGOTA
 from app.modules.reportes import diario
 
@@ -332,7 +332,7 @@ def listar_diferencias(
     cuenta_id: uuid.UUID,
     dia: date,
     *,
-    situacion: Situacion | None,
+    situacion: SituacionCruce | None,
     causa: FiltroCausa | None,
     posicion: int,
     limite: int,

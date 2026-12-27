@@ -9,7 +9,7 @@ from typing import Any
 from app.modules.envios.plazos import BOGOTA
 
 
-class TipoArchivo(StrEnum):
+class TipoArchivoCruce(StrEnum):
     LLEGADA = "LLEGADA"
     ENTREGAS = "ENTREGAS"
 
@@ -22,7 +22,7 @@ class Concepto(StrEnum):
     ARCHIVO = "ARCHIVO"
 
 
-class Situacion(StrEnum):
+class SituacionCruce(StrEnum):
     ARCHIVO_SIN_PLATAFORMA = "ARCHIVO_SIN_PLATAFORMA"
     PLATAFORMA_SIN_ARCHIVO = "PLATAFORMA_SIN_ARCHIVO"
     IMILE_ENTREGADA_PLATAFORMA_NO = "IMILE_ENTREGADA_PLATAFORMA_NO"
@@ -48,7 +48,7 @@ class Resultado(StrEnum):
 class Hecho:
     """Lo que un archivo dice de una guía: `hora` (con zona) y su día de Bogotá."""
 
-    tipo: TipoArchivo
+    tipo: TipoArchivoCruce
     guia: str
     hora: datetime
     dia: date
@@ -67,7 +67,7 @@ class FilaIlegible:
 class ArchivoLeido:
     """`primer_dia` y `ultimo_dia` son None si ninguna hora se pudo leer."""
 
-    tipo: TipoArchivo
+    tipo: TipoArchivoCruce
     filas: int
     hechos: tuple[Hecho, ...]
     ilegibles: tuple[FilaIlegible, ...]
@@ -83,7 +83,7 @@ Valores = list[dict[str, Any]] | None
 class Diferencia:
     guia: str
     concepto: Concepto
-    situacion: Situacion
+    situacion: SituacionCruce
     envio_id: uuid.UUID | None
     valor_archivo: Valores
     valor_plataforma: Valores

@@ -32,8 +32,8 @@ from app.modules.cruce.tipos import (
     Diferencia,
     Medicion,
     Resultado,
-    Situacion,
-    TipoArchivo,
+    SituacionCruce,
+    TipoArchivoCruce,
     Valores,
     dia_de_ilegibles,
 )
@@ -191,7 +191,7 @@ def _del_reconteo(s: Session, cuenta_id: uuid.UUID, reconteo: ReconteoDia) -> li
         Diferencia(
             guia_de.get(d.envio_id, d.guia_lucg),
             Concepto.RECONTEO,
-            Situacion.RECONTEO_NO_COINCIDE,
+            SituacionCruce.RECONTEO_NO_COINCIDE,
             d.envio_id,
             None,
             [{"total": d.total, "situacion": d.situacion}],
@@ -275,7 +275,7 @@ def _archivos_usados(s: Session, cuenta_id: uuid.UUID, dia: date) -> list[dict[s
         a.id for a in leidos if a.con_ilegibles and dia_de_ilegibles(a.ultimo_dia, a.cargado_en) == dia
     }
     cierre = datetime.combine(dia + timedelta(days=1), time.min, BOGOTA)
-    for tipo in TipoArchivo:
+    for tipo in TipoArchivoCruce:
         llegan = [
             a
             for a in leidos

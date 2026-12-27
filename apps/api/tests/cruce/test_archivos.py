@@ -12,7 +12,7 @@ from app.core import storage
 from app.jobs import worker
 from app.modules.conectores.imile.errores import ImportacionNoEncontrada, StorageNoDisponible
 from app.modules.cruce import archivos, lector
-from app.modules.cruce.tipos import TipoArchivo
+from app.modules.cruce.tipos import TipoArchivoCruce
 from app.modules.envios.plazos import BOGOTA
 from app.modules.reportes import diario
 from tests.conectores.imile.conftest import importar_bytes
@@ -145,7 +145,7 @@ def test_leer_dos_veces_no_baja_ni_inserta_la_segunda(
     assert archivos.leer_archivo(sesion_lucg, imp.id) == primera
     assert len(descargas) == 1
     assert (archivos_de(sesion_lucg, imp.id), hechos(sesion_lucg, cuenta_imile)) == antes
-    assert (primera.cuenta_id, primera.tipo) == (cuenta_imile, TipoArchivo.ENTREGAS)
+    assert (primera.cuenta_id, primera.tipo) == (cuenta_imile, TipoArchivoCruce.ENTREGAS)
 
 
 def test_un_original_cambiado_queda_con_error_y_la_importacion_intacta(

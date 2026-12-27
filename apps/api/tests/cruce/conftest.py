@@ -18,7 +18,7 @@ from sqlalchemy.orm import Session
 from app.jobs import worker
 from app.modules.conectores.imile.esquemas import ImportacionOut
 from app.modules.cruce import archivos
-from app.modules.cruce.tipos import TipoArchivo
+from app.modules.cruce.tipos import TipoArchivoCruce
 from app.modules.envios.plazos import BOGOTA
 from app.modules.reportes import diario
 from tests.conectores.imile.conftest import importar_bytes, libro_de, valores_fila
@@ -95,7 +95,7 @@ def mediciones(s: Session, cuenta: uuid.UUID) -> list[tuple[date, int, str, int]
 def archivo_vacio(
     s: Session,
     cuenta: uuid.UUID,
-    tipo: TipoArchivo,
+    tipo: TipoArchivoCruce,
     desde: date,
     hasta: date,
     cargado: datetime | None = None,
@@ -127,7 +127,7 @@ def archivo_vacio(
 @pytest.fixture
 def llegadas_cubiertas(sesion_lucg: Session, cuenta_imile: uuid.UUID) -> None:
     """Un archivo de llegadas sin filas sobre `DIAS`: sin él, un día con solo entregas queda en espera."""
-    archivo_vacio(sesion_lucg, cuenta_imile, TipoArchivo.LLEGADA, DIAS[0], DIAS[-1])
+    archivo_vacio(sesion_lucg, cuenta_imile, TipoArchivoCruce.LLEGADA, DIAS[0], DIAS[-1])
 
 
 @pytest.fixture

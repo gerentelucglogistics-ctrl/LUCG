@@ -6,7 +6,7 @@ from typing import Any
 import pytest
 
 from app.modules.cruce import lector
-from app.modules.cruce.tipos import FilaIlegible, TipoArchivo
+from app.modules.cruce.tipos import FilaIlegible, TipoArchivoCruce
 from app.modules.envios.plazos import BOGOTA
 from tests.cruce import libros
 
@@ -44,7 +44,7 @@ def test_la_medianoche_separa_los_dias() -> None:
 
     assert [(h.guia, h.dia) for h in leido.hechos] == [("A", date(2026, 10, 5)), ("B", date(2026, 10, 6))]
     assert (leido.tipo, leido.primer_dia, leido.ultimo_dia) == (
-        TipoArchivo.ENTREGAS,
+        TipoArchivoCruce.ENTREGAS,
         date(2026, 10, 5),
         date(2026, 10, 6),
     )
@@ -64,9 +64,11 @@ def test_llegada_toma_la_hora_mas_temprana_y_no_cuenta_otros_escaneos_como_ilegi
         )
     )
 
-    assert leido.tipo is TipoArchivo.LLEGADA
+    assert leido.tipo is TipoArchivoCruce.LLEGADA
     assert leido.filas == 4  # las otras dos son vacías
-    assert [(h.tipo, h.guia, h.dia) for h in leido.hechos] == [(TipoArchivo.LLEGADA, "A", date(2026, 10, 5))]
+    assert [(h.tipo, h.guia, h.dia) for h in leido.hechos] == [
+        (TipoArchivoCruce.LLEGADA, "A", date(2026, 10, 5))
+    ]
     assert leido.ilegibles == ()
     assert (leido.primer_dia, leido.ultimo_dia) == (date(2026, 10, 5), date(2026, 10, 6))
 

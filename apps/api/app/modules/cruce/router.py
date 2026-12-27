@@ -46,7 +46,7 @@ from app.modules.cruce.esquemas import (
     PaginaDiasCruce,
     PaginaDiferencias,
 )
-from app.modules.cruce.tipos import Resultado, Situacion
+from app.modules.cruce.tipos import Resultado, SituacionCruce
 from app.modules.cuentas.dependencias import CuentaImileDep
 
 # Una sola instancia: FastAPI la resuelve una vez por petición.
@@ -98,7 +98,7 @@ def diferencias(
     cuenta_id: CuentaImileDep,
     p: LectorDep,
     s: SesionDep,
-    situacion: Situacion | None = None,
+    situacion: SituacionCruce | None = None,
     causa: FiltroCausa | None = None,
     posicion: Posicion = 0,
     limite: Limite = 50,

@@ -10,7 +10,7 @@ from pydantic import BaseModel, ConfigDict, StringConstraints, model_validator
 
 from app.modules.cruce.avance import Efecto, SituacionAvance
 from app.modules.cruce.reconteo_dia import EstadoReconteo
-from app.modules.cruce.tipos import Concepto, Resultado, Situacion, TipoArchivo
+from app.modules.cruce.tipos import Concepto, Resultado, SituacionCruce, TipoArchivoCruce
 from app.modules.envios.esquemas import HoraUTC
 
 
@@ -92,7 +92,7 @@ class PaginaDiasCruce(BaseModel):
 
 class ArchivoDiaOut(BaseModel):
     importacion_id: uuid.UUID
-    tipo: TipoArchivo
+    tipo: TipoArchivoCruce
     nombre: str | None
     cargado_en: HoraUTC
 
@@ -162,7 +162,7 @@ class DetalleDiaOut(DiaCruceOut):
     #: Vacía en EN_ESPERA y en las mediciones que no guardaban los totales.
     comparacion: list[ComparacionOut]
     reconteo: ReconteoDiaOut | None
-    faltan: list[TipoArchivo]
+    faltan: list[TipoArchivoCruce]
     #: Hay una medición de este día en la cola.
     midiendo: bool
     error_plataforma: ErrorPlataformaOut | None
@@ -204,7 +204,7 @@ class DiferenciaOut(BaseModel):
     guia: str
     envio_id: uuid.UUID | None
     concepto: Concepto
-    situacion: Situacion
+    situacion: SituacionCruce
     #: Vacías: esa fuente «No está».
     archivo: list[ValorCruceOut]
     plataforma: list[ValorCruceOut]
@@ -220,7 +220,7 @@ class PaginaDiferencias(BaseModel):
     sin_causa: int
     posicion: int
     limite: int
-    situaciones: list[Situacion]
+    situaciones: list[SituacionCruce]
     items: list[DiferenciaOut]
 
 
@@ -238,13 +238,13 @@ class _Entrada(BaseModel):
 class LlaveDiferenciaIn(_Entrada):
     guia: Annotated[str, StringConstraints(min_length=1, max_length=200)]
     concepto: Concepto
-    situacion: Situacion
+    situacion: SituacionCruce
 
 
 class FiltroLoteIn(_Entrada):
     """Todas las diferencias sin causa; con `situacion`, solo las de ella."""
 
-    situacion: Situacion | None = None
+    situacion: SituacionCruce | None = None
 
 
 class CausasIn(_Entrada):

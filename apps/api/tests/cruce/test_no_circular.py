@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 from app.modules.conectores.imile import servicio
 from app.modules.conectores.imile.esquemas import ImportacionOut
 from app.modules.cruce import medicion
-from app.modules.cruce.tipos import TipoArchivo
+from app.modules.cruce.tipos import TipoArchivoCruce
 from app.modules.envios.estados import ActorTipo, EstadoOperativo, TipoEvento
 from app.modules.envios.servicio import registrar_evento
 from tests.conectores.imile.conftest import importar_bytes, libro_de, valores_fila
@@ -133,7 +133,7 @@ def importar_llegadas(sesion_lucg: Session, storage_falso: StorageFalso) -> Impo
                 for guia, dia in filas
             ],
         )
-        archivo_vacio(sesion_lucg, cuenta, TipoArchivo.ENTREGAS, DIAS[0], DIAS[-1])
+        archivo_vacio(sesion_lucg, cuenta, TipoArchivoCruce.ENTREGAS, DIAS[0], DIAS[-1])
         return importar_bytes(sesion_lucg, cuenta, libro)
 
     return _importar

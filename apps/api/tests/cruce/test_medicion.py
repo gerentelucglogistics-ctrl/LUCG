@@ -23,7 +23,7 @@ from app.modules.cruce import archivos, medicion
 from app.modules.cruce.comparacion import Cobertura, Comparacion, EstadoCobertura, Total
 from app.modules.cruce.medicion import agrupar, medir_dia
 from app.modules.cruce.reconteo_dia import EstadoReconteo, ReconteoDia
-from app.modules.cruce.tipos import Concepto, Diferencia, Situacion, TipoArchivo
+from app.modules.cruce.tipos import Concepto, Diferencia, SituacionCruce, TipoArchivoCruce
 from app.modules.envios.cargos import registrar_reverso_cargo
 from app.modules.envios.plazos import BOGOTA
 from app.modules.liquidacion.cargos_servicio import generar_cargos_cuenta
@@ -67,7 +67,7 @@ def adelantar(monkeypatch: pytest.MonkeyPatch) -> None:
 def cubrir(
     s: Session,
     cuenta: uuid.UUID,
-    tipo: TipoArchivo,
+    tipo: TipoArchivoCruce,
     hechos: list[tuple[str, datetime]] | None = None,
     *,
     desde: date = D,
@@ -92,7 +92,7 @@ def cubrir(
 
 
 def cubrir_los_dos(s: Session, cuenta: uuid.UUID, desde: date = D, hasta: date = D) -> None:
-    for tipo in TipoArchivo:
+    for tipo in TipoArchivoCruce:
         archivo_vacio(s, cuenta, tipo, desde, hasta)
 
 
@@ -184,7 +184,7 @@ def test_sin_el_archivo_de_entregas_el_dia_espera_y_al_cargarlo_queda_otra_medic
     s = sesion_lucg
     guia, envio = llegada(s, cuenta_imile, D)
     entrega_imile(s, envio, a_las(D, 15))
-    cubrir(s, cuenta_imile, TipoArchivo.LLEGADA, [(guia, a_las(D, 8))])
+    cubrir(s, cuenta_imile, TipoArchivoCruce.LLEGADA, [(guia, a_las(D, 8))])
 
     assert medir(s, cuenta_imile) is True
 
@@ -195,7 +195,7 @@ def test_sin_el_archivo_de_entregas_el_dia_espera_y_al_cargarlo_queda_otra_medic
     assert (contenido["reconteo"], contenido["en_espera"]) == (None, True)
     primera = todas(s, cuenta_imile)
 
-    cubrir(s, cuenta_imile, TipoArchivo.ENTREGAS, [(guia, a_las(D, 15))])
+    cubrir(s, cuenta_imile, TipoArchivoCruce.ENTREGAS, [(guia, a_las(D, 15))])
     assert medir(s, cuenta_imile, motivo="ARCHIVO_ENTREGAS") is True
 
     numero, motivo, res, contenido = vigente(s, cuenta_imile, D)
@@ -219,8 +219,8 @@ def test_un_archivo_que_no_aporta_nada_al_dia_no_crea_otra_medicion(
     s = sesion_lucg
     guia, envio = llegada(s, cuenta_imile, D)
     entrega_imile(s, envio, a_las(D, 15))
-    cubrir(s, cuenta_imile, TipoArchivo.LLEGADA, [(guia, a_las(D, 8))])
-    cubrir(s, cuenta_imile, TipoArchivo.ENTREGAS, [(guia, a_las(D, 15))])
+    cubrir(s, cuenta_imile, TipoArchivoCruce.LLEGADA, [(guia, a_las(D, 8))])
+    cubrir(s, cuenta_imile, TipoArchivoCruce.ENTREGAS, [(guia, a_las(D, 15))])
     assert medir(s, cuenta_imile) is True
 
     # El archivo acumulado del día siguiente vuelve a abarcar D con los mismos hechos.
@@ -241,7 +241,7 @@ def test_una_importacion_fallida_con_filas_que_la_plataforma_no_tiene(
     imp = importar(cuenta_imile, [(guia, D)])
     s.execute(text("update app.importaciones set estado = 'FALLIDA' where id = :i"), {"i": imp.id})
     archivos.leer_archivo(s, imp.id)
-    cubrir(s, cuenta_imile, TipoArchivo.LLEGADA)
+    cubrir(s, cuenta_imile, TipoArchivoCruce.LLEGADA)
 
     medir(s, cuenta_imile)
 
@@ -254,9 +254,9 @@ def test_cuando_la_diferencia_desaparece_la_causa_queda_y_no_cuenta(
 ) -> None:
     s = sesion_lucg
     guia, _ = llegada(s, cuenta_imile, D)
-    cubrir(s, cuenta_imile, TipoArchivo.LLEGADA, [(guia, a_las(D, 8))])
+    cubrir(s, cuenta_imile, TipoArchivoCruce.LLEGADA, [(guia, a_las(D, 8))])
     otra = guia_unica()
-    cubrir(s, cuenta_imile, TipoArchivo.ENTREGAS, [(otra, a_las(D))])
+    cubrir(s, cuenta_imile, TipoArchivoCruce.ENTREGAS, [(otra, a_las(D))])
     medir(s, cuenta_imile)
     llave = (otra, "ENTREGAS", "ARCHIVO_SIN_PLATAFORMA")
     assert filas(s, cuenta_imile) == [llave]
@@ -265,7 +265,7 @@ def test_cuando_la_diferencia_desaparece_la_causa_queda_y_no_cuenta(
     # La plataforma la recibe: la diferencia cambia y la causa anotada ya no casa.
     _, envio = llegada(s, cuenta_imile, D, otra)
     entrega_imile(s, envio, a_las(D))
-    cubrir(s, cuenta_imile, TipoArchivo.LLEGADA, [(otra, a_las(D, 8))])
+    cubrir(s, cuenta_imile, TipoArchivoCruce.LLEGADA, [(otra, a_las(D, 8))])
     medir(s, cuenta_imile)
 
     assert (filas(s, cuenta_imile), resultado(s, cuenta_imile)) == ([], "SIN_DIFERENCIAS")
@@ -282,17 +282,17 @@ def test_una_causa_sigue_vigente_en_la_medicion_siguiente(
 ) -> None:
     s = sesion_lucg
     a, b = guia_unica(), guia_unica()
-    cubrir(s, cuenta_imile, TipoArchivo.LLEGADA)
-    cubrir(s, cuenta_imile, TipoArchivo.ENTREGAS, [(a, a_las(D))])
+    cubrir(s, cuenta_imile, TipoArchivoCruce.LLEGADA)
+    cubrir(s, cuenta_imile, TipoArchivoCruce.ENTREGAS, [(a, a_las(D))])
     medir(s, cuenta_imile)
     anotar(s, cuenta_imile, D, (a, "ENTREGAS", "ARCHIVO_SIN_PLATAFORMA"), "ERROR_IMILE")
 
-    cubrir(s, cuenta_imile, TipoArchivo.ENTREGAS, [(b, a_las(D))])
+    cubrir(s, cuenta_imile, TipoArchivoCruce.ENTREGAS, [(b, a_las(D))])
     medir(s, cuenta_imile)
     assert resultado(s, cuenta_imile) == "POR_EXPLICAR"
 
     anotar(s, cuenta_imile, D, (b, "ENTREGAS", "ARCHIVO_SIN_PLATAFORMA"), "ERROR_IMILE")
-    cubrir(s, cuenta_imile, TipoArchivo.ENTREGAS, [(guia_unica(), a_las(TRAS_D))])
+    cubrir(s, cuenta_imile, TipoArchivoCruce.ENTREGAS, [(guia_unica(), a_las(TRAS_D))])
     llegada(s, cuenta_imile, D)  # cambia los totales del día: otra medición
     medir(s, cuenta_imile)
 
@@ -319,8 +319,8 @@ def test_un_dia_solo_con_trabajo_de_bodega_o_de_ruta_tuvo_operacion(
     hoy = hoy_bogota()
     antes = hoy - timedelta(days=2)
     guia, envio = llegada(s, cuenta_imile, antes)
-    cubrir(s, cuenta_imile, TipoArchivo.LLEGADA, [(guia, a_las(antes, 8))], desde=antes, hasta=hoy)
-    cubrir(s, cuenta_imile, TipoArchivo.ENTREGAS, desde=antes, hasta=hoy)
+    cubrir(s, cuenta_imile, TipoArchivoCruce.LLEGADA, [(guia, a_las(antes, 8))], desde=antes, hasta=hoy)
+    cubrir(s, cuenta_imile, TipoArchivoCruce.ENTREGAS, desde=antes, hasta=hoy)
     actores = crear_actores(s)
     llevar_a_ruta(s, actores, envio)
     if trabajo == "visita_fallida":
@@ -344,8 +344,8 @@ def test_la_entrega_en_la_app_que_el_archivo_fecha_al_dia_siguiente(
     actores = crear_actores(s)
     llevar_a_ruta(s, actores, envio)
     entregar_bulto(s, actores, envio)
-    cubrir(s, cuenta_imile, TipoArchivo.LLEGADA, [(guia, a_las(antes, 8))], desde=antes, hasta=manana)
-    cubrir(s, cuenta_imile, TipoArchivo.ENTREGAS, [(guia, a_las(manana))], desde=antes, hasta=manana)
+    cubrir(s, cuenta_imile, TipoArchivoCruce.LLEGADA, [(guia, a_las(antes, 8))], desde=antes, hasta=manana)
+    cubrir(s, cuenta_imile, TipoArchivoCruce.ENTREGAS, [(guia, a_las(manana))], desde=antes, hasta=manana)
 
     medir(s, cuenta_imile, hoy)
     medir(s, cuenta_imile, manana)
@@ -354,7 +354,7 @@ def test_la_entrega_en_la_app_que_el_archivo_fecha_al_dia_siguiente(
     assert filas(s, cuenta_imile, manana) == [(guia, "ENTREGAS", "FECHA_DISTINTA")]
 
 
-def _solo(situacion: Situacion) -> Comparacion:
+def _solo(situacion: SituacionCruce) -> Comparacion:
     d = Diferencia("GUIA-X", Concepto.ENTREGAS, situacion, None, None, None, None)
     total = Total(0, 0, 0, 0)
     return Comparacion(
@@ -368,10 +368,14 @@ def _solo(situacion: Situacion) -> Comparacion:
 
 @pytest.mark.parametrize(
     "situacion",
-    [Situacion.HISTORIA_ILEGIBLE, Situacion.PLATAFORMA_SIN_ARCHIVO, Situacion.PENDIENTE_DISTINTO],
+    [
+        SituacionCruce.HISTORIA_ILEGIBLE,
+        SituacionCruce.PLATAFORMA_SIN_ARCHIVO,
+        SituacionCruce.PENDIENTE_DISTINTO,
+    ],
 )
 def test_un_dia_quieto_con_una_diferencia_queda_por_explicar(
-    sesion_lucg: Session, cuenta_imile: uuid.UUID, monkeypatch: pytest.MonkeyPatch, situacion: Situacion
+    sesion_lucg: Session, cuenta_imile: uuid.UUID, monkeypatch: pytest.MonkeyPatch, situacion: SituacionCruce
 ) -> None:
     monkeypatch.setattr(medicion, "comparar", lambda *_: _solo(situacion))
 
@@ -399,8 +403,8 @@ def test_un_domingo_quieto_cuyo_reconteo_no_coincide_queda_por_explicar(
     guia, envio = llegada(s, cuenta_imile, antes)
     entrega_imile(s, envio, a_las(antes, 15))
     cubrir_los_dos(s, cuenta_imile, antes, D)
-    cubrir(s, cuenta_imile, TipoArchivo.LLEGADA, [(guia, a_las(antes, 8))], desde=antes)
-    cubrir(s, cuenta_imile, TipoArchivo.ENTREGAS, [(guia, a_las(antes, 15))], desde=antes)
+    cubrir(s, cuenta_imile, TipoArchivoCruce.LLEGADA, [(guia, a_las(antes, 8))], desde=antes)
+    cubrir(s, cuenta_imile, TipoArchivoCruce.ENTREGAS, [(guia, a_las(antes, 15))], desde=antes)
     reconteo_con(monkeypatch, envio, TotalReconteo.ENTREGADOS, TotalReconteo.PENDIENTES)
 
     medir(s, cuenta_imile)
@@ -493,7 +497,7 @@ def test_filas_ilegibles_repetidas_de_una_guia_y_una_sin_guia(
     )
     cubrir_los_dos(s, cuenta_imile)
     # Sin ninguna hora legible y cargado el día D: sus filas caen en D.
-    sembrar_archivo(s, cuenta_imile, TipoArchivo.ENTREGAS, [], cargado=a_las(D, 18), ilegibles=ilegibles)
+    sembrar_archivo(s, cuenta_imile, TipoArchivoCruce.ENTREGAS, [], cargado=a_las(D, 18), ilegibles=ilegibles)
 
     medir(s, cuenta_imile)
 
@@ -512,7 +516,7 @@ def test_un_archivo_sin_ninguna_hora_legible_sale_el_dia_en_que_se_cargo(
     sembrar_archivo(
         s,
         cuenta_imile,
-        TipoArchivo.ENTREGAS,
+        TipoArchivoCruce.ENTREGAS,
         [],
         cargado=a_las(D, 18),
         ilegibles=json.dumps([{"fila": 2, "guia": guia, "motivo": "HORA_ILEGIBLE"}]),
@@ -529,7 +533,7 @@ def test_barajar_las_diferencias_no_cambia_la_agrupacion() -> None:
         Diferencia(
             "G1",
             Concepto.ARCHIVO,
-            Situacion.FILA_ILEGIBLE,
+            SituacionCruce.FILA_ILEGIBLE,
             None,
             [{"archivo": "aa", "fila": fila, "motivo": "HORA_ILEGIBLE"}],
             None,
@@ -538,7 +542,9 @@ def test_barajar_las_diferencias_no_cambia_la_agrupacion() -> None:
         for fila in (10, 9, 9)
     ]
     sueltas.append(
-        Diferencia("G0", Concepto.ENTREGAS, Situacion.APP_SIN_ARCHIVO, envio, None, [{"estado": "E"}], None)
+        Diferencia(
+            "G0", Concepto.ENTREGAS, SituacionCruce.APP_SIN_ARCHIVO, envio, None, [{"estado": "E"}], None
+        )
     )
 
     esperado = agrupar(sueltas)
@@ -559,8 +565,8 @@ def test_importar_el_domingo_el_archivo_del_sabado_con_cargos_no_vuelve_operativ
     sabado = domingo - timedelta(days=1)
     guia = guia_unica()
     importar(cuenta_imile, [(guia, sabado)])
-    cubrir(s, cuenta_imile, TipoArchivo.LLEGADA, desde=sabado, hasta=domingo)
-    cubrir(s, cuenta_imile, TipoArchivo.ENTREGAS, desde=sabado, hasta=domingo)
+    cubrir(s, cuenta_imile, TipoArchivoCruce.LLEGADA, desde=sabado, hasta=domingo)
+    cubrir(s, cuenta_imile, TipoArchivoCruce.ENTREGAS, desde=sabado, hasta=domingo)
 
     generar_cargos_cuenta(s, cuenta_imile)  # deja la equivalencia PENDIENTE
     da = s.execute(
@@ -613,8 +619,8 @@ def test_lo_de_la_app_y_bodega_espera_luego_no_esta_y_luego_si(
     assert (resultado(s, cuenta_imile, hoy), filas(s, cuenta_imile, hoy)) == ("EN_ESPERA", [])
     en_espera = todas(s, cuenta_imile)
 
-    cubrir(s, cuenta_imile, TipoArchivo.LLEGADA, desde=antes, hasta=hoy)
-    cubrir(s, cuenta_imile, TipoArchivo.ENTREGAS, desde=antes, hasta=hoy)
+    cubrir(s, cuenta_imile, TipoArchivoCruce.LLEGADA, desde=antes, hasta=hoy)
+    cubrir(s, cuenta_imile, TipoArchivoCruce.ENTREGAS, desde=antes, hasta=hoy)
     medir(s, cuenta_imile, hoy)
     assert filas(s, cuenta_imile, hoy) == [
         (guia, "ENTREGAS", "APP_SIN_ARCHIVO"),
@@ -622,8 +628,8 @@ def test_lo_de_la_app_y_bodega_espera_luego_no_esta_y_luego_si(
     ]
     sin_traerlas = todas(s, cuenta_imile)
 
-    cubrir(s, cuenta_imile, TipoArchivo.LLEGADA, [(guia, a_las(antes, 8))], desde=antes, hasta=hoy)
-    cubrir(s, cuenta_imile, TipoArchivo.ENTREGAS, [(guia, a_las(hoy, 0))], desde=antes, hasta=hoy)
+    cubrir(s, cuenta_imile, TipoArchivoCruce.LLEGADA, [(guia, a_las(antes, 8))], desde=antes, hasta=hoy)
+    cubrir(s, cuenta_imile, TipoArchivoCruce.ENTREGAS, [(guia, a_las(hoy, 0))], desde=antes, hasta=hoy)
     medir(s, cuenta_imile, hoy)
 
     assert (resultado(s, cuenta_imile, hoy), filas(s, cuenta_imile, hoy)) == ("SIN_DIFERENCIAS", [])
@@ -666,8 +672,8 @@ def nueve_dias_y_medir_el_decimo(s: Session, cuenta: uuid.UUID, con_error: bool)
         )
     guia, envio = llegada(s, cuenta, D)
     entrega_imile(s, envio, a_las(D, 15))
-    cubrir(s, cuenta, TipoArchivo.LLEGADA, [(guia, a_las(D, 8))])
-    cubrir(s, cuenta, TipoArchivo.ENTREGAS, [(guia, a_las(D, 15))])
+    cubrir(s, cuenta, TipoArchivoCruce.LLEGADA, [(guia, a_las(D, 8))])
+    cubrir(s, cuenta, TipoArchivoCruce.ENTREGAS, [(guia, a_las(D, 15))])
     medir(s, cuenta)
     assert resultado(s, cuenta) == "SIN_DIFERENCIAS"
     return inicio

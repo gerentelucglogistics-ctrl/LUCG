@@ -21,7 +21,7 @@ from app.core import storage
 from app.core.config import get_settings
 from app.modules.conectores.imile.errores import ImportacionNoEncontrada
 from app.modules.cruce import lector
-from app.modules.cruce.tipos import Hecho, TipoArchivo, dia_de_ilegibles
+from app.modules.cruce.tipos import Hecho, TipoArchivoCruce, dia_de_ilegibles
 from app.modules.envios.plazos import BOGOTA
 from app.modules.reportes import diario
 
@@ -59,7 +59,7 @@ class Leido:
 
     cuenta_id: uuid.UUID
     dias: list[date]
-    tipo: TipoArchivo
+    tipo: TipoArchivoCruce
 
 
 def leer_archivo(s: Session, importacion_id: uuid.UUID) -> Leido:
@@ -72,7 +72,7 @@ def leer_archivo(s: Session, importacion_id: uuid.UUID) -> Leido:
     imp = s.execute(_IMPORTACION, {"i": importacion_id}).one_or_none()
     if imp is None:
         raise ImportacionNoEncontrada()
-    nada = Leido(imp.cuenta_id, [], TipoArchivo(imp.tipo))
+    nada = Leido(imp.cuenta_id, [], TipoArchivoCruce(imp.tipo))
     if imp.estado not in _TERMINADAS:
         return nada
     previo = s.execute(_ULTIMO_INTENTO, {"i": importacion_id}).one_or_none()
@@ -87,7 +87,7 @@ def leer_archivo(s: Session, importacion_id: uuid.UUID) -> Leido:
             con_ilegibles=previo.con_ilegibles,
             cargado_en=imp.creado_en,
         )
-        return Leido(imp.cuenta_id, dias, TipoArchivo(previo.tipo))
+        return Leido(imp.cuenta_id, dias, TipoArchivoCruce(previo.tipo))
     intento = 1 if previo is None else previo.intento + 1
     if intento > MAX_INTENTOS:
         return nada

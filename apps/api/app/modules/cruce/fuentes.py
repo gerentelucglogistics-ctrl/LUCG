@@ -20,7 +20,7 @@ from app.modules.cruce.comparacion import (
     RegistrosPropios,
     Visto,
 )
-from app.modules.cruce.tipos import FilaIlegible, TipoArchivo
+from app.modules.cruce.tipos import FilaIlegible, TipoArchivoCruce
 from app.modules.envios.consulta import ES_ENTREGA_DE_CONFLICTO_SQL
 from app.modules.envios.esquemas import CLAVE_SERVIDOR
 from app.modules.envios.estados import TERMINALES, ActorTipo, EstadoOperativo, TipoEvento
@@ -83,12 +83,12 @@ def archivos_del_dia(s: Session, cuenta_id: uuid.UUID, dia: date) -> ArchivosDel
     """La primera llegada y la primera entrega de cada guía, los originales que se pudieron leer (rangos y
     filas ilegibles) y cuántos hechos son de `dia`."""
     cuenta = {"cuenta": cuenta_id}
-    primeras: dict[str, dict[str, datetime]] = {t: {} for t in TipoArchivo}
+    primeras: dict[str, dict[str, datetime]] = {t: {} for t in TipoArchivoCruce}
     for f in s.execute(_PRIMERAS, cuenta):
         primeras[f.tipo][f.guia] = f.hora
     archivos = tuple(
         ArchivoCargado(
-            TipoArchivo(f.tipo),
+            TipoArchivoCruce(f.tipo),
             f.sha256,
             f.cargado_en,
             f.primer_dia,
@@ -98,7 +98,9 @@ def archivos_del_dia(s: Session, cuenta_id: uuid.UUID, dia: date) -> ArchivosDel
         for f in s.execute(_ARCHIVOS, cuenta)
     )
     hechos = s.execute(_HECHOS_DEL_DIA, {**cuenta, "dia": dia}).scalar_one()
-    return ArchivosDelDia(primeras[TipoArchivo.LLEGADA], primeras[TipoArchivo.ENTREGAS], archivos, hechos)
+    return ArchivosDelDia(
+        primeras[TipoArchivoCruce.LLEGADA], primeras[TipoArchivoCruce.ENTREGAS], archivos, hechos
+    )
 
 
 # --- eventos del día ------------------------------------------------------------------------------------
