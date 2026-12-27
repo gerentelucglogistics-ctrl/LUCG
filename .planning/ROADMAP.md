@@ -1082,12 +1082,12 @@ Plans:
 
   Compuerta del hito H4, **sin marcar al cerrar esta fase**: diez días reales de conciliación sin diferencias; MVP en prod. No frena H5 (D-20).
 
-**Plans**: 30 planes en 17 olas
+**Plans**: 3/30 planes ejecutados, en 17 olas
 Plans:
 **Wave 1**
-- [ ] 04.4-01-PLAN.md — (ola 1) [BLOCKING] migraciones 0032 (cruce) y 0033 (rol de copias), RLS y tipos
-- [ ] 04.4-02-PLAN.md — (ola 1) ADR-038 y ADR-039, términos, permisos y notas legales
-- [ ] 04.4-03-PLAN.md — (ola 1) comprobaciones tempranas en dev: rol, vía de escritura, clave de Storage, red y Railway
+- [x] 04.4-01-PLAN.md — (ola 1) [BLOCKING] migraciones 0032 (cruce) y 0033 (rol de copias), RLS y tipos
+- [x] 04.4-02-PLAN.md — (ola 1) ADR-038 y ADR-039, términos, permisos y notas legales
+- [x] 04.4-03-PLAN.md — (ola 1) comprobaciones tempranas en dev: rol, vía de escritura, clave de Storage, red y Railway
 
 **Wave 2** *(blocked on Wave 1 completion)*
 - [ ] 04.4-04-PLAN.md — (ola 2) tajada trazadora: las entregas de un archivo, cruzadas y visibles en la consola
