@@ -26,7 +26,7 @@ jobs:
     steps:
       - name: Confirmación manual
         run: |
-          echo "Supabase Free no tiene respaldos automáticos (D-04); prod no tiene datos reales hasta H4."
+          echo "Con plan gratuito de Supabase la única copia es la de docs/runbooks/copias.md."
           echo "Aprobar solo si el PR dev -> main corresponde al cierre de una fase verificada en dev (ADR-013)."
       # Historia completa: set-commits busca el SHA de la release anterior.
       - uses: actions/checkout@v7
@@ -46,6 +46,12 @@ jobs:
           railway variables --service worker --set "APP_VERSION=${GITHUB_SHA}" --skip-deploys
           railway up apps/api --path-as-root --service api --ci
           railway up apps/api --path-as-root --service worker --ci
+      # Solo con RESPALDO_ACTIVO, que se crea cuando el servicio ya existe y tiene credenciales (docs/runbooks/copias.md).
+      - name: Desplegar copias (Railway)
+        if: vars.RESPALDO_ACTIVO == '1'
+        env:
+          RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
+        run: railway up respaldo --path-as-root --service respaldo --ci
       - name: Esperar versión desplegada
         run: |
           [ -n "$API_URL" ] || { echo "API_URL_PROD vacía"; exit 1; }
