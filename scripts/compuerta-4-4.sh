@@ -27,12 +27,13 @@ set -euo pipefail
 
 YO=compuerta-4-4
 fallo() { echo "$YO: $1" >&2; exit "${2:-1}"; }
-prohibido() { fallo "destino no permitido: $1" 3; }
+# prohibido, minusculas, host_de y las comprobaciones de destino.
+# shellcheck source=lib/destino.sh
+source "$(dirname "${BASH_SOURCE[0]}")/lib/destino.sh"
 uso() {
   echo "uso: bash scripts/compuerta-4-4.sh dev|local <preparar|arranque|dias|cierre|todo|jornada|contraste> <carpeta-de-salida>" >&2
   exit 2
 }
-minusculas() { printf '%s' "$1" | tr '[:upper:]' '[:lower:]'; }
 
 # Antes que nada: ni una llamada si algo dice «prod» (T-4.4-51).
 for a in "$@"; do
@@ -79,15 +80,6 @@ fi
 llavero() { security find-generic-password -s "$1" -w 2>/dev/null; }
 cuenta_llavero() { security find-generic-password -s "$1" 2>/dev/null | sed -n 's/^ *"acct"<blob>="\(.*\)"$/\1/p'; }
 variable() { gh variable get "$1" 2>/dev/null; }
-variable_dev() { gh variable get "$1" --env dev 2>/dev/null; }
-
-# Host de una URL (sin esquema, ruta ni puerto), en minúsculas; vacío si trae usuario.
-host_de() {
-  local resto="${1#*://}"
-  resto="${resto%%[/?#]*}"
-  [[ "$resto" != *@* ]] || return 0
-  minusculas "${resto%%:*}"
-}
 
 # desde_llavero ENTRADA VAR_USUARIO VAR_CLAVE
 desde_llavero() {
@@ -105,20 +97,14 @@ exigir_variables() {
 }
 
 entorno_local() {
-  local u
   BASE_URL_WEB="${BASE_URL_WEB:-http://localhost:5173}"
   BASE_URL_API="${BASE_URL_API:-http://localhost:8000}"
   BASE_URL_DRIVER="${BASE_URL_DRIVER:-http://localhost:5174}"
   exigir_variables E2E_SUPABASE_URL E2E_SUPABASE_PUBLISHABLE_KEY
-  for u in "$BASE_URL_WEB" "$BASE_URL_API" "$BASE_URL_DRIVER" "$E2E_SUPABASE_URL"; do
-    case "$(host_de "$u")" in localhost|127.0.0.1) ;; *) prohibido "en local las URL son de esta máquina" ;; esac
-  done
-  # El puerto distingue el Supabase de LUCG (supabase/config.toml) del de otro proyecto en la misma máquina.
-  [[ "$E2E_SUPABASE_URL" =~ ^http://(localhost|127\.0\.0\.1):55321/?$ ]] || prohibido "el Supabase local de LUCG usa el puerto 55321"
+  exigir_destino_local "$E2E_SUPABASE_URL" "$BASE_URL_WEB" "$BASE_URL_API" "$BASE_URL_DRIVER"
 }
 
 entorno_dev() {
-  local u ref
   E2E_USER_ADMIN="${E2E_USER_ADMIN:-$(de_env_dev E2E_USER_ADMIN || true)}"
   E2E_PASS_ADMIN="${E2E_PASS_ADMIN:-$(de_env_dev E2E_PASS_ADMIN || true)}"
   desde_llavero lucg-dev-simulacro-coordinador E2E_USER_COORDINADOR E2E_PASS_COORDINADOR
@@ -131,15 +117,9 @@ entorno_dev() {
   VERCEL_BYPASS_DRIVER="$(llavero vercel-bypass-driver || true)"
   export VERCEL_BYPASS_WEB VERCEL_BYPASS_DRIVER
   exigir_variables BASE_URL_WEB BASE_URL_DRIVER BASE_URL_API E2E_SUPABASE_URL E2E_SUPABASE_PUBLISHABLE_KEY
-  # Se mira el host completo, no un «-dev.» en cualquier parte.
-  for u in "$BASE_URL_WEB" "$BASE_URL_DRIVER" "$BASE_URL_API"; do
-    [[ "$u" == https://* && "$(host_de "$u")" =~ ^[a-z0-9-]+-dev\.lucglogistics\.com$ ]] ||
-      prohibido "una URL de la web, del driver o de la API no es de dev"
-  done
-  ref="$(minusculas "$(variable_dev SUPABASE_PROJECT_REF || true)")"
-  [[ "$ref" =~ ^[a-z0-9]+$ ]] || fallo "falta SUPABASE_PROJECT_REF del entorno dev"
-  [[ "$E2E_SUPABASE_URL" == https://* && "$(host_de "$E2E_SUPABASE_URL")" == "${ref}.supabase.co" ]] ||
-    prohibido "E2E_SUPABASE_URL no es el proyecto de Supabase de dev"
+  exigir_hosts_dev "una URL de la web, del driver o de la API no es de dev" \
+    "$BASE_URL_WEB" "$BASE_URL_DRIVER" "$BASE_URL_API"
+  exigir_supabase_dev "$E2E_SUPABASE_URL" E2E_SUPABASE_URL
 }
 
 "entorno_${ENTORNO}"

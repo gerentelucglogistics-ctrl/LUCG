@@ -15,14 +15,18 @@
 # Con --usuarios crea además los usuarios de práctica por rol y liga cada repartidor a su ficha: SUPABASE_SECRET_KEY,
 #   PRACTICA_USER_COORDINADOR, PRACTICA_PASS_COORDINADOR, PRACTICA_USER_BODEGA, PRACTICA_PASS_BODEGA,
 #   PRACTICA_USER_REPARTIDOR_1, PRACTICA_PASS_REPARTIDOR_1 y, opcionales, los _2 a _4.
+# Destinos (los de compuerta-4-4.sh, en lib/destino.sh), comprobados antes de enviar nada: en dev, API_URL es https y
+#   <algo>-dev.lucglogistics.com y SUPABASE_URL es el proyecto de dev (variable SUPABASE_PROJECT_REF del entorno dev en
+#   GitHub: hace falta la CLI de GitHub con sesión); en local, esta máquina y el Supabase en el puerto 55321.
 # Nunca imprime correos, claves, tokens ni cuerpos de respuesta.
 # Salida: 0 lista, 1 fallo, 2 uso, 3 destino no permitido.
 set -euo pipefail
 
 uso() { echo "uso: $0 dev|local <carpeta fuera del repo> [--usuarios]" >&2; exit 2; }
 fallo() { echo "$1" >&2; exit 1; }
-prohibido() { echo "destino no permitido: $1" >&2; exit 3; }
-minusculas() { printf '%s' "$1" | tr '[:upper:]' '[:lower:]'; }
+# prohibido, minusculas, host_de y las comprobaciones de destino.
+# shellcheck source=lib/destino.sh
+source "$(dirname "${BASH_SOURCE[0]}")/lib/destino.sh"
 
 for arg in "$@"; do
   [[ "$(minusculas "$arg")" != *prod* ]] || prohibido "un argumento dice «prod»"
@@ -49,30 +53,15 @@ for var in API_URL SUPABASE_URL SUPABASE_PUBLISHABLE_KEY E2E_USER_ADMIN E2E_PASS
   [ -n "${!var:-}" ] || fallo "falta ${var}"
 done
 
-# Lista blanca de destinos (T-4.4-25): en local solo esta máquina; en dev la API dice «dev» y nada dice «prod».
-host_de() {
-  local h
-  h=$(minusculas "$1")
-  h=${h#*://}
-  h=${h%%/*}
-  h=${h%%\?*}
-  [[ "$h" != *@* ]] || prohibido "una URL trae usuario"
-  printf '%s' "${h%%:*}"
-}
+# Lista blanca de destinos (T-4.4-25): antes de la primera llamada y de enviar la clave a ningún sitio.
 for url in "$API_URL" "$SUPABASE_URL"; do
   [[ "$(minusculas "$url")" != *prod* ]] || prohibido "una URL dice «prod»"
-  host=$(host_de "$url")
-  [ "$host" != "api.lucglogistics.com" ] || prohibido "el host es el de prod"
-  if [ "$ENTORNO" = "local" ]; then
-    case "$host" in localhost|127.0.0.1) ;; *) prohibido "en local las URL son de esta máquina" ;; esac
-  fi
 done
-# El puerto distingue el Supabase de LUCG (supabase/config.toml) del de otro proyecto en la misma máquina.
 if [ "$ENTORNO" = "local" ]; then
-  [[ "$SUPABASE_URL" =~ ^http://(localhost|127\.0\.0\.1):55321/?$ ]] || prohibido "el Supabase local de LUCG usa el puerto 55321"
-fi
-if [ "$ENTORNO" = "dev" ]; then
-  [[ "$(minusculas "$API_URL")" == *dev* ]] || prohibido "la URL de la API no es de dev"
+  exigir_destino_local "$SUPABASE_URL" "$API_URL"
+else
+  exigir_hosts_dev "la URL de la API no es de dev" "$API_URL"
+  exigir_supabase_dev "$SUPABASE_URL" SUPABASE_URL
 fi
 
 if [ -n "$USUARIOS" ]; then

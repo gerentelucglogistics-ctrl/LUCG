@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Regresión de scripts/sembrar-practica.sh y scripts/practica/libros_imile.py (D-02, D-12 de 4.4). Sin red: un `curl` falso
 # antepuesto al PATH guarda en disco lo que se crea (cuenta, repartidores, vehículo, importaciones, usuarios) y registra
-# cada llamada; `date` y `node` también son falsos. El generador de Excel es el de verdad (con `uv run` de apps/api).
+# cada llamada; `date`, `node` y `gh` también son falsos. El generador de Excel es el de verdad (con `uv run` de apps/api).
 # Cada caso corre en un directorio vacío: no hay .env.dev que cargar.
 set -uo pipefail
 cd "$(dirname "$0")/../.."
@@ -90,7 +90,14 @@ cat > "$tmp/bin/node" <<'FALSO'
 #!/usr/bin/env bash
 printf 'PDF falso\n' > "$3"
 FALSO
-chmod +x "$tmp/bin/curl" "$tmp/bin/date" "$tmp/bin/node"
+# `gh` falso: solo conoce la referencia del proyecto de Supabase del entorno dev.
+cat > "$tmp/bin/gh" <<'FALSO'
+#!/usr/bin/env bash
+[ "$*" = "variable get SUPABASE_PROJECT_REF --env dev" ] || exit 1
+[ -n "${FALSO_REF-refdevfalso}" ] || exit 1
+echo "${FALSO_REF-refdevfalso}"
+FALSO
+chmod +x "$tmp/bin/curl" "$tmp/bin/date" "$tmp/bin/node" "$tmp/bin/gh"
 
 fallos=0
 total=0
@@ -151,7 +158,34 @@ correr SUPABASE_URL="http://127.0.0.1:54321" -- local "$SALIDA"; espera "Supabas
 sin_llamadas "Supabase local de otro proyecto"
 correr -- staging "$SALIDA"; espera "entorno desconocido" 2 $?; sin_llamadas "entorno desconocido"
 
+# --- en dev, solo los destinos de la lista blanca (los de compuerta-4-4.sh) -------------------------------------------
+API_DEV="https://api-dev.lucglogistics.com"
+SUPA_DEV="https://refdevfalso.supabase.co"
+# rechaza_dev DESCRIPCION API_URL SUPABASE_URL
+rechaza_dev() {
+  reiniciar
+  correr API_URL="$2" SUPABASE_URL="$3" -- dev "$SALIDA"; espera "$1" 3 $?; sin_llamadas "$1"
+  if grep -qF refdevfalso "$tmp/out"; then fallar "$1: imprimió la referencia del proyecto"; fi
+}
+rechaza_dev "API ajena con dev en el nombre" "https://algo-dev.ejemplo.com" "$SUPA_DEV"
+rechaza_dev "API con el dominio de dev como prefijo" "$API_DEV.ejemplo.com" "$SUPA_DEV"
+rechaza_dev "API con dev solo en la ruta" "https://api.ejemplo.com/api-dev.lucglogistics.com" "$SUPA_DEV"
+rechaza_dev "API de dev sin https" "http://api-dev.lucglogistics.com" "$SUPA_DEV"
+rechaza_dev "API con usuario en el host" "https://api-dev.lucglogistics.com@ejemplo.com" "$SUPA_DEV"
+rechaza_dev "Supabase de otro proyecto" "$API_DEV" "https://otroproyecto.supabase.co"
+rechaza_dev "Supabase de dev como prefijo" "$API_DEV" "$SUPA_DEV.ejemplo.com"
+rechaza_dev "Supabase con usuario en el host" "$API_DEV" "https://usuario@refdevfalso.supabase.co"
+rechaza_dev "Supabase de dev sin https" "$API_DEV" "http://refdevfalso.supabase.co"
+reiniciar
+correr FALSO_REF= API_URL="$API_DEV" SUPABASE_URL="$SUPA_DEV" -- dev "$SALIDA"; espera "sin la referencia de dev" 1 $?
+sin_llamadas "sin la referencia de dev"
+reiniciar
+correr API_URL="$API_DEV" SUPABASE_URL="$SUPA_DEV/" -- dev "$SALIDA"; espera "destinos de dev" 0 $?
+[ "$(lineas cuentas)" = 1 ] || fallar "destinos de dev: no sembró"
+if grep -qv -e "^$API_DEV/" -e "^$SUPA_DEV/" "$tmp/estado/urls"; then fallar "destinos de dev: llamó a otro host"; fi
+
 # --- uso -------------------------------------------------------------------------------------------------------------
+reiniciar
 correr -- local; espera "sin carpeta" 2 $?; sin_llamadas "sin carpeta"
 correr -- local "$RAIZ/salida-practica-en-el-repo"; espera "carpeta dentro del repo" 1 $?
 sin_llamadas "carpeta dentro del repo"
