@@ -95,3 +95,37 @@ después, no quedó ninguna fila de la siembra (cuenta, guías, hechos ni difere
 
 **No medido:** dev; una cuenta con varios meses anteriores a los dos cargados; el peso de la carga sobre la API a la vez.
 
+## Restauración local
+
+2026-12-27, plan 04.4-12. Todo en local, en esta Mac. Es el ensayo del script; el de D-19 con una copia de dev lo hace el
+plan 28.
+
+**Cómo.** La base de trabajo (55322) solo se leyó: se copió con la imagen `lucg-respaldo:prueba` (usuario `postgres`, sin
+tocar roles) para dos llaves de prueba. Como no se conoce la contraseña de ningún usuario de esa base, el ingreso se probó
+con un **origen desechable**: una pila propia restaurada de esa copia, con un usuario de prueba nuevo, copiada otra vez con
+la misma imagen y el rol `lucg_respaldo`. Esa segunda copia se restauró dos veces, una con cada llave.
+
+| Comprobación | Llave 1 | Llave 2 |
+|---|---|---|
+| Filas por tabla contra las del volcado | ok, 83 tablas y 168.207 filas | ok, iguales |
+| Envíos / eventos | ok, 4.752 / 7.413, los de la base de trabajo | ok, 4.752 / 7.413 |
+| Última migración | ok, `20261228000100` | ok |
+| `lucg_api` usa el esquema `app` | ok | ok |
+| Trigger `t_sincronizar_usuario` | ok | ok |
+| RLS en `app` | ok, 75 de 75 | ok, 75 de 75 |
+| Archivos pendientes | ok, ninguno | ok, ninguno |
+| Archivos (cantidad y tamaño) | ok, 443 de 443, 11.442.631 bytes | ok, igual |
+| Ingreso del usuario de prueba | ok | ok |
+| Usuario nuevo queda en `app.usuarios` | ok | ok |
+| API de la rama: `/health` con `rol_db = lucg_api` y `/yo` | ok | ok |
+| Código de salida | 0 | 0 |
+
+Tiempo total: 27 s (cada restauración; 9 s son levantar la pila y 9 s subir los archivos).
+
+- La restauración directa de la copia de la base de trabajo dio los mismos conteos (168.201 filas: el origen suma las de sus
+  dos usuarios de prueba) y los mismos 443 archivos; lo único sin probar ahí fue el ingreso, y el script salió con código 1.
+- Fallo provocado a mitad (un archivo que se descifra y no es un volcado): código 1, sin pila, volúmenes ni temporales, y
+  las pilas de los otros proyectos siguieron en marcha.
+- Tras cada corrida: sin contenedores ni volúmenes `lucg-restauracion`, sin carpetas temporales y el puerto 57800 libre.
+- **No probado:** una copia de dev o alojada (su esquema `auth` puede ser más nuevo que el local); `rezagados/`, marcas
+  pendientes y un tamaño distinto con datos reales (solo en la prueba con falsos).
