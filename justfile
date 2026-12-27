@@ -202,7 +202,7 @@ promover-prod titulo:
 fusionar-dev pr:
 	./scripts/fusionar-dev.sh {{pr}}
 
-# Pruebas de scripts (guardia, compuerta, fusionar-dev, clasificar-cambios, registro, artefactos, provisión y siembra de usuarios, workflow de usuarios, dominio, legal, glosario, importar-dev, contrato de API)
+# Pruebas de scripts (guardia, compuerta, fusionar-dev, clasificar-cambios, registro, artefactos, provisión y siembra de usuarios, workflow de usuarios, dominio, legal, glosario, importar-dev, contrato de API, copias)
 test-scripts:
 	bash scripts/tests/guardia.test.sh
 	bash scripts/tests/compuerta.test.sh
@@ -225,6 +225,7 @@ test-scripts:
 	bash scripts/tests/acta-legal.test.sh
 	bash scripts/tests/importar-dev.test.sh
 	bash scripts/tests/contrato-api.test.sh
+	bash scripts/tests/respaldo.test.sh
 
 # Auditoría de solo lectura de GitHub (entornos, bot, dev, main)
 auditar-github:

@@ -156,7 +156,7 @@ jobs:
         run: bash scripts/tests/sin-prototipo.test.sh
 
   guardia:
-    # Check requerido de dev (D-07): pruebas de la guardia, la compuerta, fusionar-dev, clasificador de cambios, registro cerrado, artefactos, coherencia del dominio, legal, glosario y contrato de API. Sin secretos.
+    # Check requerido de dev (D-07): pruebas de la guardia, la compuerta, fusionar-dev, clasificador de cambios, registro cerrado, artefactos, coherencia del dominio, legal, glosario, contrato de API y trabajo de copias (con falsos). Sin secretos.
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -183,6 +183,7 @@ jobs:
           bash scripts/tests/acta-legal.test.sh
           bash scripts/tests/importar-dev.test.sh
           bash scripts/tests/contrato-api.test.sh
+          bash scripts/tests/respaldo.test.sh
 
   e2e-preview:
     # Check exigido por fusionar-dev.sh (D-14); no es requerido por la protección de dev.
