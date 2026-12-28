@@ -803,14 +803,14 @@ isOneToOne: false
                   ]
                 },"envios": {
                   Row: {
-                    "actualizado_en": string,"creado_en": string,"cuenta_id": string,"custodia_id": string | null,"custodia_tipo": Database["app"]['Enums']["tipo_custodia"],"datos_incompletos": boolean,"destinatario": NonNullable<Json>,"direccion": string | null,"estado_facturacion": Database["app"]['Enums']["estado_facturacion"],"estado_operativo": Database["app"]['Enums']["estado_operativo"],"estado_recaudo": Database["app"]['Enums']["estado_recaudo"],"fecha_limite": string | null,"guia_lucg": string,"id": string,"marcas": (string)[],"monto_recaudo": number | null,"municipio_codigo": string | null,"remitente": NonNullable<Json>,"servicio": string | null,"valor_declarado": number | null,"zona_id": string | null
+                    "actualizado_en": string,"creado_en": string,"cuenta_id": string,"custodia_id": string | null,"custodia_tipo": Database["app"]['Enums']["tipo_custodia"],"datos_incompletos": boolean,"destinatario": NonNullable<Json>,"direccion": string | null,"estado_facturacion": Database["app"]['Enums']["estado_facturacion"],"estado_operativo": Database["app"]['Enums']["estado_operativo"],"estado_recaudo": Database["app"]['Enums']["estado_recaudo"],"fecha_limite": string | null,"guia_lucg": string,"id": string,"marcas": (string)[],"monto_recaudo": number | null,"municipio_codigo": string | null,"peso_kg": number | null,"remitente": NonNullable<Json>,"servicio": string | null,"valor_declarado": number | null,"zona_id": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "actualizado_en"?: string,"creado_en"?: string,"cuenta_id": string,"custodia_id"?: string | null,"custodia_tipo"?: Database["app"]['Enums']["tipo_custodia"],"datos_incompletos"?: boolean,"destinatario"?: NonNullable<Json>,"direccion"?: string | null,"estado_facturacion"?: Database["app"]['Enums']["estado_facturacion"],"estado_operativo"?: Database["app"]['Enums']["estado_operativo"],"estado_recaudo"?: Database["app"]['Enums']["estado_recaudo"],"fecha_limite"?: string | null,"guia_lucg"?: string,"id"?: string,"marcas"?: (string)[],"monto_recaudo"?: number | null,"municipio_codigo"?: string | null,"remitente"?: NonNullable<Json>,"servicio"?: string | null,"valor_declarado"?: number | null,"zona_id"?: string | null
+                    "actualizado_en"?: string,"creado_en"?: string,"cuenta_id": string,"custodia_id"?: string | null,"custodia_tipo"?: Database["app"]['Enums']["tipo_custodia"],"datos_incompletos"?: boolean,"destinatario"?: NonNullable<Json>,"direccion"?: string | null,"estado_facturacion"?: Database["app"]['Enums']["estado_facturacion"],"estado_operativo"?: Database["app"]['Enums']["estado_operativo"],"estado_recaudo"?: Database["app"]['Enums']["estado_recaudo"],"fecha_limite"?: string | null,"guia_lucg"?: string,"id"?: string,"marcas"?: (string)[],"monto_recaudo"?: number | null,"municipio_codigo"?: string | null,"peso_kg"?: number | null,"remitente"?: NonNullable<Json>,"servicio"?: string | null,"valor_declarado"?: number | null,"zona_id"?: string | null
                   }
                   Update: {
-                    "actualizado_en"?: string,"creado_en"?: string,"cuenta_id"?: string,"custodia_id"?: string | null,"custodia_tipo"?: Database["app"]['Enums']["tipo_custodia"],"datos_incompletos"?: boolean,"destinatario"?: NonNullable<Json>,"direccion"?: string | null,"estado_facturacion"?: Database["app"]['Enums']["estado_facturacion"],"estado_operativo"?: Database["app"]['Enums']["estado_operativo"],"estado_recaudo"?: Database["app"]['Enums']["estado_recaudo"],"fecha_limite"?: string | null,"guia_lucg"?: string,"id"?: string,"marcas"?: (string)[],"monto_recaudo"?: number | null,"municipio_codigo"?: string | null,"remitente"?: NonNullable<Json>,"servicio"?: string | null,"valor_declarado"?: number | null,"zona_id"?: string | null
+                    "actualizado_en"?: string,"creado_en"?: string,"cuenta_id"?: string,"custodia_id"?: string | null,"custodia_tipo"?: Database["app"]['Enums']["tipo_custodia"],"datos_incompletos"?: boolean,"destinatario"?: NonNullable<Json>,"direccion"?: string | null,"estado_facturacion"?: Database["app"]['Enums']["estado_facturacion"],"estado_operativo"?: Database["app"]['Enums']["estado_operativo"],"estado_recaudo"?: Database["app"]['Enums']["estado_recaudo"],"fecha_limite"?: string | null,"guia_lucg"?: string,"id"?: string,"marcas"?: (string)[],"monto_recaudo"?: number | null,"municipio_codigo"?: string | null,"peso_kg"?: number | null,"remitente"?: NonNullable<Json>,"servicio"?: string | null,"valor_declarado"?: number | null,"zona_id"?: string | null
                   }
                   Relationships: [
                     {
@@ -824,6 +824,12 @@ isOneToOne: false
       columns: ["municipio_codigo"]
 isOneToOne: false
       referencedRelation: "municipios"
+      referencedColumns: ["codigo"]
+    },{
+      foreignKeyName: "envios_servicio_fk"
+      columns: ["servicio"]
+isOneToOne: false
+      referencedRelation: "servicios"
       referencedColumns: ["codigo"]
     },{
       foreignKeyName: "envios_zona_id_fkey"
@@ -1123,14 +1129,14 @@ isOneToOne: false
                   ]
                 },"lista_facturable_envios": {
                   Row: {
-                    "clase": string,"cuenta_id": string,"envio_id": string,"hecho_en": string,"id": string,"lista_id": string
+                    "clase": string,"cobrado": boolean,"cuenta_id": string,"envio_id": string,"hecho_en": string,"id": string,"lista_id": string,"valor": number | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "clase": string,"cuenta_id": string,"envio_id": string,"hecho_en": string,"id"?: string,"lista_id": string
+                    "clase": string,"cobrado"?: never,"cuenta_id": string,"envio_id": string,"hecho_en": string,"id"?: string,"lista_id": string,"valor"?: number | null
                   }
                   Update: {
-                    "clase"?: string,"cuenta_id"?: string,"envio_id"?: string,"hecho_en"?: string,"id"?: string,"lista_id"?: string
+                    "clase"?: string,"cobrado"?: never,"cuenta_id"?: string,"envio_id"?: string,"hecho_en"?: string,"id"?: string,"lista_id"?: string,"valor"?: number | null
                   }
                   Relationships: [
                     {
@@ -1351,6 +1357,32 @@ isOneToOne: false
                   Relationships: [
                     
                   ]
+                },"pesos_envio": {
+                  Row: {
+                    "actor_id": string | null,"anterior": number | null,"creado_en": string,"cuenta_id": string,"envio_id": string,"id": string,"nuevo": number,"origen": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "actor_id"?: string | null,"anterior"?: number | null,"creado_en"?: string,"cuenta_id": string,"envio_id": string,"id"?: string,"nuevo": number,"origen": string
+                  }
+                  Update: {
+                    "actor_id"?: string | null,"anterior"?: number | null,"creado_en"?: string,"cuenta_id"?: string,"envio_id"?: string,"id"?: string,"nuevo"?: number,"origen"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "pesos_envio_cuenta_id_fkey"
+      columns: ["cuenta_id"]
+isOneToOne: false
+      referencedRelation: "cuentas"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "pesos_envio_envio_id_fkey"
+      columns: ["envio_id"]
+isOneToOne: false
+      referencedRelation: "envios"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"pqr": {
                   Row: {
                     "actualizado_en": string,"canal": string,"cerrada_en": string | null,"clase": string,"correo": string | null,"creado_en": string,"cuenta_id": string | null,"descripcion": string,"envio_id": string | null,"estado": string,"id": string,"inicio_plazo": string,"motivo_reclamo": string | null,"nombre": string,"numero": number,"plazo_habiles": number,"recibida_en": string,"registrado_por": string,"relacion": string,"responsable_id": string | null,"telefono": string | null,"valor_declarado": number | null,"vence_en": string,"version": number
@@ -1418,6 +1450,70 @@ isOneToOne: false
       columns: ["pqr_id"]
 isOneToOne: false
       referencedRelation: "pqr"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"precios_envio": {
+                  Row: {
+                    "asignada_a_mano": boolean,"base": number | null,"bulto_adicional": number | null,"bultos": number | null,"bultos_adicionales": number | null,"calculado_en": string,"cuenta_id": string,"devolucion": number | null,"envio_id": string,"fecha_aceptacion": string | null,"fecha_provisional": boolean,"kilo_adicional": number | null,"kilos_adicionales": number | null,"kilos_incluidos": number | null,"motivo": string | null,"peso_kg": number | null,"sin_peso": boolean,"situacion_precio": string,"tarifa_id": string | null,"total": number | null,"valores_id": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "asignada_a_mano"?: boolean,"base"?: number | null,"bulto_adicional"?: number | null,"bultos"?: number | null,"bultos_adicionales"?: number | null,"calculado_en"?: string,"cuenta_id": string,"devolucion"?: number | null,"envio_id": string,"fecha_aceptacion"?: string | null,"fecha_provisional"?: boolean,"kilo_adicional"?: number | null,"kilos_adicionales"?: number | null,"kilos_incluidos"?: number | null,"motivo"?: string | null,"peso_kg"?: number | null,"sin_peso"?: boolean,"situacion_precio": string,"tarifa_id"?: string | null,"total"?: number | null,"valores_id"?: string | null
+                  }
+                  Update: {
+                    "asignada_a_mano"?: boolean,"base"?: number | null,"bulto_adicional"?: number | null,"bultos"?: number | null,"bultos_adicionales"?: number | null,"calculado_en"?: string,"cuenta_id"?: string,"devolucion"?: number | null,"envio_id"?: string,"fecha_aceptacion"?: string | null,"fecha_provisional"?: boolean,"kilo_adicional"?: number | null,"kilos_adicionales"?: number | null,"kilos_incluidos"?: number | null,"motivo"?: string | null,"peso_kg"?: number | null,"sin_peso"?: boolean,"situacion_precio"?: string,"tarifa_id"?: string | null,"total"?: number | null,"valores_id"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "precios_envio_cuenta_id_fkey"
+      columns: ["cuenta_id"]
+isOneToOne: false
+      referencedRelation: "cuentas"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "precios_envio_envio_id_fkey"
+      columns: ["envio_id"]
+isOneToOne: true
+      referencedRelation: "envios"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "precios_envio_tarifa_id_fkey"
+      columns: ["tarifa_id"]
+isOneToOne: false
+      referencedRelation: "tarifas_cuenta"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "precios_envio_valores_id_fkey"
+      columns: ["valores_id"]
+isOneToOne: false
+      referencedRelation: "tarifa_valores"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"precios_envio_historial": {
+                  Row: {
+                    "actor_id": string | null,"antes": Json | null,"causa": string,"creado_en": string,"cuenta_id": string,"despues": NonNullable<Json>,"envio_id": string,"id": string,"motivo": string | null,"revision_id": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "actor_id"?: string | null,"antes"?: Json | null,"causa": string,"creado_en"?: string,"cuenta_id": string,"despues": NonNullable<Json>,"envio_id": string,"id"?: string,"motivo"?: string | null,"revision_id"?: string | null
+                  }
+                  Update: {
+                    "actor_id"?: string | null,"antes"?: Json | null,"causa"?: string,"creado_en"?: string,"cuenta_id"?: string,"despues"?: NonNullable<Json>,"envio_id"?: string,"id"?: string,"motivo"?: string | null,"revision_id"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "precios_envio_historial_precio"
+      columns: ["envio_id","cuenta_id"]
+isOneToOne: false
+      referencedRelation: "precios_envio"
+      referencedColumns: ["envio_id","cuenta_id"]
+    },{
+      foreignKeyName: "precios_envio_historial_revision_id_fkey"
+      columns: ["revision_id"]
+isOneToOne: false
+      referencedRelation: "tarifa_revisiones"
       referencedColumns: ["id"]
     }
                   ]
@@ -1802,6 +1898,122 @@ isOneToOne: false
                   }
                   Relationships: [
                     
+                  ]
+                },"servicios": {
+                  Row: {
+                    "activo": boolean,"codigo": string,"nombre": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "activo"?: boolean,"codigo": string,"nombre": string
+                  }
+                  Update: {
+                    "activo"?: boolean,"codigo"?: string,"nombre"?: string
+                  }
+                  Relationships: [
+                    
+                  ]
+                },"tarifa_revisiones": {
+                  Row: {
+                    "creado_en": string,"creado_por": string,"cuenta_id": string | null,"envios_cambiados": number,"id": string,"motivo": string | null,"numero": number,"tarifa_id": string,"tipo": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "creado_en"?: string,"creado_por": string,"cuenta_id"?: string | null,"envios_cambiados"?: number,"id"?: string,"motivo"?: string | null,"numero": number,"tarifa_id": string,"tipo": string
+                  }
+                  Update: {
+                    "creado_en"?: string,"creado_por"?: string,"cuenta_id"?: string | null,"envios_cambiados"?: number,"id"?: string,"motivo"?: string | null,"numero"?: number,"tarifa_id"?: string,"tipo"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "tarifa_revisiones_creado_por_fkey"
+      columns: ["creado_por"]
+isOneToOne: false
+      referencedRelation: "usuarios"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "tarifa_revisiones_cuenta_id_fkey"
+      columns: ["cuenta_id"]
+isOneToOne: false
+      referencedRelation: "cuentas"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "tarifa_revisiones_tarifa_id_fkey"
+      columns: ["tarifa_id"]
+isOneToOne: false
+      referencedRelation: "tarifas_cuenta"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"tarifa_valores": {
+                  Row: {
+                    "base": number,"bulto_adicional": number,"cuenta_id": string | null,"devolucion": number | null,"id": string,"kilo_adicional": number,"kilos_incluidos": number | null,"municipio_codigo": string | null,"revision_id": string,"zona_id": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "base": number,"bulto_adicional"?: number,"cuenta_id"?: string | null,"devolucion"?: number | null,"id"?: string,"kilo_adicional"?: number,"kilos_incluidos"?: number | null,"municipio_codigo"?: string | null,"revision_id": string,"zona_id"?: string | null
+                  }
+                  Update: {
+                    "base"?: number,"bulto_adicional"?: number,"cuenta_id"?: string | null,"devolucion"?: number | null,"id"?: string,"kilo_adicional"?: number,"kilos_incluidos"?: number | null,"municipio_codigo"?: string | null,"revision_id"?: string,"zona_id"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "tarifa_valores_cuenta_id_fkey"
+      columns: ["cuenta_id"]
+isOneToOne: false
+      referencedRelation: "cuentas"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "tarifa_valores_municipio_codigo_fkey"
+      columns: ["municipio_codigo"]
+isOneToOne: false
+      referencedRelation: "municipios"
+      referencedColumns: ["codigo"]
+    },{
+      foreignKeyName: "tarifa_valores_revision_id_fkey"
+      columns: ["revision_id"]
+isOneToOne: false
+      referencedRelation: "tarifa_revisiones"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "tarifa_valores_zona_id_fkey"
+      columns: ["zona_id"]
+isOneToOne: false
+      referencedRelation: "zonas"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"tarifas_cuenta": {
+                  Row: {
+                    "creado_en": string,"creado_por": string,"cuenta_id": string | null,"id": string,"revision_actual": number,"servicio": string,"vigente_desde": string,"vigente_hasta": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "creado_en"?: string,"creado_por": string,"cuenta_id"?: string | null,"id"?: string,"revision_actual"?: number,"servicio"?: string,"vigente_desde": string,"vigente_hasta"?: string | null
+                  }
+                  Update: {
+                    "creado_en"?: string,"creado_por"?: string,"cuenta_id"?: string | null,"id"?: string,"revision_actual"?: number,"servicio"?: string,"vigente_desde"?: string,"vigente_hasta"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "tarifas_cuenta_creado_por_fkey"
+      columns: ["creado_por"]
+isOneToOne: false
+      referencedRelation: "usuarios"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "tarifas_cuenta_cuenta_id_fkey"
+      columns: ["cuenta_id"]
+isOneToOne: false
+      referencedRelation: "cuentas"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "tarifas_cuenta_servicio_fkey"
+      columns: ["servicio"]
+isOneToOne: false
+      referencedRelation: "servicios"
+      referencedColumns: ["codigo"]
+    }
                   ]
                 },"tarifas_repartidor": {
                   Row: {

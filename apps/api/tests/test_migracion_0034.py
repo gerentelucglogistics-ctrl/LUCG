@@ -20,7 +20,9 @@ import pytest
 from sqlalchemy import Engine, text
 from sqlalchemy.engine import Connection
 from sqlalchemy.exc import DBAPIError
+from sqlalchemy.orm import Session
 
+from tests.fabricas import _sembrar_tarifas, apartar_tarifa_general
 from tests.test_migracion_0029 import _como, _debe_fallar, _id
 
 MIGRACION = (
@@ -101,12 +103,10 @@ def _historia(con: Connection) -> Iterator[None]:
 
 
 def _sin_general(con: Connection) -> None:
-    """Pasa a una cuenta de prueba las generales que ya haya en la base (se revierte con la fixture)."""
-    cuenta = _cuenta(con, "DIRECTO")
-    with _historia(con):
-        con.execute(
-            text("update app.tarifas_cuenta set cuenta_id = :c where cuenta_id is null"), {"c": cuenta}
-        )
+    """`apartar_tarifa_general` sobre la conexión de la fixture, que siempre se revierte."""
+    with Session(bind=con, join_transaction_mode="create_savepoint") as s:
+        apartar_tarifa_general(s)
+        s.commit()
 
 
 def _valores(revision: uuid.UUID, cuenta: uuid.UUID | None, **cambios: Any) -> dict[str, Any]:
@@ -635,6 +635,62 @@ def test_cada_envio_existente_recibe_su_fila_de_precio(conexion: Connection) -> 
         text("select distinct servicio from app.envios where id = any(:ids)"), {"ids": list(envios.values())}
     ).scalars()
     assert list(servicios) == ["ULTIMA_MILLA"]
+
+
+# Fábricas de las pruebas -------------------------------------------------------
+
+
+def _generales(con: Connection) -> int:
+    return con.execute(text("select count(*) from app.tarifas_cuenta where cuenta_id is null")).scalar_one()
+
+
+def test_apartar_la_general_la_devuelve_al_revertir(conexion: Connection) -> None:
+    _sin_general(conexion)
+    _tarifa(conexion, None)
+    sp = conexion.begin_nested()
+    conexion.execute(text("set local role lucg_api"))
+    with Session(bind=conexion, join_transaction_mode="create_savepoint") as s:
+        apartar_tarifa_general(s)
+        assert s.execute(text("select current_user")).scalar_one() == "lucg_api"  # vuelve al rol que había
+        s.commit()
+    conexion.execute(text("reset role"))
+    assert _generales(conexion) == 0
+    sp.rollback()
+    assert _generales(conexion) == 1
+
+
+def test_apartar_la_general_falla_con_una_conexion_lucg_api(engine_lucg: Engine) -> None:
+    with engine_lucg.connect() as con:
+        trans = con.begin()
+        try:
+            con.execute(text("select app.set_contexto('lucg', null, '{superadministrador}')"))
+            antes = _generales(con)
+            with Session(bind=con, join_transaction_mode="create_savepoint") as s:
+                with pytest.raises(RuntimeError, match="`sesion_lucg` sobre `conexion`"):
+                    apartar_tarifa_general(s)
+            assert _generales(con) == antes
+        finally:
+            trans.rollback()
+
+
+@pytest.mark.parametrize("cobrado", [False, True], ids=["sin_cobrar", "cobrado"])
+def test_la_siembra_conserva_la_fila_de_precio_que_ya_habia(conexion: Connection, cobrado: bool) -> None:
+    cuenta, usuario = _cuenta(conexion), _usuario(conexion)
+    envio = _envio(conexion, cuenta)
+    conexion.execute(text(SQL_PRECIO), _precio(envio, cuenta))
+    if cobrado:
+        lista = _lista(conexion, cuenta, "2026-12", usuario)
+        conexion.execute(text(SQL_RENGLON), _renglon(lista, cuenta, envio, "FACTURABLE", None))
+    with Session(bind=conexion, join_transaction_mode="create_savepoint") as s:
+        _sembrar_tarifas(s, cuenta, usuario, envio)
+        s.commit()
+    fila = conexion.execute(
+        text("select situacion_precio, total from app.precios_envio where envio_id = :e"), {"e": envio}
+    ).one()
+    assert tuple(fila) == ("SIN_TARIFA", None)
+    for tabla in ("tarifas_cuenta", *INMUTABLES):
+        sql = text(f"select count(*) from app.{tabla} where cuenta_id = :c")  # noqa: S608 - lista constante
+        assert conexion.execute(sql, {"c": cuenta}).scalar_one() == 1
 
 
 # RLS ---------------------------------------------------------------------------

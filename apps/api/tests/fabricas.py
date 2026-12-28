@@ -5,7 +5,7 @@ No importa `app`: tests/conftest.py fija el entorno antes de cargarla y puede im
 
 import json
 import uuid
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from datetime import date, datetime, timedelta
 from typing import Any
@@ -242,6 +242,119 @@ def crear_cuenta_imile(s: Session, nombre: str = "IMILE prueba") -> uuid.UUID:
     return cuenta
 
 
+def _hoy_bogota(s: Session) -> date:
+    return s.execute(text("select (now() at time zone 'America/Bogota')::date")).scalar_one()
+
+
+def _tarifas_historia(s: Session, valor: str) -> None:
+    """Salida de `t_tarifas_cuenta_inmutables` para pruebas; una conexión `lucg_api` la ignora."""
+    s.execute(text("select set_config('app.tarifas_historia', :v, true)"), {"v": valor})
+
+
+def crear_tarifa_cuenta(
+    s: Session,
+    cuenta_id: uuid.UUID | None,
+    desde: date,
+    valores: Mapping[str, Any],
+    excepciones: Sequence[Mapping[str, Any]] = (),
+    *,
+    vigente_hasta: date | None = None,
+) -> uuid.UUID:
+    """Tarifa de una cuenta (None: la general) con su revisión 1. Montos ficticios. No confirma.
+
+    `valores` es el precio de todos los destinos (`base` obligatorio; `kilos_incluidos`, `kilo_adicional`,
+    `bulto_adicional`, `devolucion`); cada excepción trae además `municipio_codigo` y, si aplica, `zona_id`.
+    Puede escribir historia pasada salvo en una conexión `lucg_api`.
+    """
+    actor = crear_usuario(s, ["superadministrador"])
+    _tarifas_historia(s, "on")
+    tarifa = s.execute(
+        text(
+            "insert into app.tarifas_cuenta (cuenta_id, vigente_desde, vigente_hasta, creado_por)"
+            " values (:c, :d, :h, :u) returning id"
+        ),
+        {"c": cuenta_id, "d": desde, "h": vigente_hasta, "u": actor},
+    ).scalar_one()
+    _tarifas_historia(s, "off")
+    revision = s.execute(
+        text(
+            "insert into app.tarifa_revisiones (tarifa_id, cuenta_id, numero, tipo, creado_por)"
+            " values (:t, :c, 1, 'CREADA', :u) returning id"
+        ),
+        {"t": tarifa, "c": cuenta_id, "u": actor},
+    ).scalar_one()
+    defecto = {
+        "municipio_codigo": None,
+        "zona_id": None,
+        "kilos_incluidos": None,
+        "kilo_adicional": 0,
+        "bulto_adicional": 0,
+        "devolucion": None,
+    }
+    for fila in (valores, *excepciones):
+        s.execute(
+            text(
+                "insert into app.tarifa_valores (revision_id, cuenta_id, municipio_codigo, zona_id, base,"
+                " kilos_incluidos, kilo_adicional, bulto_adicional, devolucion) values (:r, :c,"
+                " :municipio_codigo, :zona_id, :base, :kilos_incluidos, :kilo_adicional, :bulto_adicional,"
+                " :devolucion)"
+            ),
+            defecto | dict(fila) | {"r": revision, "c": cuenta_id},
+        )
+    return uuid.UUID(str(tarifa))
+
+
+def crear_precio_envio(
+    s: Session,
+    envio_id: uuid.UUID,
+    cuenta_id: uuid.UUID,
+    *,
+    tarifa_id: uuid.UUID | None = None,
+    total: int | None = None,
+) -> None:
+    """Fila de app.precios_envio aceptada hoy: SIN_TARIFA o, con `tarifa_id`, CON_PRECIO con el precio de
+    todos los destinos (`total` por defecto, la base). No confirma."""
+    p: dict[str, Any] = {"e": envio_id, "c": cuenta_id, "d": _hoy_bogota(s), "t": tarifa_id, "total": total}
+    if tarifa_id is None:
+        sql = (
+            "insert into app.precios_envio (envio_id, cuenta_id, situacion_precio, fecha_aceptacion)"
+            " values (:e, :c, 'SIN_TARIFA', :d)"
+        )
+    else:
+        sql = (
+            "insert into app.precios_envio (envio_id, cuenta_id, situacion_precio, fecha_aceptacion,"
+            " tarifa_id, valores_id, base, kilos_incluidos, kilo_adicional, bulto_adicional, devolucion,"
+            " total) select :e, :c, 'CON_PRECIO', :d, t.id, v.id, v.base, v.kilos_incluidos,"
+            " v.kilo_adicional, v.bulto_adicional, v.devolucion, coalesce(cast(:total as bigint), v.base)"
+            " from app.tarifas_cuenta t"
+            " join app.tarifa_revisiones r on r.tarifa_id = t.id and r.numero = t.revision_actual"
+            " join app.tarifa_valores v on v.revision_id = r.id and v.municipio_codigo is null"
+            " where t.id = :t"
+        )
+    assert s.execute(text(sql), p).rowcount == 1, "la tarifa no tiene precio de todos los destinos"
+
+
+def apartar_tarifa_general(s: Session) -> None:
+    """Deja la transacción sin tarifa general: pasa las que haya a una cuenta de prueba nueva.
+
+    Una general no se borra y el e2e local deja una, así que las pruebas que crean o esperan una general la
+    llaman antes. Solo en una transacción que se revierte. Escribe como `postgres` y vuelve al rol que había.
+    """
+    conexion, rol = s.execute(text("select session_user, current_user")).one()
+    if conexion == "lucg_api":
+        raise RuntimeError(
+            "apartar_tarifa_general no sirve con una conexión lucg_api: usa una `sesion_lucg` sobre"
+            " `conexion`, como `tests/bodega/conftest.py`"
+        )
+    s.execute(text("reset role"))
+    if s.execute(text("select 1 from app.tarifas_cuenta where cuenta_id is null limit 1")).first():
+        cuenta = crear_cuenta(s, tipo="DIRECTO")
+        _tarifas_historia(s, "on")
+        s.execute(text("update app.tarifas_cuenta set cuenta_id = :c where cuenta_id is null"), {"c": cuenta})
+        _tarifas_historia(s, "off")
+    s.execute(text("select set_config('role', :r, true)"), {"r": rol})
+
+
 def sembrar_cuenta_completa(s: Session, cuenta_id: uuid.UUID) -> dict[str, uuid.UUID]:
     """Deja al menos una fila de la cuenta en cada tabla de `app` que tiene `cuenta_id` (prueba D-19).
 
@@ -338,6 +451,7 @@ def sembrar_cuenta_completa(s: Session, cuenta_id: uuid.UUID) -> dict[str, uuid.
     _sembrar_reportes(s, cuenta_id, usuarios["administrador"])
     _sembrar_pqr(s, cuenta_id, usuarios["administrador"])
     _sembrar_cruce(s, cuenta_id, usuarios["administrador"])
+    _sembrar_tarifas(s, cuenta_id, usuarios["administrador"])
     # `generar_cargos_cuenta` ya hizo commit (libera el savepoint de la sesión): lo escrito después se
     # perdería al cerrar la sesión si no se libera también. Nada se confirma de verdad: la externa sigue.
     s.commit()
@@ -686,5 +800,37 @@ def _sembrar_cruce(s: Session, cuenta_id: uuid.UUID, actor: uuid.UUID) -> None:
     )
     s.execute(
         text("insert into app.cruce_revisiones (cuenta_id, dia, marca) values (:c, current_date - 1, 'rls')"),
+        p,
+    )
+
+
+def _sembrar_tarifas(
+    s: Session, cuenta_id: uuid.UUID, actor: uuid.UUID, envio_id: uuid.UUID | None = None
+) -> None:
+    """Una fila en cada tabla de las tarifas (0034), como `postgres` (solo interna, ADR-040). El envío es el
+    de los reportes, que ya está cobrado; su fila de precio se crea solo si falta y nunca se actualiza."""
+    envio = (
+        envio_id
+        or s.execute(
+            text("select envio_id from app.eventos where cuenta_id = :c order by id limit 1"),
+            {"c": cuenta_id},
+        ).scalar_one()
+    )
+    tarifa = crear_tarifa_cuenta(s, cuenta_id, _hoy_bogota(s), {"base": 8000})
+    p: dict[str, Any] = {"c": cuenta_id, "e": envio, "u": actor}
+    if s.execute(text("select 1 from app.precios_envio where envio_id = :e"), p).first() is None:
+        crear_precio_envio(s, envio, cuenta_id, tarifa_id=tarifa)
+    s.execute(
+        text(
+            "insert into app.precios_envio_historial (envio_id, cuenta_id, causa, despues, actor_id)"
+            " values (:e, :c, 'INICIAL', cast('{}' as jsonb), :u)"
+        ),
+        p,
+    )
+    s.execute(
+        text(
+            "insert into app.pesos_envio (envio_id, cuenta_id, nuevo, origen, actor_id)"
+            " values (:e, :c, 4.5, 'DECLARADO', :u)"
+        ),
         p,
     )
