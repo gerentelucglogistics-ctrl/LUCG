@@ -437,7 +437,9 @@ from storage.objects" >"$TRABAJO/restaurados" || true
     END { for (k in r) sobran++
       printf "%d %d %d %d %d %d", n, iguales, faltan, distintos, sobran, bytes }' "$TRABAJO/objetos")
   read -r de iguales faltan distintos sobran bytes <<<"$resumen"
-  if [ "$faltan$distintos$sobran" = 000 ]; then
+  if [ "$de" -eq 0 ]; then
+    no "archivos: la copia trae paquetes y el volcado no trae ningún objeto"
+  elif [ "$faltan$distintos$sobran" = 000 ]; then
     ok "archivos: $iguales de $de del volcado, $bytes bytes"
   else
     no "archivos: $iguales de $de del volcado (faltan $faltan, otro tamaño $distintos, sobran $sobran)"

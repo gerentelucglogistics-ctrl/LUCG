@@ -365,6 +365,10 @@ preparar; archivos_base
 correr FALSO_SUBIDA=500; caso "no sube" 1 $?
 dice '^FALLÓ archivos'
 
+preparar; archivos_base; : > "$F/objetos"
+correr; caso "paquetes sin objetos en el volcado" 1 $?
+dice '^FALLÓ archivos: la copia trae paquetes'
+
 preparar; objeto 1 "a/uno.jpg" "$NUEVO" "x"
 correr; caso "sin copia de archivos" 1 $?
 dice '^FALLÓ archivos: sin archivos'
