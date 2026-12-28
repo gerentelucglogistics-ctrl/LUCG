@@ -18,6 +18,7 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app.jobs import worker
+from app.modules.cruce.medicion import guardar_logro
 from app.modules.liquidacion.repartidores import hoy_bogota
 from tests.cruce.test_consulta import (
     BASE,
@@ -388,6 +389,40 @@ def test_cambiar_el_inicio_no_deja_atras_un_error_de_la_plataforma(
     assert logrado(s, c) is None
 
 
+def test_un_error_anotado_despues_de_mover_el_inicio_tambien_cuenta(
+    escribir: Escribir, leer: Leer, sesion_lucg: Session, cuenta_imile: uuid.UUID
+) -> None:
+    s, c = sesion_lucg, cuenta_imile
+    inicio(s, c, hace(10))
+    m = medicion(s, c, hace(10), "POR_EXPLICAR", diferencias=[LLEGADA])
+    for n in range(9, 0, -1):
+        medicion(s, c, hace(n))
+    escribir("/inicio", {"dia": hace(9).isoformat(), "motivo": MOTIVO})
+    assert leer("/avance")["numero"] == 9
+
+    escribir(f"/dias/{hace(10)}/causas", anotacion(m, causa="ERROR_PLATAFORMA"))
+    medicion(s, c, hace(0))
+    guardar_logro(s, c, midiendo=True)
+
+    a = leer("/avance")
+    assert (a["situacion"], a["numero"], a["aviso"]["tipo"]) == ("EN_CURSO", 0, "ERROR_PLATAFORMA")
+    assert logrado(s, c) is None
+
+
+def test_un_inicio_mal_escrito_se_puede_devolver_aunque_el_piloto_tenga_un_error(
+    escribir: Escribir, sesion_lucg: Session, cuenta_imile: uuid.UUID
+) -> None:
+    s, c = sesion_lucg, cuenta_imile
+    piloto = medicion(s, c, hace(8), "POR_EXPLICAR", diferencias=[LLEGADA])
+    causa(s, c, hace(8), piloto, LLEGADA, "ERROR_PLATAFORMA")
+
+    escribir("/inicio", {"dia": hace(5).isoformat()})
+    escribir("/inicio", {"dia": hace(9).isoformat(), "motivo": MOTIVO})
+    escribir("/inicio", {"dia": hace(5).isoformat(), "motivo": MOTIVO})
+
+    assert sorted(d for d, _ in inicios(s, c)) == [hace(9), hace(5), hace(5)]
+
+
 def test_un_error_corregido_antes_o_del_piloto_deja_cambiar_el_inicio(
     escribir: Escribir, sesion_lucg: Session, cuenta_imile: uuid.UUID
 ) -> None:
@@ -503,9 +538,12 @@ def test_al_completar_los_diez_se_guarda_el_logro(
     assert logrado(s, c) == DIA
 
 
-@pytest.mark.parametrize(("en_cola", "guarda"), [(7, False), (11, True)])
+@pytest.mark.parametrize(
+    ("en_cola", "estado", "guarda"),
+    [(7, "todo", False), (7, "doing", False), (11, "todo", True), (7, "succeeded", True)],
+)
 def test_el_logro_espera_a_los_dias_que_faltan_por_volver_a_medir(
-    escribir: Escribir, sesion_lucg: Session, cuenta_imile: uuid.UUID, en_cola: int, guarda: bool
+    escribir: Escribir, sesion_lucg: Session, cuenta_imile: uuid.UUID, en_cola: int, estado: str, guarda: bool
 ) -> None:
     s, c = sesion_lucg, cuenta_imile
     for n in range(9, -1, -1):
@@ -513,15 +551,19 @@ def test_el_logro_espera_a_los_dias_que_faltan_por_volver_a_medir(
     dia = hace(en_cola)
     s.execute(
         text(
-            "insert into public.procrastinate_jobs (queue_name, task_name, lock, queueing_lock, args)"
-            " values ('default', 'medir_cruce', :l, :q, cast(:a as jsonb))"
+            "insert into public.procrastinate_jobs (queue_name, task_name, lock, queueing_lock, args, status)"
+            " values ('default', 'medir_cruce', :l, :q, cast(:a as jsonb),"
+            " cast(:e as public.procrastinate_job_status))"
         ),
-        {"l": f"cruce:{c}", "q": f"cruce:{c}:{dia}", "a": json.dumps({"dia": dia.isoformat()})},
+        {"l": f"cruce:{c}", "q": f"cruce:{c}:{dia}", "a": json.dumps({"dia": dia.isoformat()}), "e": estado},
     )
 
     escribir("/inicio", {"dia": hace(9).isoformat()})
-
     assert (logrado(s, c) is not None) is guarda
+
+    # El trabajo que está midiendo no se espera a sí mismo.
+    guardar_logro(s, c, midiendo=True)
+    assert (logrado(s, c) is not None) is (guarda or estado == "doing")
 
 
 def test_cada_escritura_se_audita_sin_el_texto_de_las_notas(

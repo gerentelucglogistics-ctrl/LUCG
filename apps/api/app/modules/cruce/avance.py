@@ -131,10 +131,12 @@ def avance(
     errores_corregidos: Mapping[date, datetime],
     *,
     hasta: date,
+    primer_inicio: date | None = None,
 ) -> Avance:
     """Recorre el calendario desde `inicio` hasta `hasta`; un día sin medición cuenta como en espera.
 
-    `errores_corregidos` es la última corrección marcada de cada día.
+    `errores_corregidos` es la última corrección marcada de cada día. `primer_inicio`: el que se registró
+    primero. Mover el inicio no saca del cálculo los errores desde ese día (ADR-038 §7).
     """
     medidos = {d.dia: d for d in dias}
     efectos = {
@@ -150,10 +152,14 @@ def avance(
     sin_corregir = False
     no_suma_hasta = date.min  # la última corrección: hasta ese día, incluido, nada suma
     por_definir = False
-    for n in range((hasta - inicio).days + 1):
-        dia = inicio + timedelta(days=n)
+    desde = min(primer_inicio or inicio, inicio)
+    for n in range((hasta - desde).days + 1):
+        dia = desde + timedelta(days=n)
+        antes = dia < inicio
         medido = medidos.get(dia) or DiaCruce(dia, Resultado.EN_ESPERA, False, 0, None)
         con_error = medido.resultado is Resultado.ERROR_PLATAFORMA or medido.error_desde is not None
+        if antes and not con_error:
+            continue
         quieto = medido.resultado is Resultado.SIN_MOVIMIENTO or (
             medido.resultado is Resultado.EXPLICADO and not medido.hubo_operacion
         )
@@ -163,7 +169,9 @@ def avance(
             if corregido_en:
                 corregido_el = corregido_en.astimezone(BOGOTA).date()
 
-        if quieto and not con_error:
+        if antes:
+            efecto = EfectoDia(Efecto.ANTES_DEL_INICIO)
+        elif quieto and not con_error:
             efecto = EfectoDia(Efecto.NO_SUMA)
         elif con_error:
             efecto = EfectoDia(Efecto.REINICIA)
@@ -189,9 +197,10 @@ def avance(
                 problema = Resultado.ERROR_PLATAFORMA
             else:
                 no_suma_hasta = max(no_suma_hasta, corregido_el)
-                if reinicio is None or corregido_el >= reinicio.corregido_el:
+                vuelve = corregido_el >= inicio  # corregido antes del inicio, no reinicia nada
+                if vuelve and (reinicio is None or corregido_el >= reinicio.corregido_el):
                     reinicio = Reinicio(dia, corregido_el, corregido_el + timedelta(days=1))
-        if medido.resultado in (Resultado.EN_ESPERA, Resultado.POR_EXPLICAR):
+        if not antes and medido.resultado in (Resultado.EN_ESPERA, Resultado.POR_EXPLICAR):
             por_definir = True
             problema = problema or medido.resultado
         if problema and aviso is None:

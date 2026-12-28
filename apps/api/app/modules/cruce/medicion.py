@@ -105,10 +105,11 @@ _POR_RECONTAR = text(
     " where contenido ->> 'reconteo' = 'PENDIENTE'"
     " and (dia >= :inicio or (contenido ->> 'en_espera')::boolean) order by dia"
 )
-# Solo `todo`: el trabajo que está midiendo es quien pregunta. El candado usa el índice de la cola.
 _POR_MEDIR = text(
     "select exists (select 1 from public.procrastinate_jobs where lock = :cuenta"
-    " and task_name = 'medir_cruce' and status = 'todo' and cast(args ->> 'dia' as date) >= :inicio)"
+    " and task_name = 'medir_cruce'"
+    " and status = any(cast(:estados as public.procrastinate_job_status[]))"
+    " and cast(args ->> 'dia' as date) >= :inicio)"
 )
 _GUARDAR_LOGRO = text(
     "insert into app.cruce_logros (cuenta_id, completado_el, inicio) values (:cuenta, :completado, :inicio)"
@@ -368,33 +369,36 @@ def por_recontar(s: Session, cuenta_id: uuid.UUID) -> list[tuple[date, str]]:
     return [(f.dia, f.resultado) for f in filas]
 
 
-def guardar_logro(s: Session, cuenta_id: uuid.UUID) -> None:
+def guardar_logro(s: Session, cuenta_id: uuid.UUID, *, midiendo: bool = False) -> None:
     """`registrar_logro` hasta ayer, con el candado de la cuenta, que comparten las escrituras.
 
     En `READ COMMITTED` y nunca dentro de la foto con la que se mide: tarda, y un error anotado entretanto no
-    se vería. El logro no se retira.
+    se vería. El logro no se retira. `midiendo`: quien llama es el trabajo que mide.
     """
     vigente.bloquear(s, vigente.llave_cuenta(cuenta_id))
-    registrar_logro(s, cuenta_id, vigente.hoy(s) - timedelta(days=1))
+    registrar_logro(s, cuenta_id, vigente.hoy(s) - timedelta(days=1), midiendo=midiendo)
 
 
-def registrar_logro(s: Session, cuenta_id: uuid.UUID, hasta: date) -> None:
+def registrar_logro(s: Session, cuenta_id: uuid.UUID, hasta: date, *, midiendo: bool = False) -> None:
     """Guarda cuándo se completaron los diez días seguidos, si ya pasó y no estaba guardado. No se retira
     (ADR-038 §7).
 
-    Por eso no se guarda mientras un día desde el inicio se vea comparado con el reconteo pendiente o espere
-    en la cola para medirse: lo guardará su nueva medición.
+    Por eso no se guarda mientras un día desde el inicio se vea comparado con el reconteo pendiente o esté
+    en la cola o midiéndose: lo guardará su nueva medición.
     """
     inicio = vigente.inicio(s, cuenta_id)
     if inicio is None or s.execute(_LOGRADO, {"cuenta": cuenta_id}).scalar_one():
         return
     if any(resultado != Resultado.EN_ESPERA for _, resultado in por_recontar(s, cuenta_id)):
         return
-    en_cola = {"cuenta": vigente.llave_cuenta(cuenta_id), "inicio": inicio}
+    # De cada cuenta se mide un día a la vez: si quien pregunta es ese trabajo, el que está en curso es él.
+    estados = ["todo"] if midiendo else ["todo", "doing"]
+    en_cola = {"cuenta": vigente.llave_cuenta(cuenta_id), "inicio": inicio, "estados": estados}
     if s.execute(_POR_MEDIR, en_cola).scalar_one():
         return
     corregidos = vigente.errores_corregidos(s, cuenta_id)
-    dias = dias_para_avance(s, cuenta_id, inicio, hasta)
-    completado = avance(dias, inicio, corregidos, hasta=hasta).completado_el
+    primero = vigente.primer_inicio(s, cuenta_id) or inicio
+    dias = dias_para_avance(s, cuenta_id, min(primero, inicio), hasta)
+    completado = avance(dias, inicio, corregidos, hasta=hasta, primer_inicio=primero).completado_el
     if completado is not None:
         s.execute(_GUARDAR_LOGRO, {"cuenta": cuenta_id, "completado": completado, "inicio": inicio})

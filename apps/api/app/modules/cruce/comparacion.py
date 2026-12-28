@@ -175,7 +175,7 @@ def comparar(
         movido.add(TipoArchivoCruce.LLEGADA)
     if (entregas_plataforma | en_la_app) - archivos.entregas.keys():
         movido.add(TipoArchivoCruce.ENTREGAS)
-    cierre = datetime.combine(dia + timedelta(days=1), time.min, BOGOTA)
+    cierre = _cierre(dia)
     cubierto = cobertura(dia, cierre, archivos, movido)
 
     guias = sorted(
@@ -324,8 +324,9 @@ def _de_la_guia(
             situacion = SituacionCruce.IMILE_ENTREGADA_PLATAFORMA_NO
         elif _dia(envio.entrega) != dia:
             situacion = SituacionCruce.FECHA_DISTINTA
-        elif envio.entrega_propia is not None and _dia(envio.entrega_propia) != dia:
-            # La app la registró otro día y la plataforma ya la adelantó a la hora de IMILE.
+        elif envio.entrega_propia is not None and envio.entrega_propia >= _cierre(dia):
+            # La app la registró un día después y la plataforma ya la adelantó a la hora de IMILE. Una hora
+            # anterior no es diferencia: un bulto se entregó en la app y otro lo cerró solo IMILE, ese día.
             situacion = SituacionCruce.FECHA_DISTINTA
             entrega_propia = _hora(envio.entrega_propia)
         else:
@@ -392,6 +393,10 @@ def _orden(d: Diferencia) -> tuple[str, str, str, str, int]:
 
 def _dia(hora: datetime | None) -> date | None:
     return None if hora is None else hora.astimezone(BOGOTA).date()
+
+
+def _cierre(dia: date) -> datetime:
+    return datetime.combine(dia + timedelta(days=1), time.min, BOGOTA)
 
 
 def _hora(hora: datetime | None) -> Valores:

@@ -17,7 +17,9 @@ _BLOQUEAR = text("select pg_advisory_xact_lock(hashtextextended(:llave, 0))")
 _INICIO = text(
     "select dia from app.cruce_inicios where cuenta_id = :cuenta order by registrado_en desc, id desc limit 1"
 )
-_PRIMER_INICIO = text("select min(dia) from app.cruce_inicios where cuenta_id = :cuenta")
+_PRIMER_INICIO = text(
+    "select dia from app.cruce_inicios where cuenta_id = :cuenta order by registrado_en, id limit 1"
+)
 _CORREGIDOS = text(
     "select dia, max(corregido_en) as corregido_en from app.cruce_errores_corregidos"
     " where cuenta_id = :cuenta group by dia"
@@ -55,8 +57,8 @@ def inicio(s: Session, cuenta_id: uuid.UUID) -> date | None:
 
 
 def primer_inicio(s: Session, cuenta_id: uuid.UUID) -> date | None:
-    """El inicio más antiguo que se ha registrado, vigente o no."""
-    dia: date | None = s.execute(_PRIMER_INICIO, {"cuenta": cuenta_id}).scalar_one()
+    """El que se registró primero, vigente o no: puede no ser el de fecha más antigua."""
+    dia: date | None = s.execute(_PRIMER_INICIO, {"cuenta": cuenta_id}).scalar_one_or_none()
     return dia
 
 

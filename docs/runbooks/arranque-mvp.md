@@ -138,7 +138,8 @@ Los pasos van en orden. Cada uno dice **Quién**, **Cómo** y **Resultado**.
 - **Cómo:** Consola › IMILE › «Cruce diario», caja «Diez días seguidos» › **«Registrar inicio»**. En «Primer día» va el primer
   día en que **todos** los repartidores usaron la app, no el primer día del piloto. Si se escogió mal, «Cambiar inicio», con
   el motivo. Si desde el inicio hubo un error de la plataforma, la fecha nueva tiene que ser posterior al día en que se
-  corrigió.
+  corrigió. Por eso conviene revisar bien la **primera** fecha que se registra: a esa siempre se puede volver, pero una
+  demasiado temprana deja dentro los errores del piloto.
 - **Resultado:** la pantalla muestra la fecha de inicio. Los días anteriores salen como «Antes del inicio» y no suman.
 
 ## 9. Rutina diaria
@@ -154,6 +155,8 @@ Los pasos van en orden. Cada uno dice **Quién**, **Cómo** y **Resultado**.
   3. **Anotar la causa** de cada diferencia («Anotar causa»; [guía de coordinación](../guias/guia-coordinacion.pdf)).
   4. **Revisar las entregas sin hoja de ruta.** Después del inicio no rompen los días seguidos, pero si siguen apareciendo,
      alguien no está usando la app: hablar con esa persona y, si persiste, cambiar el inicio.
+  5. **Revisar la bandeja de conflictos.** Una entrega que subió del teléfono después de cargar el archivo de IMILE queda ahí y
+     no aparece en el cruce.
 - **Resultado:** ningún día anterior queda por explicar.
 
 ## 10. Si hay un error de la plataforma

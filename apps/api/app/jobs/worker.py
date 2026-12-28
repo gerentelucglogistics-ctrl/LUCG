@@ -437,7 +437,7 @@ def medir_cruce(cuenta_id: str, dia: str, motivo: str) -> None:
         # Siempre, aunque la medición no cambie: un reintento recupera el logro que no se alcanzó a guardar.
         with SessionLocal() as s:
             fijar_contexto(s, None)
-            cruce.guardar_logro(s, uuid.UUID(cuenta_id))
+            cruce.guardar_logro(s, uuid.UUID(cuenta_id), midiendo=True)
             s.commit()
 
     _, fallo = _sin_valores(medir)

@@ -338,10 +338,9 @@ def test_entrega_en_el_archivo_el_24_y_en_la_app_el_25_sale_una_sola_vez() -> No
     assert salen(el_25) == []
 
 
-def test_entrega_en_la_app_y_en_el_archivo_el_mismo_dia_no_es_diferencia() -> None:
-    c = comparar(
-        D, archivos(entregas={G: D}), plataforma({G: envio(entrega=D, propia=D)}), propios(entregas=[G])
-    )
+@pytest.mark.parametrize("propia", [D, ANTES], ids=["mismo-dia", "otro-bulto-el-dia-anterior"])
+def test_la_hora_de_la_app_que_no_es_posterior_al_archivo_no_es_diferencia(propia: date) -> None:
+    c = comparar(D, archivos(entregas={G: D}), plataforma({G: envio(entrega=D, propia=propia)}), propios())
 
     assert salen(c) == []
 

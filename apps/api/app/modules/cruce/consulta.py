@@ -168,7 +168,7 @@ def _cruce(s: Session, cuenta_id: uuid.UUID) -> _Cruce:
         {d.dia: d for d in dias},
         vigentes,
         corregidos,
-        avance(dias, inicio, corregidos, hasta=hasta),
+        avance(dias, inicio, corregidos, hasta=hasta, primer_inicio=vigente.primer_inicio(s, cuenta_id)),
     )
 
 

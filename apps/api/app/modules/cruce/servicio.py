@@ -291,8 +291,10 @@ def registrar_inicio(
 
 def _exigir_sin_saltar_errores(s: Session, cuenta_id: uuid.UUID, nuevo: date) -> None:
     """Un error de la plataforma desde el primer inicio registrado solo queda atrás si se corrigió antes del
-    día `nuevo` (D-08). Se mira desde el primero y no desde el vigente: así dos cambios seguidos tampoco lo
-    saltan. Los errores del piloto, anteriores a todo inicio, no cuentan."""
+    día `nuevo` (D-08).
+
+    Se mira desde el que se registró primero y no desde el vigente: así dos cambios seguidos tampoco lo
+    saltan, y siempre se puede volver a él. Los errores del piloto, anteriores a ese inicio, no cuentan."""
     primero = vigente.primer_inicio(s, cuenta_id)
     if primero is None or nuevo <= primero:
         return

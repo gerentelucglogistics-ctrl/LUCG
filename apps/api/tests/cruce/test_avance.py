@@ -61,12 +61,14 @@ def _avance(
     inicio: int | None = 1,
     corregidos: Mapping[int, datetime] | None = None,
     hasta: int | None = None,
+    primero: int | None = None,
 ) -> Avance:
     return avance(
         dias,
         None if inicio is None else _d(inicio),
         {_d(n): h for n, h in (corregidos or {}).items()},
         hasta=max(d.dia for d in dias) if hasta is None else _d(hasta),
+        primer_inicio=None if primero is None else _d(primero),
     )
 
 
@@ -367,3 +369,38 @@ def test_un_inicio_posterior_a_hasta_no_tiene_dias() -> None:
     a = avance([], _d(5), {}, hasta=_d(4))
 
     assert (a.situacion, a.numero, dict(a.efectos)) == (SituacionAvance.EN_CURSO, 0, {})
+
+
+# --- el inicio se movió (ADR-038 §7) --------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("corregido", "numero", "reinicia"),
+    [(None, 0, False), (7, 6, True), (2, 11, False)],
+    ids=["sin-corregir", "corregido-tras-el-inicio", "corregido-antes-del-inicio"],
+)
+def test_mover_el_inicio_no_saca_un_error_del_calculo(
+    corregido: int | None, numero: int, reinicia: bool
+) -> None:
+    a = _avance(
+        _dia(1, ERROR, error_desde=_hora(1, 12)),
+        *(_dia(n) for n in range(2, 14)),
+        inicio=3,
+        primero=1,
+        corregidos={} if corregido is None else {1: _hora(corregido)},
+    )
+
+    assert a.numero == numero
+    assert (a.completado_el is not None) is (numero >= META)
+    assert a.aviso == (Aviso(ERROR, _d(1), None) if corregido is None else None)
+    assert (a.reinicio is not None) is reinicia
+    assert _efectos(a, 1) == [(Efecto.ANTES_DEL_INICIO, None)]
+
+
+def test_los_errores_del_piloto_y_lo_pendiente_de_antes_no_cuentan() -> None:
+    dias = (_dia(1, ERROR), _dia(2, PENDIENTE), _dia(3, ESPERA), *(_dia(n) for n in range(4, 14)))
+
+    assert _avance(*dias, inicio=4, primero=2).numero == META
+    assert _avance(*dias, inicio=4, primero=4).numero == META
+    # El primero que se registró fue posterior: se cuenta desde el vigente.
+    assert _avance(*dias, inicio=4, primero=8).numero == META
