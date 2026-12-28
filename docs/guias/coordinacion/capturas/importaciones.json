@@ -1,0 +1,15 @@
+{
+ "ancho": 720,
+ "alto": 141,
+ "textoMinimo": 14,
+ "texto": "Importaciones Fecha Archivo Tipo Estado Creadas Repetidas Conflictos Con error 2026-12-26 20:50 llegada-2026-12-26.xlsx Archivo de llegada Completada 24 0 0 0",
+ "controles": [
+  {
+   "x": 283,
+   "y": 64,
+   "ancho": 104,
+   "alto": 77,
+   "lado": "abajo"
+  }
+ ]
+}

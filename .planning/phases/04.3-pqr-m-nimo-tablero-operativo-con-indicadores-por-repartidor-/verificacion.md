@@ -231,6 +231,51 @@ para entradas que no son de GitHub, pasó. Las medidas se hicieron con un spec t
    pendiente ya están vencidos y sin asignar, y pesan en «Vencidos» (390, 365 sin asignar). Son datos de prueba de dev. Es el
    límite conocido de ADR-037; no se corrige aquí.
 
+## Ciclo 2
+
+`scripts/cierre-fase.sh` el 2026-12-26, de 15:34 a 16:35 de Bogotá. Lleva la verificación, la auditoría de seguridad, la
+trazabilidad y un cambio en `e2e/pqr.spec.ts` (T-4.3-61), por el que volvieron a correr los e2e.
+
+PR del ciclo 2: #131 (https://github.com/gerentelucglogistics-ctrl/LUCG/pull/131), fusionado por `lucglogisticsbot`; SHA de fusión
+`f44d840ec45aef45608feef897481f5983d8b5d2`. Cabeza del PR: `dae2f252`.
+
+| Paso | Run | Resultado |
+|---|---|---|
+| CI del PR | https://github.com/gerentelucglogistics-ctrl/LUCG/actions/runs/52005019242 | success |
+| Despliegue a dev | https://github.com/gerentelucglogistics-ctrl/LUCG/actions/runs/52009152395 | todos los jobs en success |
+| e2e-dev (job del mismo run) | mismo run | 167 en verde, 6 saltadas y **1 inestable**: falló una vez y pasó al reintentar |
+| Contrato de API (mismo job) | mismo run | VERDE: 181 operaciones, 3.997 casos, 0 respuestas 5xx, 200 s de los 360, semilla `1922617583` |
+
+### La prueba inestable
+
+- `driver-sin-red.spec`, «2. lo recibido sin red sobrevive al cierre de la app y sube una vez», solo en WebKit: al volver la
+  señal, «Todo subido» no apareció en 45 s. El reintento pasó en 10,7 s, y en Chromium pasó a la primera.
+- La fase no cambió `apps/driver/src/cola/sync.ts`, que sube la cola. Sí cambió la descarga de la ruta (`cola/ruta.ts`), que
+  corre después de subir.
+- En los nueve despliegues anteriores con conteo de e2e en el registro no hay ninguna prueba inestable.
+- **Hipótesis sin comprobar:** el intento que dispara `online` no llegó a subir, y el siguiente es a los 2 minutos
+  (`INTERVALO_MS`), más que la espera de la prueba. La cola solo borra lo que el servidor aceptó, así que sería una demora y
+  no una pérdida. Queda en `deferred-items.md`.
+
+## Promoción
+
+Lectura previa (T-4.3-68), a las 16:35 y otra vez a las 17:01 de Bogotá, justo antes de fusionar: de los diez últimos runs
+de «Despliegue a prod», seis en success, cuatro en cancelled y **ninguno en `waiting`**. No había otro PR `dev` → `main`
+abierto.
+
+PR de promoción: #132 (https://github.com/gerentelucglogistics-ctrl/LUCG/pull/132), «Fase 4.3: PQR, tablero Operación, indicadores y semáforo».
+
+- Fusionado en `main` por el bot con `just promover-prod`; merge commit `b9d6ede3f031da7b89bdcf2b6bc35a902d0689c8`.
+- **Fueron dos corridas del script.** La primera abrió el PR y salió sin fusionar, porque leyó `guardia` en pending: la espera
+  de los checks terminó antes de tiempo. El script descarta ese error y no se sabe la causa. La segunda se lanzó con el CI
+  terminado (run 52012117412, success).
+- La vista previa del sitio antiguo en Netlify falló. No es un check exigido, la fase no toca el sitio y ya había pasado en la
+  3.1. En las promociones #124 y #128 pasaba; la causa no se averiguó.
+- Run «Despliegue a prod»: https://github.com/gerentelucglogistics-ctrl/LUCG/actions/runs/52015081757, en `waiting` a la espera de la
+  aprobación de jaras97 cuando se escribió esto. El agente no lo aprueba, cancela ni relanza.
+- Lleva la migración 0031 (`20261227000000_0031_pqr.sql`).
+- Al desplegar, cada teléfono vuelve a descargar su ruta una vez, para traer el plazo de cada parada.
+
 ## Trazabilidad
 
 Evidencia citada en las tablas:

@@ -19,6 +19,7 @@ from app.core.errors import ErrorDominio
 from app.modules.envios.estados import ActorTipo, EstadoOperativo, TipoEvento
 from app.modules.envios.servicio import registrar_evento
 from app.modules.hojas_ruta.cierre import confirmar_faltante, resumen_cierre, retornar
+from app.modules.hojas_ruta.descarga import instantanea
 from app.modules.hojas_ruta.esquemas_cierre import FaltanteIn, RetornoIn
 from tests.envios.conftest import (
     comparar_con_derivacion,
@@ -43,6 +44,7 @@ from tests.hojas_ruta.ayudas_ruta import (
     contexto_coordinador,
     disponible,
     hoja_para_cierre,
+    repartidor,
 )
 from tests.hojas_ruta.conftest import Cabeceras
 from tests.recepcion.conftest import crear_cuenta_relacion
@@ -569,6 +571,23 @@ def test_faltante_desde_la_calle_con_observacion(
     assert bulto in _ids(resumen.faltantes) and bulto not in _ids(resumen.sin_resolver)
     contexto_coordinador(s)
     comparar_con_derivacion(s, envio.envio_id)
+
+
+def test_faltante_no_baja_en_la_ruta_del_telefono(
+    sesion_lucg: Session, escenario: HojaParaCierre, coordinador: Principal, actores: ActoresRutas
+) -> None:
+    """El faltante conserva la hoja, pero la app lo pintaba «Por recibir» si volvía a bajar (4.4)."""
+    s, h = sesion_lucg, escenario
+    rep = repartidor(actores.repartidor_a.usuario_id)
+
+    def en_ruta() -> set[uuid.UUID]:
+        return {b.bulto_id for p in instantanea(s, rep).paradas for b in p.bultos}
+
+    bulto = h.en_ruta.bultos[0]
+    antes = en_ruta()
+    assert bulto in antes
+    _faltante(s, coordinador, h.hoja_id, bulto)
+    assert en_ruta() == antes - {bulto}
 
 
 def test_faltante_reprogramado_y_en_poder(

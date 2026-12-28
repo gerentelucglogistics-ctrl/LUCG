@@ -109,6 +109,8 @@ export function ListaPaginada<T>({
   alActivarFila,
   encima,
   desplazable,
+  anchoMinimo,
+  sinPaginadorSiCabe,
 }: {
   consulta: ConsultaMinima<Pagina<T>>;
   etiqueta: string;
@@ -122,6 +124,10 @@ export function ListaPaginada<T>({
   encima?: (d: Pagina<T>) => ReactNode;
   /** Para las que no caben a 1024 px: se desplaza la tabla y no la página (`Tabla`). */
   desplazable?: boolean;
+  /** Clase de ancho mínimo de la tabla desplazable, p. ej. `min-w-[72rem]`. */
+  anchoMinimo?: string;
+  /** Sin paginador cuando todo cabe en la primera página. */
+  sinPaginadorSiCabe?: boolean;
 }) {
   return (
     <EstadoConsulta consulta={consulta} queCargar={queCargar}>
@@ -138,8 +144,11 @@ export function ListaPaginada<T>({
               claveFila={claveFila}
               alActivarFila={alActivarFila}
               desplazable={desplazable}
+              anchoMinimo={anchoMinimo}
             />
-            <Paginador total={d.total} posicion={d.posicion} limite={d.limite || LIMITE_PAGINA} alCambiar={alPaginar} />
+            {sinPaginadorSiCabe && d.posicion === 0 && d.total <= d.items.length ? null : (
+              <Paginador total={d.total} posicion={d.posicion} limite={d.limite || LIMITE_PAGINA} alCambiar={alPaginar} />
+            )}
           </div>
         )
       }

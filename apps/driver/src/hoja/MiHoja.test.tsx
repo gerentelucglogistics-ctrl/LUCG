@@ -593,7 +593,7 @@ describe("«Iniciar ruta» (D-01, D-02)", () => {
     const boton = await screen.findByRole("button", { name: "Iniciar ruta" });
     expect(boton).toBeEnabled();
     expect(boton).toHaveAccessibleDescription(
-      "Tu teléfono aún no tiene la salida de bodega. Si ya saliste, inicia igual: se confirma al tener señal.",
+      "Tu teléfono aún no tiene la salida de bodega. Con señal, toca «Actualizar» antes de iniciar. Si ya saliste sin señal, inicia igual.",
     );
     await userEvent.setup().click(boton);
     await vi.waitFor(async () => expect((await cola()).map((e) => e.tipo)).toEqual(["RUTA_INICIADA", "RUTA_INICIADA"]));

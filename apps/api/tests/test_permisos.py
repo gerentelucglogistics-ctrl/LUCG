@@ -374,6 +374,24 @@ def test_ningun_externo_ve_tablero_indicadores_ni_pqr() -> None:
     assert permisos_de(EXTERNOS).isdisjoint(NUEVOS_4_3)
 
 
+NUEVOS_4_4 = {
+    "cruce.ver": {_S, _C},
+    "cruce.anotar": {_S, _C},
+    "cruce.corregir_error": {_S},
+}
+
+
+def test_permisos_del_cruce_diario() -> None:
+    """Fase 4.4 (D-09, ADR-038 §10, T-4.4-04): coordinador y superadministrador ven y anotan el cruce; solo el
+    superadministrador marca un error corregido."""
+    for permiso, quienes in NUEVOS_4_4.items():
+        assert PERMISOS[permiso] == quienes, permiso
+        assert ambito_requerido(permiso) == "lucg", permiso
+    assert permisos_de([_B]).isdisjoint(NUEVOS_4_4)
+    assert permisos_de([_R]).isdisjoint(NUEVOS_4_4)
+    assert permisos_de(EXTERNOS).isdisjoint(NUEVOS_4_4)
+
+
 def test_coordinador_lucg_edita_cuentas() -> None:
     p = _principal(["coordinador"])
     assert requiere_permiso("cuentas.editar")(p) is p

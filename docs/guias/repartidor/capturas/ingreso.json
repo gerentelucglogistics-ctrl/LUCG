@@ -1,0 +1,15 @@
+{
+ "ancho": 412,
+ "alto": 320,
+ "textoMinimo": 14,
+ "texto": "Correo Contraseña Si instalaste la app en la pantalla de inicio, inicia sesión desde aquí, no desde Safari. Entrar",
+ "controles": [
+  {
+   "x": 16,
+   "y": 256,
+   "ancho": 380,
+   "alto": 48,
+   "lado": "abajo"
+  }
+ ]
+}

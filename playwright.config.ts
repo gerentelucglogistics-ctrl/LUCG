@@ -40,7 +40,7 @@ export default defineConfig({
     {
       name: "local",
       dependencies: ["setup"],
-      testMatch: [/smoke/, /login/, /worker/, /consola-sesion/, /selector-cuenta\.spec/, /prototipo-consola/, /recepcion\.spec/, /captura-envio\.spec/, /bodega\.spec/, /rutas\.spec/, /cierre-ruta\.spec/, /devoluciones\.spec/, /reportes\.spec/, /pqr\.spec/, /operacion\.spec/],
+      testMatch: [/smoke/, /login/, /worker/, /consola-sesion/, /selector-cuenta\.spec/, /prototipo-consola/, /recepcion\.spec/, /captura-envio\.spec/, /bodega\.spec/, /rutas\.spec/, /cierre-ruta\.spec/, /devoluciones\.spec/, /reportes\.spec/, /pqr\.spec/, /operacion\.spec/, /cruce\.spec/],
       use: { ...devices["Desktop Chrome"], baseURL: web },
       metadata: { driver },
     },
@@ -72,7 +72,7 @@ export default defineConfig({
     {
       name: "dev",
       dependencies: ["setup"],
-      testMatch: [/smoke/, /login/, /worker/, /consola-sesion/, /selector-cuenta\.spec/, /prototipo-consola/, /envios-api/, /importaciones-api/, /seguimiento-api/, /liquidacion-api/, /rls-externos/, /consola-custodia/, /recepcion\.spec/, /captura-envio\.spec/, /bodega\.spec/, /rutas\.spec/, /cierre-ruta\.spec/, /devoluciones\.spec/, /reportes\.spec/, /pqr\.spec/, /operacion\.spec/],
+      testMatch: [/smoke/, /login/, /worker/, /consola-sesion/, /selector-cuenta\.spec/, /prototipo-consola/, /envios-api/, /importaciones-api/, /seguimiento-api/, /liquidacion-api/, /rls-externos/, /consola-custodia/, /recepcion\.spec/, /captura-envio\.spec/, /bodega\.spec/, /rutas\.spec/, /cierre-ruta\.spec/, /devoluciones\.spec/, /reportes\.spec/, /pqr\.spec/, /operacion\.spec/, /cruce\.spec/],
       use: { ...devices["Desktop Chrome"], baseURL: web },
       metadata: { bypassEnv: "VERCEL_BYPASS_WEB" },
     },
@@ -187,6 +187,24 @@ export default defineConfig({
       outputDir: path.join(os.tmpdir(), "lucg-compuerta-dev-3-5"),
       use: { ...devices["Desktop Chrome"], baseURL: web, screenshot: "off", trace: "off", video: "off" },
       metadata: { bypassEnv: "VERCEL_BYPASS_WEB" },
+    },
+    // Compuerta de la fase 4.4 (cruce diario, D-21): se corre a mano con scripts/compuerta-4-4.sh; NO entra a dev, e2e:dev ni
+    // CI. Sin capturas, trazas ni video y salida fuera del repo.
+    {
+      name: "compuerta-dev-4-4",
+      dependencies: ["setup"],
+      testMatch: /compuerta-4-4(-jornada)?\.spec/,
+      timeout: 10 * 60_000,
+      outputDir: path.join(os.tmpdir(), "lucg-compuerta-dev-4-4"),
+      use: { ...devices["Desktop Chrome"], baseURL: web, screenshot: "off", trace: "off", video: "off" },
+      metadata: { bypassEnv: "VERCEL_BYPASS_WEB" },
+    },
+    // Capturas de las guías en PDF (D-11): SOLO contra la base local con datos ficticios; consola a 1024 px.
+    {
+      name: "guias-capturas",
+      dependencies: ["setup"],
+      testMatch: /guias-capturas/,
+      use: { ...devices["Desktop Chrome"], viewport: { width: 1024, height: 900 }, deviceScaleFactor: 2, baseURL: web },
     },
     // Teléfonos emulados de la compuerta H3 de 3.5 (plan 23; decisión del 2026-12-22: no hay teléfonos reales, D-13
     // sustituida): tramos A, B y C contra el driver de dev con los repartidores del simulacro, A = Pixel 7 (Chromium, cámara

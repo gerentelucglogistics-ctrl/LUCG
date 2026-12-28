@@ -1,0 +1,174 @@
+<!doctype html>
+<html lang="es-CO">
+<head>
+<meta charset="utf-8">
+<title>Guía de coordinación</title>
+</head>
+<body>
+<header class="encabezado">
+  <img data-logo alt="LUCG LOGISTICS">
+  <div>
+    <h1>Guía de coordinación</h1>
+    <p class="nota" data-version></p>
+  </div>
+</header>
+
+<p style="margin-bottom: 24px">Los pasos de un día, en orden. Cada número de una captura es el paso que se explica a su lado o encima. Las capturas tienen datos de práctica.</p>
+
+<section>
+  <h2>1. Carga los archivos de IMILE</h2>
+  <div class="paso">
+    <p class="accion"><span class="numero">1</span><strong>Entra a «Cargar archivo» y elige el Excel.</strong></p>
+    <p>Antes, revisa arriba que en «Cuenta» esté la cuenta de IMILE. Toca «Seleccionar archivo». Sirven el de llegada y el de entregas.</p>
+    <p class="accion"><span class="numero">2</span><strong>Toca «Cargar».</strong></p>
+    <p>Si subes dos veces el mismo archivo, nada se duplica.</p>
+    <figure data-captura="carga" data-marcas="1,2"><img src="capturas/carga.png" alt="Pantalla de carga con el botón para seleccionar el archivo, y el botón Cargar"></figure>
+  </div>
+  <div class="paso">
+    <p class="accion"><span class="numero">3</span><strong>Revisa en «Importaciones» que diga Completada.</strong></p>
+    <p>Si queda con errores, ábrela y lee qué filas fallaron. Desde ahí también subes otro con «Cargar archivo».</p>
+    <figure data-captura="importaciones" data-marcas="3"><img src="capturas/importaciones.png" alt="Lista de importaciones con su tipo, estado y filas creadas"></figure>
+  </div>
+</section>
+
+<section>
+  <h2>2. Mira qué pide atención</h2>
+  <div class="paso lado">
+    <div>
+      <p class="accion"><span class="numero">1</span><strong>Abre «Operación».</strong></p>
+      <p>Cada tarjeta con una cifra mayor que cero pide algo tuyo. Tócala para ver cuáles son.</p>
+    </div>
+    <figure data-captura="operacion" data-marcas="1"><img src="capturas/operacion.png" alt="Tarjeta Intentos agotados con su cifra"></figure>
+  </div>
+  <div class="paso">
+    <p class="accion"><span class="numero">2</span><strong>Abre «Pendientes» y filtra.</strong></p>
+    <p>Salen primero los de plazo más próximo. Con «Plazo» eliges vencidos, por vencer o todos.</p>
+    <figure data-captura="pendientes" data-marcas="2"><img src="capturas/pendientes.png" alt="Filtros de Pendientes: cuenta, plazo, estado y asignación"></figure>
+  </div>
+</section>
+
+<section>
+  <h2>3. Prepara las rutas</h2>
+  <div class="paso lado">
+    <div>
+      <p class="accion"><span class="numero">1</span><strong>En «Hojas de ruta», toca «Nueva hoja».</strong></p>
+      <p>Elige repartidor, fecha y vehículo, y toca «Crear hoja». Hay una hoja por repartidor y día.</p>
+      <p>Si el vehículo o la licencia están vencidos, la hoja no se crea y sale el motivo.</p>
+    </div>
+    <figure data-captura="nueva-hoja" data-marcas="1"><img src="capturas/nueva-hoja.png" alt="Diálogo Nueva hoja de ruta con repartidor, fecha, vehículo y el botón Crear hoja"></figure>
+  </div>
+  <div class="paso lado">
+    <div>
+      <p class="accion"><span class="numero">2</span><strong>Asigna los bultos y toca «Registrar salida».</strong></p>
+      <p>Los bultos se escanean en la misma hoja; puede hacerlo bodega. Después de la salida no se puede cambiar el vehículo. El kilometraje es opcional; confirma en las dos ventanas que salen.</p>
+    </div>
+    <figure data-captura="salida" data-marcas="2"><img src="capturas/salida.png" alt="Hoja de ruta abierta con el botón Registrar salida"></figure>
+  </div>
+</section>
+
+<section>
+  <h2>4. Decide novedades y conflictos</h2>
+  <div class="paso lado">
+    <div>
+      <p class="accion"><span class="numero">1</span><strong>En «Novedades», decide los envíos que agotaron sus intentos.</strong></p>
+      <p>«Autorizar intento extra» pide un motivo y deja asignar el envío otra vez. «Devolver» lo saca del reparto. En la tabla, desliza a la derecha para ver las acciones.</p>
+    </div>
+    <figure data-captura="novedades" data-marcas="1"><img src="capturas/novedades.png" alt="Fila de una novedad devuelta a bodega con los botones Autorizar intento extra y Devolver"></figure>
+  </div>
+  <div class="paso">
+    <p class="accion"><span class="numero">2</span><strong>En «Conflictos», resuelve lo que el sistema no aceptó del teléfono.</strong></p>
+    <p>Abre «Ver detalle» antes de decidir. «Aplicar» registra la entrega como corrección; «Descartar» no cambia el envío. Los dos piden un motivo.</p>
+    <figure data-captura="conflictos" data-marcas="2"><img src="capturas/conflictos.png" alt="Lista de conflictos con una entrega no aceptada y los botones Aplicar y Descartar"></figure>
+  </div>
+</section>
+
+<section>
+  <h2>5. Cierra las rutas</h2>
+  <div class="paso lado">
+    <div>
+      <p>Al volver, bodega escanea en la hoja todo lo que no se entregó. Tú decides lo que falta.</p>
+      <p class="accion"><span class="numero">1</span><strong>Si un bulto no volvió, toca «Marcar faltante».</strong></p>
+      <p>Escribe qué se buscó y con quién se habló, y toca «Confirmar faltante». No escribas teléfonos ni documentos.</p>
+    </div>
+    <figure data-captura="faltante" data-marcas="1"><img src="capturas/faltante.png" alt="Diálogo Marcar faltante con la observación y el botón Confirmar faltante"></figure>
+  </div>
+  <div class="paso">
+    <p class="accion"><span class="numero">2</span><strong>Cuenta el dinero y toca «Legalizar».</strong></p>
+    <p>Desmarca lo que no recibiste: queda en poder del repartidor. Cuando no falte ningún bulto, toca «Registrar regreso».</p>
+    <figure data-captura="legalizar" data-marcas="2"><img src="capturas/legalizar.png" alt="Recaudo a legalizar con lo cobrado, el total y el botón Legalizar"></figure>
+  </div>
+</section>
+
+<section>
+  <h2>6. Cierra el conteo de inventario</h2>
+  <div class="paso lado">
+    <div>
+      <p class="accion"><span class="numero">1</span><strong>Cuando bodega avise, abre «Inventario», entra al conteo y toca «Cerrar conteo».</strong></p>
+      <p>El reporte queda fijo y no admite más lecturas. Revisa los no encontrados y los no identificados.</p>
+    </div>
+    <figure data-captura="conteo" data-marcas="1"><img src="capturas/conteo.png" alt="Conteo abierto con los botones Cerrar conteo y Anular"></figure>
+  </div>
+</section>
+
+<section>
+  <h2>7. Revisa el cruce diario</h2>
+  <div class="paso">
+    <p>Compara cada día los archivos de IMILE con lo que registraron la plataforma, bodega y los repartidores. Míralo cada mañana, después de cargar los archivos del día anterior.</p>
+    <p class="accion"><span class="numero">1</span><strong>Registra el inicio una sola vez.</strong></p>
+    <p>Toca «Registrar inicio», elige en «Primer día» el primer día en que todos los repartidores usan la app y confirma con «Registrar inicio». Los días anteriores salen en la lista, pero no suman.</p>
+    <figure data-captura="inicio" data-marcas="1"><img src="capturas/inicio.png" alt="Caja Diez días seguidos con el botón Registrar inicio"></figure>
+  </div>
+  <div class="paso">
+    <p class="accion"><span class="numero">2</span><strong>Mira el resultado y abre el día.</strong></p>
+    <p>La meta son diez días de operación seguidos sin diferencias sin explicar.</p>
+    <figure data-captura="cruce" data-marcas="2"><img src="capturas/cruce.png" alt="Lista de días del cruce con un día por explicar"></figure>
+  </div>
+  <div class="paso">
+    <p>Un día en espera no se puede explicar todavía:</p>
+    <ul>
+      <li>«Faltan archivos de IMILE»: carga el archivo de llegada y el de entregas que cubran ese día.</li>
+      <li>«Falta el reconteo»: los archivos ya están; falta que la plataforma vuelva a contar el día desde lo registrado. Si no cambia, avisa al superadministrador.</li>
+    </ul>
+  </div>
+  <div class="paso">
+    <p class="accion"><span class="numero">3</span><strong>Anota la causa de cada diferencia.</strong></p>
+    <p>Toca «Anotar causa» en la fila. Si varias tienen la misma causa, filtra y usa el botón «Anotar causa a las…». Desliza la tabla para ver las acciones.</p>
+    <figure data-captura="diferencias" data-marcas="3,3"><img src="capturas/diferencias.png" alt="Diferencias del día con los botones para anotar la causa a todas o a una sola"></figure>
+  </div>
+  <div class="paso lado">
+    <div>
+      <p class="accion"><span class="numero">4</span><strong>Elige la causa, escribe qué pasó y toca «Guardar causa».</strong></p>
+      <p>Mínimo 10 caracteres, sin nombres ni datos personales. Si te equivocas, usa «Corregir causa», escribe el motivo y toca «Guardar corrección»: la anterior queda en el historial.</p>
+    </div>
+    <figure data-captura="causa" data-marcas="4"><img src="capturas/causa.png" alt="Diálogo Anotar causa con la causa elegida, la nota y el botón Guardar causa"></figure>
+  </div>
+  <div class="paso">
+    <table>
+      <thead><tr><th>Causa</th><th>Cuándo elegirla</th></tr></thead>
+      <tbody>
+        <tr><td><strong>Archivo cargado tarde</strong></td><td>El archivo llegó o se subió después de medir el día.</td></tr>
+        <tr><td><strong>Registro subido tarde desde el teléfono</strong></td><td>El repartidor estaba sin señal y lo suyo subió después.</td></tr>
+        <tr><td><strong>Error al registrar en bodega o en ruta</strong></td><td>Alguien registró mal o no registró.</td></tr>
+        <tr><td><strong>Error en el archivo de IMILE</strong></td><td>El archivo trae un dato equivocado, ilegible o le falta.</td></tr>
+        <tr><td><strong>Error de la plataforma</strong></td><td>Los datos estaban bien y la plataforma los perdió, los duplicó o los calculó mal.</td></tr>
+        <tr><td><strong>Otra causa</strong></td><td>Ninguna de las anteriores. Explica bien.</td></tr>
+      </tbody>
+    </table>
+    <p class="aviso"><strong>Importante.</strong> Con «Error de la plataforma» el día no suma y los diez días vuelven a empezar cuando se corrija. Solo el superadministrador lo marca como corregido: avísale de inmediato.</p>
+    <p><strong>Entregas sin hoja de ruta:</strong> míralas a diario. Son entregas que trae IMILE sin recepción en la app. No son diferencias, pero si siguen apareciendo después del inicio, alguien no está usando la app.</p>
+  </div>
+</section>
+
+<section>
+  <h2>Si algo falla</h2>
+  <div class="paso">
+    <ul>
+      <li><strong>Sin señal:</strong> la consola necesita conexión. Espera a que vuelva y repite; no anotes nada dos veces sin revisar primero si quedó.</li>
+      <li><strong>No puedes entrar:</strong> revisa tu correo y tu contraseña. Si sigue igual, pide ayuda al superadministrador.</li>
+      <li><strong>Un código no se reconoce:</strong> vuelve a leer el rótulo, búscalo por guía en «Buscar envío» y, si no aparece, aparta el bulto y anótalo.</li>
+    </ul>
+    <p>Teléfono de coordinación: ______________________</p>
+  </div>
+</section>
+</body>
+</html>

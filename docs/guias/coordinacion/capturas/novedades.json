@@ -1,0 +1,15 @@
+{
+ "ancho": 298,
+ "alto": 144,
+ "textoMinimo": 14,
+ "texto": "Devuelto a bodega Autorizar intento extra Devolver",
+ "controles": [
+  {
+   "x": 125,
+   "y": 24,
+   "ancho": 149,
+   "alto": 44,
+   "lado": "arriba"
+  }
+ ]
+}

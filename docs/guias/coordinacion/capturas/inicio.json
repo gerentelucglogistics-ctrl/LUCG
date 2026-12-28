@@ -1,0 +1,15 @@
+{
+ "ancho": 702,
+ "alto": 136,
+ "textoMinimo": 14,
+ "texto": "1173 envíos por atender: los vencidos y los que están por vencer sin asignar Diez días seguidos Los diez días aún no empiezan. Empiezan cuando todos los repartidores usan la app. Registrar inicio",
+ "controles": [
+  {
+   "x": 8,
+   "y": 84,
+   "ancho": 137,
+   "alto": 44,
+   "lado": "derecha"
+  }
+ ]
+}

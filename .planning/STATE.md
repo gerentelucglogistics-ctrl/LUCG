@@ -1,35 +1,58 @@
 ---
-gsd_state_version: 1.0
+gsd_state_version: "1.0"
 milestone: v1.0
-milestone_name: milestone
-current_phase: 4.3
-current_phase_name: PQR mínimo, tablero operativo, semáforo y novedad visible a la cuenta
-current_plan: 33
+current_phase: "4.4"
+current_phase_name: Inventario inicial, capacitación y operación en paralelo
+current_plan: 30
 status: executing
-stopped_at: "Fase 4.3 en ejecución: 32/33 planes, ola 15 de 16 cerrada"
-last_updated: "2026-12-26T15:10:48.866Z"
+stopped_at: Phase 4.4 planned (30 plans, 17 waves)
+last_updated: "2026-12-28T06:37:07.000Z"
 last_activity: 2026-12-26
+last_activity_desc: Phase 4.4 execution started
+state_head: e7abb3b838cef900e6dcf615c2ed2e9fd4e8fe17
 progress:
   total_phases: 40
-  completed_phases: 26
-  total_plans: 421
-  completed_plans: 420
-  percent: 65
+  completed_phases: 27
+  total_plans: 451
+  completed_plans: 450
+  percent: 68
+milestone_name: milestone
 ---
 
 # STATE.md — leer al inicio de cada sesión
 
 ## Dónde vamos
 
-**Fase 4.3 (PQR mínimo, tablero Operación, indicadores y semáforo) completada en dev el 2026-12-26** (ADR-037): 33 planes
-en 16 olas, con la migración 0031; ciclo 1 en el PR #130 (`7dd1424d`). **Faltan la verificación de la fase y la promoción a
-prod** (plan 33). Sigue, después de eso, la 4.4.
+**Fase 4.4 (Inventario inicial, capacitación y operación en paralelo) cerrada en dev el 2026-12-28** (ADR-038 y ADR-039): 30 planes
+en 17 olas, con las migraciones 0032 (cruce) y 0033 (rol de copias); ciclo 1 en el PR #134. Sigue la 5.1.
+
+- **H4 no está cumplido.** Pide diez días reales sin diferencias por explicar, y LUCG no tiene fecha de arranque (D-01, D-20).
+- N03 y N07 parciales; N01 sigue pendiente, con el cruce medido en local.
+- Trazabilidad en `verificacion.md` de la fase; lo aplazado, en su `deferred-items.md`.
+
+Pendientes de personas (no bloquean):
+
+- **LUCG:** cuenta de Backblaze B2 y las dos llaves `age` de prod, las dos del mismo tipo (`copias.md`).
+- **LUCG:** fecha de arranque, teléfono de coordinación, hora de carga del archivo de entregas, y si los repartidores registran
+  en las dos apps y en cuál primero.
+- **LUCG:** confirmar las tres propuestas del runbook: soporte la primera semana, vuelta atrás y reporte diario de IMILE apagado
+  hasta completar los diez días.
+- **jaras97:** credenciales de las copias en prod, plan de pago de prod y el destinatario del aviso de Sentry.
+- **jaras97:** aceptar o no los dos tiempos del cruce por encima de los 20 s (N01 en `REQUIREMENTS.md`).
+- **Pilotos y coordinador:** las 11 pruebas con teléfonos reales (`03.5-HUMAN-UAT.md`), antes del piloto.
+- **Abogado:** retención de las copias y transmisión de datos al servicio externo.
+
+**Fase 4.3 (PQR mínimo, tablero Operación, indicadores y semáforo) completada en dev y promovida el 2026-12-26** (ADR-037):
+33 planes en 16 olas, con la migración 0031; ciclos en los PR #130 y #131; promoción en el #132 (merge `b9d6ede3`). Prod: run
+52015081757, en espera de la aprobación de jaras97 (leído el 2026-12-26). Sigue la 4.4.
 
 - R53 completo. R51 parcial (sin indemnización, desde 5.1) y R54 parcial (falta el teléfono de coordinación en prod).
+- `04.3-VERIFICATION.md` sin huecos (24 de 24) y `04.3-SECURITY.md` con las 69 amenazas cerradas.
 - Trazabilidad en `verificacion.md` de la fase y revisión en `04.3-REVIEW.md`; lo aplazado, en su `deferred-items.md`.
 
 Pendientes de jaras97 (no bloquean):
 
+- Aprobar el run de prod 52015081757.
 - Poner el número de `TELEFONO_COORDINACION` en prod.
 - Consultar con abogado el sábado como día no hábil, el festivo del 9 de julio y los demás puntos de
   `docs/dominio/riesgos-abiertos.md` de la fase.
@@ -710,27 +733,27 @@ luego 3.5.2 y luego 4.1.
 See: .planning/PROJECT.md (updated 2026-11-26)
 
 **Core value:** Nadie en LUCG necesita el chat ni el sistema del aliado para saber dónde está un bulto, quién lo tiene y qué pasó.
-**Current focus:** Phase 4.3 — PQR mínimo, tablero operativo, semáforo y novedad visible a la cuenta
+**Current focus:** Phase 4.4 — Inventario inicial, capacitación y operación en paralelo
 
 ## Current Position
 
-Phase: 4.3 (PQR mínimo, tablero operativo, semáforo y novedad visible a la cuenta) — EXECUTING
-Plan: 33 of 33
-**Current Phase:** 4.3
-**Current Phase Name:** PQR mínimo, tablero operativo, semáforo y novedad visible a la cuenta
-**Current Plan:** 33
-**Total Plans in Phase:** 33
-**Status:** Executing Phase 4.3
-**Last Activity:** 2026-12-26 — Phase 4.3 execution started
-**Last Activity Description:** Phase 4.3 execution started
+Phase: 4.4 (Inventario inicial, capacitación y operación en paralelo) — EXECUTING
+Plan: 30 of 30
+**Current Phase:** 4.4
+**Current Phase Name:** Inventario inicial, capacitación y operación en paralelo
+**Current Plan:** 30
+**Total Plans in Phase:** 30
+**Status:** Executing Phase 4.4
+**Last Activity:** 2026-12-26 — Phase 4.4 execution started
+**Last Activity Description:** Phase 4.4 execution started
 
 Progress: [░░░░░░░░░░] 0% (0 de 34 fases verificadas en dev)
 
 ## Session Continuity
 
-**Last session:** 2026-12-26T14:13:40.195Z
-**Stopped at:** UI-SPEC de la fase 4.3 aprobado; siguiente /gsd:plan-phase 4.3
-**Resume File:** .planning/phases/04.3-pqr-m-nimo-tablero-operativo-con-indicadores-por-repartidor-/04.3-UI-SPEC.md
+**Last session:** 2026-12-26T23:08:25.930Z
+**Stopped at:** Phase 4.4 UI-SPEC approved
+**Resume File:** .planning/phases/04.4-inventario-inicial-capacitaci-n-dos-semanas-en-paralelo-prim/04.4-UI-SPEC.md
 
 ## Performance Metrics
 

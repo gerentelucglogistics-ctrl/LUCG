@@ -34,7 +34,7 @@ export const TEXTOS = {
   iniciarRuta: "Iniciar ruta",
   rutaIniciada: "Ruta iniciada",
   faltaSalida: "Falta que bodega registre la salida",
-  salidaSinConfirmar: "Tu teléfono aún no tiene la salida de bodega. Si ya saliste, inicia igual: se confirma al tener señal.",
+  salidaSinConfirmar: "Tu teléfono aún no tiene la salida de bodega. Con señal, toca «Actualizar» antes de iniciar. Si ya saliste sin señal, inicia igual.",
   recibeParaIniciar: "Recibe tus bultos para iniciar la ruta",
   falloIniciar: "No pudimos iniciar la ruta en el teléfono. Toca «Iniciar ruta» de nuevo.",
 } as const;

@@ -1,0 +1,15 @@
+{
+ "ancho": 155,
+ "alto": 60,
+ "textoMinimo": 14,
+ "texto": "Registrar salida",
+ "controles": [
+  {
+   "x": 8,
+   "y": 8,
+   "ancho": 138,
+   "alto": 44,
+   "lado": "izquierda"
+  }
+ ]
+}

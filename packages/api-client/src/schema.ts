@@ -3751,6 +3751,174 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/cruce/avance": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Avance */
+        get: operations["cruce_avance"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/cruce/dias": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Dias
+         * @description El día más reciente primero. El filtro no cambia el número de ningún día.
+         */
+        get: operations["cruce_dias"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/cruce/dias/{dia}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Detalle */
+        get: operations["cruce_dia"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/cruce/dias/{dia}/diferencias": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Diferencias */
+        get: operations["cruce_diferencias"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/cruce/causas": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Causas */
+        get: operations["cruce_causas"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/cruce/dias/{dia}/causas": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Anotar Causas
+         * @description Con filtro anota todas las que sigan sin causa, también las de otras páginas; nunca cambia una.
+         */
+        post: operations["cruce_anotar_causas"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/cruce/causas/{causa_id}/correccion": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Corregir Causa
+         * @description La causa anterior queda en el historial.
+         */
+        post: operations["cruce_corregir_causa"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/cruce/dias/{dia}/error-corregido": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Marcar Error Corregido
+         * @description Los días seguidos vuelven a empezar el día siguiente a la corrección.
+         */
+        post: operations["cruce_marcar_error_corregido"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/cruce/inicio": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Registrar Inicio
+         * @description Registra o cambia (con motivo) el primer día de los diez.
+         */
+        post: operations["cruce_registrar_inicio"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -3780,6 +3948,26 @@ export interface components {
             /** Referencia Aliado */
             referencia_aliado?: string | null;
         };
+        /**
+         * AccionAvance
+         * @enum {string}
+         */
+        AccionAvance: "REGISTRAR_INICIO" | "CAMBIAR_INICIO";
+        /**
+         * AccionDia
+         * @enum {string}
+         */
+        AccionDia: "MARCAR_ERROR_CORREGIDO";
+        /**
+         * AccionDiferencia
+         * @enum {string}
+         */
+        AccionDiferencia: "ANOTAR_CAUSA" | "CORREGIR_CAUSA";
+        /**
+         * AccionLote
+         * @enum {string}
+         */
+        AccionLote: "ANOTAR_CAUSAS";
         /**
          * AceptacionIn
          * @description Qué texto, en qué versión y a qué hora lo aceptó el usuario en su dispositivo.
@@ -4045,6 +4233,22 @@ export interface components {
             /** Sin Plazo */
             sin_plazo: number;
         };
+        /** ArchivoDiaOut */
+        ArchivoDiaOut: {
+            /**
+             * Importacion Id
+             * Format: uuid
+             */
+            importacion_id: string;
+            tipo: components["schemas"]["TipoArchivoCruce"];
+            /** Nombre */
+            nombre: string | null;
+            /**
+             * Cargado En
+             * Format: date-time
+             */
+            cargado_en: string;
+        };
         /**
          * AsignacionIn
          * @description Asignar un bulto a la hoja (ASIGNADO). La `Idempotency-Key` la genera la consola por lectura. Sin datos
@@ -4164,6 +4368,43 @@ export interface components {
             por_escanear: number;
             /** Envios Incompletos */
             envios_incompletos: number;
+        };
+        /**
+         * AvanceOut
+         * @description `numero` son los días seguidos de hoy; con COMPLETO, `completado_el` es el del logro guardado.
+         */
+        AvanceOut: {
+            situacion: components["schemas"]["SituacionAvance"];
+            /** Numero */
+            numero: number;
+            /** Meta */
+            meta: number;
+            /** Inicio */
+            inicio: string | null;
+            /** Casillas */
+            casillas: components["schemas"]["CasillaOut"][];
+            reinicio: components["schemas"]["ReinicioOut"] | null;
+            aviso: components["schemas"]["AvisoAvanceOut"] | null;
+            /** Completado El */
+            completado_el: string | null;
+            /** Acciones Permitidas */
+            acciones_permitidas: components["schemas"]["AccionAvance"][];
+        };
+        /**
+         * AvisoAvanceOut
+         * @description El día con problema más antiguo. `cantidad` solo con POR_EXPLICAR.
+         */
+        AvisoAvanceOut: {
+            tipo: components["schemas"]["Resultado"];
+            /**
+             * Dia
+             * Format: date
+             */
+            dia: string;
+            /** Cantidad */
+            cantidad: number | null;
+            /** Falta Reconteo */
+            falta_reconteo: boolean;
         };
         /**
          * AvisoBultoOut
@@ -4730,6 +4971,16 @@ export interface components {
             /** De Periodo Anterior */
             de_periodo_anterior: boolean;
         };
+        /** CasillaOut */
+        CasillaOut: {
+            /** Numero */
+            numero: number;
+            /**
+             * Dia
+             * Format: date
+             */
+            dia: string;
+        };
         /**
          * CatalogosVehiculoOut
          * @description Tipos de vehículo y categorías de licencia activos, para los selectores de la consola.
@@ -4739,6 +4990,45 @@ export interface components {
             tipos: components["schemas"]["OpcionCatalogoOut"][];
             /** Categorias */
             categorias: components["schemas"]["OpcionCatalogoOut"][];
+        };
+        /**
+         * CausaAnotadaOut
+         * @description La causa vigente de una diferencia.
+         */
+        CausaAnotadaOut: {
+            /** Codigo */
+            codigo: string;
+            /** Nombre */
+            nombre: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Nota */
+            nota: string;
+            /** Autor */
+            autor: string | null;
+            /**
+             * Registrada En
+             * Format: date-time
+             */
+            registrada_en: string;
+        };
+        /** CausaCorregidaOut */
+        CausaCorregidaOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+        };
+        /** CausaCruceOut */
+        CausaCruceOut: {
+            /** Codigo */
+            codigo: string;
+            /** Nombre */
+            nombre: string;
         };
         /**
          * CausaRutaOut
@@ -4756,6 +5046,32 @@ export interface components {
             exige_foto: boolean;
             /** Exige Nota */
             exige_nota: boolean;
+        };
+        /** CausasAnotadasOut */
+        CausasAnotadasOut: {
+            /**
+             * Medicion Id
+             * Format: uuid
+             */
+            medicion_id: string;
+            /** Lote Id */
+            lote_id: string | null;
+            /** Cantidad */
+            cantidad: number;
+        };
+        /** CausasIn */
+        CausasIn: {
+            /**
+             * Medicion Id
+             * Format: uuid
+             */
+            medicion_id: string;
+            /** Causa */
+            causa: string;
+            /** Nota */
+            nota: string;
+            diferencia?: components["schemas"]["LlaveDiferenciaIn"] | null;
+            filtro?: components["schemas"]["FiltroLoteIn"] | null;
         };
         /**
          * CierreMesOut
@@ -4930,6 +5246,26 @@ export interface components {
          * @enum {string}
          */
         CodigoRevision: "HECHO_CORREGIDO" | "CORREGIDO_TRAS_CONFIRMAR" | "HISTORIA_NO_LEGIBLE" | "FECHA_NO_CREIBLE";
+        /**
+         * ComparacionOut
+         * @description Una fila de «Comparación del día»; `propios` None = no aplica.
+         */
+        ComparacionOut: {
+            concepto: components["schemas"]["Concepto"];
+            /** Archivo */
+            archivo: number;
+            /** Plataforma */
+            plataforma: number;
+            /** Propios */
+            propios: number | null;
+            /** Diferencias */
+            diferencias: number;
+        };
+        /**
+         * Concepto
+         * @enum {string}
+         */
+        Concepto: "LLEGADAS" | "ENTREGAS" | "PENDIENTES" | "RECONTEO" | "ARCHIVO";
         /**
          * ConductorIn
          * @description Conductor autorizado (id de la ficha en `app.repartidores`, no del usuario: Pitfall 12).
@@ -5430,6 +5766,15 @@ export interface components {
          * @enum {string}
          */
         ControlCalidad: "WEB_SIN_APP" | "SIN_COORDENADAS" | "MISMO_PUNTO" | "RAFAGA" | "RECEPTOR_OTROS_SIN_NOMBRE" | "FUERA_HORARIO" | "OFFLINE_TARDIO" | "MUNICIPIO_DISTINTO";
+        /** CorreccionCausaIn */
+        CorreccionCausaIn: {
+            /** Causa */
+            causa: string;
+            /** Nota */
+            nota: string;
+            /** Motivo */
+            motivo: string;
+        };
         /**
          * CorreccionIn
          * @description Los datos corregibles tal como deben quedar. `fecha` es la de recepción; en una REABIERTA, la del
@@ -5899,6 +6244,52 @@ export interface components {
              */
             leyenda: string;
         };
+        /** DetalleDiaOut */
+        DetalleDiaOut: {
+            /**
+             * Dia
+             * Format: date
+             */
+            dia: string;
+            resultado: components["schemas"]["Resultado"];
+            efecto: components["schemas"]["Efecto"];
+            /** Numero */
+            numero: number | null;
+            /** Diferencias */
+            diferencias: number | null;
+            /** Sin Causa */
+            sin_causa: number | null;
+            /** Entregas Sin Hoja */
+            entregas_sin_hoja: number | null;
+            /** Cambio Despues */
+            cambio_despues: boolean;
+            /** Falta Reconteo */
+            falta_reconteo: boolean;
+            /**
+             * Medido En
+             * Format: date-time
+             */
+            medido_en: string;
+            /**
+             * Medicion Id
+             * Format: uuid
+             */
+            medicion_id: string;
+            /** Archivos */
+            archivos: components["schemas"]["ArchivoDiaOut"][];
+            /** Comparacion */
+            comparacion: components["schemas"]["ComparacionOut"][];
+            reconteo: components["schemas"]["ReconteoDiaOut"] | null;
+            /** Faltan */
+            faltan: components["schemas"]["TipoArchivoCruce"][];
+            /** Midiendo */
+            midiendo: boolean;
+            error_plataforma: components["schemas"]["ErrorPlataformaOut"] | null;
+            /** Historial */
+            historial: components["schemas"]["EntradaHistorialOut"][];
+            /** Acciones Permitidas */
+            acciones_permitidas: components["schemas"]["AccionDia"][];
+        };
         /**
          * DetalleRelacionOut
          * @description Relación con su avance y una página del reporte por fila; `siguiente_fila` abre la página siguiente.
@@ -6049,6 +6440,36 @@ export interface components {
             observacion?: string | null;
         };
         /**
+         * DiaCruceOut
+         * @description Un día medido: su medición vigente vista con las causas vigentes. En EN_ESPERA no hay cifras.
+         */
+        DiaCruceOut: {
+            /**
+             * Dia
+             * Format: date
+             */
+            dia: string;
+            resultado: components["schemas"]["Resultado"];
+            efecto: components["schemas"]["Efecto"];
+            /** Numero */
+            numero: number | null;
+            /** Diferencias */
+            diferencias: number | null;
+            /** Sin Causa */
+            sin_causa: number | null;
+            /** Entregas Sin Hoja */
+            entregas_sin_hoja: number | null;
+            /** Cambio Despues */
+            cambio_despues: boolean;
+            /** Falta Reconteo */
+            falta_reconteo: boolean;
+            /**
+             * Medido En
+             * Format: date-time
+             */
+            medido_en: string;
+        };
+        /**
          * Diferencia
          * @description Sin datos personales: se guarda y la consola la muestra. `total` None solo en NO_DERIVABLE.
          */
@@ -6112,6 +6533,22 @@ export interface components {
             readonly grupo_panel: "por-recibir" | "en-inventario" | "asignados" | "en-ruta" | "con-novedades" | "devueltos-bodega" | "en-devolucion" | "entregados" | "cerrados";
             /** Grupo Nombre */
             readonly grupo_nombre: string;
+        };
+        /** DiferenciaOut */
+        DiferenciaOut: {
+            /** Guia */
+            guia: string;
+            /** Envio Id */
+            envio_id: string | null;
+            concepto: components["schemas"]["Concepto"];
+            situacion: components["schemas"]["SituacionCruce"];
+            /** Archivo */
+            archivo: components["schemas"]["ValorCruceOut"][];
+            /** Plataforma */
+            plataforma: components["schemas"]["ValorCruceOut"][];
+            causa: components["schemas"]["CausaAnotadaOut"] | null;
+            /** Acciones Permitidas */
+            acciones_permitidas: components["schemas"]["AccionDiferencia"][];
         };
         /**
          * DispositivoIn
@@ -6185,6 +6622,48 @@ export interface components {
              * @enum {string}
              */
             estado: "VIGENTE" | "POR_VENCER" | "VENCIDO" | "SIN_FECHA";
+        };
+        /**
+         * Efecto
+         * @enum {string}
+         */
+        Efecto: "ANTES_DEL_INICIO" | "NO_SUMA" | "REINICIA" | "DETIENE" | "POR_DEFINIR" | "SUMA";
+        /**
+         * EntradaHistorialOut
+         * @description Según `tipo`: la medición (`resultado`, `resultado_anterior`, `motivo_medicion`), las causas anotadas
+         *     de una vez (`cantidad`, `causa`, `nota`), una corrección de causa (`guia`, `causa_anterior`, `causa`,
+         *     `nota` con el motivo) o el error corregido (`nota`).
+         */
+        EntradaHistorialOut: {
+            tipo: components["schemas"]["TipoEntrada"];
+            /**
+             * Hora
+             * Format: date-time
+             */
+            hora: string;
+            /** Autor */
+            autor?: string | null;
+            resultado?: components["schemas"]["Resultado"] | null;
+            resultado_anterior?: components["schemas"]["Resultado"] | null;
+            motivo_medicion?: components["schemas"]["MotivoMedicion"] | null;
+            /**
+             * Falta Reconteo
+             * @default false
+             */
+            falta_reconteo: boolean;
+            /**
+             * Faltaba Reconteo
+             * @default false
+             */
+            faltaba_reconteo: boolean;
+            /** Cantidad */
+            cantidad?: number | null;
+            /** Guia */
+            guia?: string | null;
+            causa?: components["schemas"]["CausaCruceOut"] | null;
+            causa_anterior?: components["schemas"]["CausaCruceOut"] | null;
+            /** Nota */
+            nota?: string | null;
         };
         /**
          * EntregasMesImile
@@ -6402,6 +6881,32 @@ export interface components {
             /** Confirmado En */
             confirmado_en: string | null;
         };
+        /** ErrorCorregidoIn */
+        ErrorCorregidoIn: {
+            /** Nota */
+            nota: string;
+        };
+        /** ErrorCorregidoOut */
+        ErrorCorregidoOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Dia
+             * Format: date
+             */
+            dia: string;
+        };
+        /**
+         * ErrorPlataformaOut
+         * @description El día tiene un error de la plataforma. `corregido_en` None = sin corregir.
+         */
+        ErrorPlataformaOut: {
+            /** Corregido En */
+            corregido_en: string | null;
+        };
         /**
          * EstadoFacturacion
          * @description Espejo de app.estado_facturacion (mismo orden).
@@ -6454,6 +6959,11 @@ export interface components {
             /** Exige Remitente */
             exige_remitente: boolean;
         };
+        /**
+         * EstadoReconteo
+         * @enum {string}
+         */
+        EstadoReconteo: "COINCIDE" | "CON_DIFERENCIAS" | "PENDIENTE";
         /**
          * EtiquetaBultoOut
          * @description Un bulto del envío capturado con el código de su etiqueta LUCG (`<guía>-NN`).
@@ -6721,6 +7231,18 @@ export interface components {
             envio_id: string | null;
             /** Motivo */
             motivo: string | null;
+        };
+        /**
+         * FiltroCausa
+         * @enum {string}
+         */
+        FiltroCausa: "SIN_CAUSA" | "CON_CAUSA";
+        /**
+         * FiltroLoteIn
+         * @description Todas las diferencias sin causa; con `situacion`, solo las de ella.
+         */
+        FiltroLoteIn: {
+            situacion?: components["schemas"]["SituacionCruce"] | null;
         };
         /**
          * FormatoReporte
@@ -7159,6 +7681,29 @@ export interface components {
             por_municipio: components["schemas"]["FilaIndicadoresOut"][];
             /** Por Cuenta */
             por_cuenta: components["schemas"]["FilaIndicadoresOut"][];
+        };
+        /** InicioIn */
+        InicioIn: {
+            /**
+             * Dia
+             * Format: date
+             */
+            dia: string;
+            /** Motivo */
+            motivo?: string | null;
+        };
+        /** InicioOut */
+        InicioOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Dia
+             * Format: date
+             */
+            dia: string;
         };
         /**
          * InvitacionCuentaIn
@@ -7695,6 +8240,13 @@ export interface components {
             /** Corregidos Despues */
             corregidos_despues: components["schemas"]["RevisionFacturablesOut"][];
         };
+        /** LlaveDiferenciaIn */
+        LlaveDiferenciaIn: {
+            /** Guia */
+            guia: string;
+            concepto: components["schemas"]["Concepto"];
+            situacion: components["schemas"]["SituacionCruce"];
+        };
         /**
          * LoteDetalleOut
          * @description La ficha del lote; `envios` son los que tienen algún bulto dentro. `cambiaron`,
@@ -8003,6 +8555,11 @@ export interface components {
             /** Valor */
             valor: string;
         };
+        /**
+         * MotivoMedicion
+         * @enum {string}
+         */
+        MotivoMedicion: "PRIMERA" | "ARCHIVO_LLEGADA" | "ARCHIVO_ENTREGAS" | "EVENTO_TARDIO" | "MANUAL";
         /**
          * MotivoOut
          * @description Motivo de bloqueo activo; `seleccionable` es falso para NO_UBICADO (solo desde un conteo, D-10).
@@ -8404,6 +8961,42 @@ export interface components {
             limite: number;
             /** Items */
             items: components["schemas"]["ConteoResumenOut"][];
+        };
+        /** PaginaDiasCruce */
+        PaginaDiasCruce: {
+            /** Total */
+            total: number;
+            /** Posicion */
+            posicion: number;
+            /** Limite */
+            limite: number;
+            /** Items */
+            items: components["schemas"]["DiaCruceOut"][];
+        };
+        /**
+         * PaginaDiferencias
+         * @description `total` y `sin_causa` son del filtro, no de la página; `situaciones`, todas las del día.
+         */
+        PaginaDiferencias: {
+            /**
+             * Medicion Id
+             * Format: uuid
+             */
+            medicion_id: string;
+            /** Total */
+            total: number;
+            /** Sin Causa */
+            sin_causa: number;
+            /** Posicion */
+            posicion: number;
+            /** Limite */
+            limite: number;
+            /** Situaciones */
+            situaciones: components["schemas"]["SituacionCruce"][];
+            /** Items */
+            items: components["schemas"]["DiferenciaOut"][];
+            /** Acciones Permitidas */
+            acciones_permitidas: components["schemas"]["AccionLote"][];
         };
         /** PaginaEquivalenciasOut */
         PaginaEquivalenciasOut: {
@@ -9280,6 +9873,12 @@ export interface components {
             /** Bultos */
             bultos: number;
         };
+        /** ReconteoDiaOut */
+        ReconteoDiaOut: {
+            estado: components["schemas"]["EstadoReconteo"];
+            /** Diferencias */
+            diferencias: number;
+        };
         /**
          * ReenvioLoteOut
          * @description La notificación que queda por enviar.
@@ -9461,6 +10060,24 @@ export interface components {
              * Format: date-time
              */
             hora_dispositivo: string;
+        };
+        /** ReinicioOut */
+        ReinicioOut: {
+            /**
+             * Error
+             * Format: date
+             */
+            error: string;
+            /**
+             * Corregido El
+             * Format: date
+             */
+            corregido_el: string;
+            /**
+             * Vuelve A Empezar
+             * Format: date
+             */
+            vuelve_a_empezar: string;
         };
         /**
          * RelacionOut
@@ -9958,6 +10575,11 @@ export interface components {
             /** Archivo Mime */
             archivo_mime?: ("image/jpeg" | "application/pdf") | null;
         };
+        /**
+         * Resultado
+         * @enum {string}
+         */
+        Resultado: "SIN_DIFERENCIAS" | "EXPLICADO" | "POR_EXPLICAR" | "ERROR_PLATAFORMA" | "EN_ESPERA" | "SIN_MOVIMIENTO";
         /** ResultadoLegalizacionOut */
         ResultadoLegalizacionOut: {
             /**
@@ -10361,6 +10983,16 @@ export interface components {
          */
         Situacion: "SOLO_REPORTE" | "SOLO_RECONTEO" | "NO_DERIVABLE";
         /**
+         * SituacionAvance
+         * @enum {string}
+         */
+        SituacionAvance: "SIN_INICIO" | "EN_CURSO" | "COMPLETO";
+        /**
+         * SituacionCruce
+         * @enum {string}
+         */
+        SituacionCruce: "ARCHIVO_SIN_PLATAFORMA" | "PLATAFORMA_SIN_ARCHIVO" | "IMILE_ENTREGADA_PLATAFORMA_NO" | "APP_SIN_ARCHIVO" | "VISTO_SIN_ARCHIVO" | "FECHA_DISTINTA" | "PENDIENTE_DISTINTO" | "RECONTEO_NO_COINCIDE" | "FILA_ILEGIBLE" | "HISTORIA_ILEGIBLE";
+        /**
          * SobranteCreadoOut
          * @description Sobrante recién registrado, con el avance de la relación.
          *
@@ -10597,6 +11229,11 @@ export interface components {
          */
         TipoArchivo: "LLEGADA" | "ENTREGAS";
         /**
+         * TipoArchivoCruce
+         * @enum {string}
+         */
+        TipoArchivoCruce: "LLEGADA" | "ENTREGAS";
+        /**
          * TipoCustodia
          * @description Espejo de app.tipo_custodia (mismo orden).
          * @enum {string}
@@ -10613,6 +11250,11 @@ export interface components {
             /** Activo */
             activo: boolean;
         };
+        /**
+         * TipoEntrada
+         * @enum {string}
+         */
+        TipoEntrada: "MEDICION" | "CAUSA_ANOTADA" | "CAUSA_CORREGIDA" | "ERROR_CORREGIDO";
         /**
          * TipoEvento
          * @description Espejo de app.tipo_evento (mismo orden). No se inventan tipos de evento.
@@ -10862,6 +11504,31 @@ export interface components {
             ctx?: Record<string, never>;
         };
         /**
+         * ValorCruceOut
+         * @description Un valor de una fuente; cada situación llena los suyos. Lo que no está declarado aquí no sale: nada
+         *     del destinatario (T-4.4-35).
+         */
+        ValorCruceOut: {
+            /** Hora */
+            hora?: string | null;
+            /** Pendiente */
+            pendiente?: boolean | null;
+            /** Archivo */
+            archivo?: string | null;
+            /** Fila */
+            fila?: number | null;
+            /** Motivo */
+            motivo?: string | null;
+            /** Estado */
+            estado?: string | null;
+            /** Error */
+            error?: string | null;
+            /** Total */
+            total?: string | null;
+            /** Situacion */
+            situacion?: string | null;
+        };
+        /**
          * VehiculoCambiosIn
          * @description Edición parcial: solo cambia lo enviado. `conductores` reemplaza la lista completa; `activo = false`
          *     desactiva (no se borra ni se quitan los conductores).
@@ -11088,6 +11755,8 @@ export interface components {
         YoOut: {
             /** Usuario */
             usuario: string;
+            /** Nombre */
+            nombre: string | null;
             /** Roles */
             roles: string[];
             /** Rol Db */
@@ -18278,6 +18947,463 @@ export interface operations {
                 };
             };
             /** @description RANGO_INVALIDO, RANGO_MUY_LARGO, FECHA_FUTURA o entrada inválida, o EXPORTACION_DEMASIADO_GRANDE */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    cruce_avance: {
+        parameters: {
+            query: {
+                cuenta_id: string;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AvanceOut"];
+                };
+            };
+            /** @description CUENTA_SIN_CONECTOR */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    cruce_dias: {
+        parameters: {
+            query: {
+                resultado?: components["schemas"]["Resultado"] | null;
+                posicion?: number;
+                limite?: number;
+                cuenta_id: string;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaginaDiasCruce"];
+                };
+            };
+            /** @description CUENTA_SIN_CONECTOR */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    cruce_dia: {
+        parameters: {
+            query: {
+                cuenta_id: string;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                dia: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DetalleDiaOut"];
+                };
+            };
+            /** @description CRUCE_DIA_NO_ENCONTRADO */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description CUENTA_SIN_CONECTOR */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    cruce_diferencias: {
+        parameters: {
+            query: {
+                situacion?: components["schemas"]["SituacionCruce"] | null;
+                causa?: components["schemas"]["FiltroCausa"] | null;
+                posicion?: number;
+                limite?: number;
+                cuenta_id: string;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                dia: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaginaDiferencias"];
+                };
+            };
+            /** @description CRUCE_DIA_NO_ENCONTRADO */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description CUENTA_SIN_CONECTOR */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    cruce_causas: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CausaCruceOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    cruce_anotar_causas: {
+        parameters: {
+            query: {
+                cuenta_id: string;
+            };
+            header?: {
+                authorization?: string | null;
+                "Idempotency-Key"?: string | null;
+            };
+            path: {
+                dia: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CausasIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CausasAnotadasOut"];
+                };
+            };
+            /** @description IDEMPOTENCY_KEY_REQUERIDA */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description CRUCE_DIA_NO_ENCONTRADO o DIFERENCIA_NO_ENCONTRADA */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description DIA_MEDIDO_DE_NUEVO, CAUSA_YA_ANOTADA o CUENTA_SIN_CONECTOR */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Entrada inválida o Idempotency-Key reutilizada */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    cruce_corregir_causa: {
+        parameters: {
+            query: {
+                cuenta_id: string;
+            };
+            header?: {
+                authorization?: string | null;
+                "Idempotency-Key"?: string | null;
+            };
+            path: {
+                causa_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CorreccionCausaIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CausaCorregidaOut"];
+                };
+            };
+            /** @description IDEMPOTENCY_KEY_REQUERIDA */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description SIN_PERMISO_CORREGIR_ERROR */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description CAUSA_NO_ENCONTRADA */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description CAUSA_YA_CORREGIDA o CUENTA_SIN_CONECTOR */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Entrada inválida o Idempotency-Key reutilizada */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    cruce_marcar_error_corregido: {
+        parameters: {
+            query: {
+                cuenta_id: string;
+            };
+            header?: {
+                authorization?: string | null;
+                "Idempotency-Key"?: string | null;
+            };
+            path: {
+                dia: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ErrorCorregidoIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorCorregidoOut"];
+                };
+            };
+            /** @description IDEMPOTENCY_KEY_REQUERIDA */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description CRUCE_DIA_NO_ENCONTRADO */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description SIN_ERROR_POR_CORREGIR o CUENTA_SIN_CONECTOR */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Entrada inválida o Idempotency-Key reutilizada */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    cruce_registrar_inicio: {
+        parameters: {
+            query: {
+                cuenta_id: string;
+            };
+            header?: {
+                authorization?: string | null;
+                "Idempotency-Key"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InicioIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InicioOut"];
+                };
+            };
+            /** @description IDEMPOTENCY_KEY_REQUERIDA */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description CUENTA_NO_ENCONTRADA */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description INICIO_SALTA_ERROR o CUENTA_SIN_CONECTOR */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Entrada inválida o Idempotency-Key reutilizada */
             422: {
                 headers: {
                     [name: string]: unknown;

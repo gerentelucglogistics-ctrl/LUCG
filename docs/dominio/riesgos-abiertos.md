@@ -57,6 +57,10 @@ Riesgos legales y contables (fase 0.4): viven en `docs/legal/riesgos.md` ([enlac
 | PQR «por vencer» | 3 días hábiles o menos (elección del plan de 4.3, por confirmar con LUCG) | ADR-037 §6 | coordinación | abierto |
 | Notas de suspensión de la Res. CRC 5050 no leídas | Se aplican los plazos vigentes de 15 días hábiles; las notas de los arts. 2.2.7.3, .4, .5, .9, .12 y .13 no se pudieron leer; validar con abogado | ADR-037, `docs/legal/habilitacion-postal.md` | gerencia | abierto |
 | Plazo del recurso en datos personales | El mismo de la PQR de servicio, 15 días hábiles; validar con abogado | ADR-037, elección reversible (e) | gerencia | abierto |
+| Hora de carga de las entregas y cruce diario | No se conoce: el cruce no depende de la hora. Un día queda «Faltan archivos de IMILE» hasta que se cargue un archivo posterior a su cierre que llegue hasta él (ADR-038 §3). LUCG la dice en el arranque | ADR-038 §3, runbook de arranque | coordinación | abierto |
+| Registro de cada entrega de IMILE en las dos aplicaciones | Se supone que el repartidor la registra en la de IMILE y en la de LUCG (ADR-032). Si no, no habrá entregas en la app contra las que cruzar y saldrán como entregas sin hoja de ruta. La guía del repartidor lo deja marcado; preguntar a LUCG y en qué orden | ADR-038 §8, guía del repartidor | coordinación | abierto |
+| Retención de las copias de seguridad | Base: 30 días la diaria y 12 meses la del primer día del mes; evidencias 3 años y documentos 10 años (propuesta del plan de 4.4, por confirmar con LUCG); validar con abogado | ADR-039 §9 | gerencia | abierto |
+| Copias cifradas en otro país | Se suben cifradas a Backblaze B2, en la región que elija LUCG al crear la cuenta. Cifrar no quita que sea transmisión a un subencargado; validar con abogado | ADR-039 §3 y §4, `docs/legal/datos-personales.md` | gerencia | abierto |
 
 ## Respuestas adoptadas por pregunta
 

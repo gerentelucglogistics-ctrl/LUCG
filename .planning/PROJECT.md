@@ -82,6 +82,7 @@ Ver «Fuera de alcance (hasta H6)» arriba.
 | Derivados recalculables con huella y marca de agua (ADR-015, fase 1.3) | Los hallazgos de calidad se recalculan por (cuenta, día) sin tocar eventos; tras importar, cada 15 min y a mano | ✓ Verificado en dev (1.3) |
 | Devolución por lote, con acta congelada al cerrar y tope de 250 bultos (ADR-035, fase 4.1) | El acta firmada debe coincidir con lo que salió; el tope mantiene el recibo por debajo de 30 s | ✓ Verificado en dev con 20 bultos (4.1) |
 | Reporte diario y lista de facturables congelados con su contenido y su huella; reconteo por otra vía (ADR-036, fase 4.2) | Lo que recibió la cuenta y lo que se va a cobrar no cambia después; un error de cálculo se ve | ✓ Verificado en dev con un reporte real de las 7:00 (4.2) |
+| Tablero e indicadores sin ranking ni total, y PQR con su propio historial inmutable, visible solo para LUCG (ADR-037, fase 4.3) | Cada cifra abre la lista que la explica; una PQR nunca se borra y ninguna cuenta la ve | ✓ Verificado en dev; el siniestro desde una PQR, solo en local (4.3) |
 
 ## Evolution
 Este documento se actualiza al cerrar cada fase y cada hito.
@@ -93,4 +94,4 @@ existentes); una decisión nueva entra en Key Decisions y, si es de arquitectura
 **Al cerrar cada hito:** se revisan todas las secciones, el Core Value y las razones de Fuera de alcance.
 
 ---
-*Última actualización: 2026-12-26, al cerrar la fase 4.2.*
+*Última actualización: 2026-12-26, al cerrar la fase 4.3.*

@@ -136,6 +136,10 @@ describe("textos de la bandeja", () => {
     for (const codigo of negocio) expect(textoMotivoConflicto(codigo)).not.toBe(TEXTOS_CONFLICTOS.motivoDesconocido);
   });
 
+  it("un cambio de estado habla del envío, no de «paquete» (glosario)", () => {
+    expect(textoMotivoConflicto("TRANSICION_INVALIDA")).toBe("El envío cambió de estado antes de subir esto.");
+  });
+
   it("tipo conocido y desconocido", () => {
     expect(textoTipoConflicto("ENTREGA")).toBe("Entrega");
     expect(textoTipoConflicto("OTRO")).toBe("OTRO");

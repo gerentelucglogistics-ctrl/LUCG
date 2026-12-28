@@ -1,0 +1,15 @@
+{
+ "ancho": 748,
+ "alto": 205,
+ "textoMinimo": 14,
+ "texto": "Código del bulto o guía Escanea cada bulto con el lector o escribe el código y pulsa Enter: se asigna a esta hoja. Leer Usar cámara Bulto asignado a esta hoja. Guía Bulto Cuenta",
+ "controles": [
+  {
+   "x": 14,
+   "y": 38,
+   "ancho": 487,
+   "alto": 44,
+   "lado": "arriba"
+  }
+ ]
+}

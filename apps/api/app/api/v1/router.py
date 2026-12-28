@@ -6,6 +6,7 @@ from app.modules.catalogos import router as catalogos
 from app.modules.conectores.imile import router as importaciones_imile
 from app.modules.conectores.imile import router_calidad, router_cierre
 from app.modules.conflictos import router as conflictos
+from app.modules.cruce import router as cruce
 from app.modules.cuentas import router as cuentas
 from app.modules.devoluciones import router as devoluciones
 from app.modules.dispositivos import router as dispositivos
@@ -75,4 +76,6 @@ api_v1.include_router(router_diarios.router)
 api_v1.include_router(pqr.router)
 # Fase 4.3, ADR-037: tablero «Operación» e indicadores (/operacion).
 api_v1.include_router(operacion.router)
+# Fase 4.4, ADR-038: cruce diario contra los archivos de IMILE (/cruce).
+api_v1.include_router(cruce.router)
 # El módulo desechable de la prueba de campo de 0.3 se retiró en 3.2 (D-21); sus tablas se borran en 3.5.

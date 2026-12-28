@@ -1,0 +1,15 @@
+{
+ "ancho": 466,
+ "alto": 350,
+ "textoMinimo": 14,
+ "texto": "Marcar faltante Bulto TIENDA-AYRP2-3 de la guía LUCG000755079. El responsable es quien lo tuvo por última vez. Observación Obligatoria: qué se buscó y con quién se habló. Cancelar Confirmar faltante Se buscó en el vehículo y en bodega.",
+ "controles": [
+  {
+   "x": 289,
+   "y": 283,
+   "ancho": 153,
+   "alto": 43,
+   "lado": "izquierda"
+  }
+ ]
+}

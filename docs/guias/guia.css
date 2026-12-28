@@ -1,0 +1,186 @@
+/* Plantilla de las guías en PDF (fase 4.4, UI-SPEC superficie 4). Colores, fuentes y radios salen de
+   packages/ui/src/tokens.css y fuentes.css, que scripts/guias-pdf.cjs inserta antes de esta hoja: aquí no hay colores
+   propios. El tamaño de página, sus márgenes y el pie los pone el generador según la guía. */
+
+:root {
+  --font-inter: "Inter Variable";
+  --font-montserrat: "Montserrat Variable";
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+body {
+  background: white;
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  font-size: 16px;
+  line-height: 24px;
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
+
+.encabezado {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin-bottom: 24px;
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--color-line);
+}
+
+.encabezado img {
+  height: 48px;
+  width: auto;
+}
+
+h1,
+h2 {
+  color: var(--color-navy-900);
+  font-family: var(--font-display);
+  font-weight: 700;
+  break-after: avoid;
+}
+
+h1 {
+  font-size: 24px;
+  line-height: 32px;
+}
+
+h2 {
+  font-size: 20px;
+  line-height: 28px;
+  margin-bottom: 12px;
+}
+
+p,
+li {
+  orphans: 3;
+  widows: 3;
+}
+
+.nota {
+  color: var(--color-muted);
+  font-size: 14px;
+  line-height: 20px;
+}
+
+section {
+  margin-bottom: 24px;
+}
+
+/* Un bloque de pasos (texto y captura) no se parte entre páginas. */
+.paso {
+  break-inside: avoid;
+  position: relative;
+  margin-bottom: 24px;
+}
+
+.paso > * + * {
+  margin-top: 8px;
+}
+
+.accion {
+  display: flex;
+  gap: 8px;
+}
+
+.accion strong {
+  font-weight: 700;
+}
+
+.numero,
+.marca {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--color-brand-700);
+  color: white;
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.lienzo {
+  position: relative;
+  max-width: 100%;
+}
+
+.lienzo img {
+  display: block;
+  width: 100%;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-tarjeta);
+}
+
+.marca {
+  position: absolute;
+  box-shadow: 0 0 0 2px white;
+}
+
+.aviso {
+  break-inside: avoid;
+  border-left: 4px solid var(--color-estado-alerta);
+  background: var(--color-estado-alerta-fondo);
+  border-radius: var(--radius-control);
+  padding: 8px 12px;
+}
+
+ul {
+  padding-left: 24px;
+}
+
+li + li {
+  margin-top: 4px;
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  break-inside: avoid;
+  font-size: 14px;
+  line-height: 20px;
+}
+
+th,
+td {
+  border-bottom: 1px solid var(--color-line);
+  padding: 2px 8px;
+  text-align: left;
+  vertical-align: top;
+}
+
+th {
+  font-weight: 700;
+}
+
+/* Testigos de inicio y fin de cada bloque: el comprobador lee en el PDF en qué página quedó cada uno. */
+.testigo {
+  position: absolute;
+  right: 0;
+  font-size: 1px;
+  line-height: 1px;
+  color: transparent;
+}
+
+/* Diálogos: el texto a la izquierda y la captura, angosta, a la derecha. */
+.paso.lado {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 16px;
+}
+
+.paso.lado > * + * {
+  margin-top: 0;
+}
+
+.paso.lado > div > * + * {
+  margin-top: 8px;
+}

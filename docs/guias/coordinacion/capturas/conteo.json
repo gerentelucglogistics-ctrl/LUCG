@@ -1,0 +1,15 @@
+{
+ "ancho": 247,
+ "alto": 72,
+ "textoMinimo": 14,
+ "texto": "Cerrar conteo Anular 3",
+ "controles": [
+  {
+   "x": 14,
+   "y": 14,
+   "ancho": 127,
+   "alto": 44,
+   "lado": "abajo"
+  }
+ ]
+}

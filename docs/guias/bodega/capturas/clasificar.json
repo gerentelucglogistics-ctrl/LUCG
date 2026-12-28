@@ -1,0 +1,22 @@
+{
+ "ancho": 752,
+ "alto": 506,
+ "textoMinimo": 14,
+ "texto": "Código del bulto o guía Escanea con el lector o escribe el código y pulsa Enter. Con el campo vacío, Enter confirma la zona. Leer Usar cámara Bulto identificado Guía LUCG000755258 Bulto Bulto 1 de 1 Cuenta Tienda de Práctica Municipio APARTADÓ Estado del bulto Recibido en bodega Estado del envío Recibido en bodega Zona Apartadó La zona propuesta viene marcada; cámbiala si el bulto va a otra. Confirmar zona Retener",
+ "controles": [
+  {
+   "x": 16,
+   "y": 40,
+   "ancho": 487,
+   "alto": 44,
+   "lado": "arriba"
+  },
+  {
+   "x": 44,
+   "y": 421,
+   "ancho": 138,
+   "alto": 44,
+   "lado": "abajo"
+  }
+ ]
+}

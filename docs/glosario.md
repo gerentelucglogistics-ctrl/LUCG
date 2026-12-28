@@ -93,6 +93,12 @@ Generado por `scripts/glosario.py`; no editar a mano.
 - **Tramo**: tiempo que una persona tuvo un bulto, derivado de sus eventos; una transferencia pasa el tramo a quien lo recibe (ADR-037).
 - **Entrega sin hoja de ruta**: entrega que llegó en el archivo de IMILE sin recepción por escaneo del repartidor; suma en entregados y en cumplimiento de plazo, no en la entrega sobre recibidos (ADR-037).
 - **Día hábil**: día que no es sábado, domingo ni festivo de Colombia; con él se cuentan los plazos de PQR y los de entrega en días hábiles (ADR-037).
+- **Cruce diario**: comparación de un día de Bogotá entre los archivos originales de IMILE, lo que tiene la plataforma y lo que registraron bodega y los repartidores; es un documento, no registra eventos ni cambia envíos (ADR-038).
+- **Diferencia del cruce**: guía en la que las fuentes del cruce no coinciden; no es la diferencia de recepción, la de devolución ni la del reconteo (ADR-038).
+- **Causa de la diferencia**: explicación que una persona anota a una diferencia del cruce, con código de catálogo y nota obligatoria; no es la causa de una novedad (ADR-038).
+- **Error de la plataforma**: causa de una diferencia del cruce que hace volver a empezar los días seguidos, una vez corregido (ADR-038).
+- **Días seguidos**: días de operación consecutivos sin diferencias sin explicar; la meta de la compuerta H4 son diez. En pantalla se dice «Días seguidos», ni «racha» ni «conciliación», y el verbo es «sumar» (ADR-038).
+- **Copia de seguridad**: copia cifrada, fuera de Supabase y a nombre de LUCG, de la base completa de cada día y de los archivos de Storage que falten en ella (ADR-039).
 
 ## Estados operativos del envío (lista cerrada)
 GUIA_CREADA, PENDIENTE_RECOGIDA, EN_TRANSITO_A_LUCG, RECIBIDO_BODEGA, CON_DIFERENCIA_RECEPCION,

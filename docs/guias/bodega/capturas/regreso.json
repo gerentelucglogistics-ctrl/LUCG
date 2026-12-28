@@ -1,0 +1,15 @@
+{
+ "ancho": 736,
+ "alto": 124,
+ "textoMinimo": 14,
+ "texto": "Regreso del vehículo Falta 1 bulto por resolver. Registrar regreso",
+ "controles": [
+  {
+   "x": 8,
+   "y": 72,
+   "ancho": 150,
+   "alto": 44,
+   "lado": "derecha"
+  }
+ ]
+}

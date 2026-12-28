@@ -1,0 +1,22 @@
+{
+ "ancho": 736,
+ "alto": 238,
+ "textoMinimo": 14,
+ "texto": "Anotar causa a las 2 Diferencias del cruce Guía Plataforma Causa Acciones PRACC261225005 — Sin causa Anotar causa PRACC261225006 — Sin causa Anotar causa",
+ "controles": [
+  {
+   "x": 8,
+   "y": 8,
+   "ancho": 172,
+   "alto": 44,
+   "lado": "derecha"
+  },
+  {
+   "x": 565,
+   "y": 116,
+   "ancho": 125,
+   "alto": 44,
+   "lado": "izquierda"
+  }
+ ]
+}

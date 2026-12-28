@@ -1,0 +1,15 @@
+{
+ "ancho": 752,
+ "alto": 297,
+ "textoMinimo": 14,
+ "texto": "8 conflictos abiertos Recaudo a legalizar Recaudo a legalizar Recibido Guía Valor cobrado Recibido LUCG000755077 LUCG000755077 $ 25.000 Total cobrado en la hoja $ 25.000 Total a legalizar $ 25.000 Legalizar",
+ "controles": [
+  {
+   "x": 16,
+   "y": 225,
+   "ancho": 95,
+   "alto": 44,
+   "lado": "derecha"
+  }
+ ]
+}

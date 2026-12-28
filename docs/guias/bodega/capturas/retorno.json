@@ -1,0 +1,15 @@
+{
+ "ancho": 752,
+ "alto": 336,
+ "textoMinimo": 14,
+ "texto": "Cierre de ruta Entregados 1 Retornados 1 Sin resolver 1 Faltantes 1 Sin sincronizar desde 22:42. Pide al repartidor que abra la app con señal antes de escanear lo que vuelve. Bulto que vuelve Escanea cada bulto que vuelve a bodega con el lector o escribe el código y pulsa Enter. Leer Usar cámara",
+ "controles": [
+  {
+   "x": 16,
+   "y": 232,
+   "ancho": 487,
+   "alto": 44,
+   "lado": "arriba"
+  }
+ ]
+}

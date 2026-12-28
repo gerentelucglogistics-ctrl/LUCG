@@ -72,6 +72,10 @@ jobs:
           railway variables --service worker --set "APP_VERSION=${GITHUB_SHA}" --skip-deploys
           railway up apps/api --path-as-root --service api --ci
           railway up apps/api --path-as-root --service worker --ci
+      # Solo con RESPALDO_ACTIVO, que se crea cuando el servicio ya existe y tiene credenciales (docs/runbooks/copias.md).
+      - name: Desplegar copias (Railway)
+        if: vars.RESPALDO_ACTIVO == '1'
+        run: railway up respaldo --path-as-root --service respaldo --ci
       - name: Esperar versión desplegada
         run: |
           [ -n "$API_URL" ] || { echo "API_URL_DEV vacía"; exit 1; }
