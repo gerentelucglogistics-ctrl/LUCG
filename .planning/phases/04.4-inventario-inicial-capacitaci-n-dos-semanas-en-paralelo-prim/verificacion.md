@@ -282,7 +282,8 @@ No se comprobó a quién le llega el correo de ese aviso.
 | Variables al terminar | `COPIAR_BASE=1`, `COPIAR_ARCHIVOS=0`: el destino de dev se pierde al terminar |
 | Registros | Solo etapas, tamaños y segundos; ningún secreto |
 
-- La corrida de las 01:00 la mira el plan 29.
+- Corrida nocturna: 2026-12-28 01:00, bien (`EXITED`, 45 s). La lanzó el horario definitivo; el registro dice «base: lista»,
+  5.416.611 bytes en 5 s.
 - Hallazgo: `age` 1.4 crea por defecto llaves de un tipo nuevo (`age1pq…`) y no deja mezclarlas con las clásicas (`age1…`). Con una
   de cada tipo la copia fallaría. `copias.md` pide ahora que las dos sean del mismo tipo.
 
@@ -403,3 +404,17 @@ no se han visto corregidos.
 | App: con señal y sin salida de bodega, el texto invitaba a iniciar y el servidor lo rechazaba | El texto pide «Actualizar» si hay señal; sin señal se puede iniciar igual (WR-03). El botón sigue activo | `MiHoja.test.tsx` |
 | Consola: el selector «Cuenta» se salía de la barra y al lado de «Salir» aparecía un id | Etiqueta al lado del selector; `/yo` trae `nombre` y la barra lo muestra | `test_yo.py`, `Marco.test.tsx` y medida en 360, 412, 768, 1024 y 1440 px en local: nada se sale |
 | Consola: con el rol de bodega se pide la lista de cuentas y responde 403 | Sin corregir: no se nota en la pantalla | — |
+
+## Contraste con registros propios
+
+2026-12-28, a la 1:35 de Bogotá, con `scripts/compuerta-4-4.sh dev contraste` sobre la jornada del 2026-12-27.
+
+Contraste: 7 ok, 0 fallos
+
+- Estados del día, en el historial: EN_ESPERA → POR_EXPLICAR → SIN_DIFERENCIAS.
+- Sin los dos archivos, el día quedó en espera. Con los archivos cargados pero sin la entrega de A, quedó por explicar con una sola
+  diferencia: `APP_SIN_ARCHIVO`, la de A. Al llegar A en el archivo de entregas quedó sin diferencias.
+- El registro de bodega coincidió: B, clasificado y sin entregar, no salió como diferencia.
+- La entrega de F, sin hoja de ruta, se contó aparte (1).
+
+VISTO_SIN_ARCHIVO: no se ensayó en dev; solo en test_medicion.py, porque en una cuenta de IMILE todo envío nace de un archivo.
