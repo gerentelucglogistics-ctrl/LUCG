@@ -418,3 +418,44 @@ Contraste: 7 ok, 0 fallos
 - La entrega de F, sin hoja de ruta, se contó aparte (1).
 
 VISTO_SIN_ARCHIVO: no se ensayó en dev; solo en test_medicion.py, porque en una cuenta de IMILE todo envío nace de un archivo.
+
+## Trazabilidad
+
+«Preparado; falta ejecutarlo» quiere decir que la fase dejó la herramienta o el runbook, pero que el paso lo hacen personas.
+
+| Decisión | Plan(es) | Prueba | Evidencia |
+|---|---|---|---|
+| D-01 preparación y ensayo; el arranque queda en un runbook | 25, 29 | `scripts/compuerta-4-4.sh dev todo` | «Ensayo completo»; `docs/runbooks/arranque-mvp.md`. El arranque real, sin fecha |
+| D-02 solo IMILE | 10, 11, 25 | `sembrar-practica.test.sh`; compuerta: los envíos nacen de los archivos | «Ensayo completo», fila «Arranque» |
+| D-03 mes en curso y anterior | 06, 17, 25 | `medir_volumen.py`; compuerta con archivos de dos meses | «Volumen» y «Ensayo completo»; runbook, sección 5 |
+| D-04 conteo total el día del arranque | 07, 24, 25 | compuerta, paso de conteo | «Ensayo completo», fila «Conteo inicial»; runbook, sección 5 |
+| D-05 lo de la calle vuelve la noche antes | 25 | ninguna automática: es un paso de personas | runbook, sección 4: preparado; falta ejecutarlo |
+| D-06 cruce contra los archivos, más el reconteo | 04, 06, 07, 11, 13 | `test_no_circular.py`, `test_independencia.py`, `test_reconteo_sin_correo.py`; contraste en dev | «Comprobaciones en dev» y «Contraste con registros propios» |
+| D-07 un día explicado no se daña | 08, 11, 15, 18 | `test_avance.py`, `test_api.py` | «Ensayo completo», fila «Avance» |
+| D-08 días seguidos y error de la plataforma | 08, 15 | `test_avance.py`, `test_un_error_corregido_vuelve_a_empezar_el_dia_siguiente` | «Ensayo completo», fila «Error de la plataforma» |
+| D-09 pantalla en la consola | 02, 14, 16, 18 a 21 | `e2e/cruce.spec.ts` | «Ciclo 1» y «Comprobaciones en dev» |
+| D-10 los diez días cuentan con todos en la app | 15, 19, 25 | `test_api.py`, `test_cambiar_el_inicio_exige_motivo_y_quedan_las_dos_filas` | runbook, secciones 7 y 8: preparado; falta ejecutarlo |
+| D-11 una guía en PDF por rol | 22, 23, 29 | `scripts/guias-pdf.sh --comprobar` | «Guías seguidas en dev» |
+| D-12 práctica en dev, repetible | 10, 29 | `sembrar-practica.test.sh`; dos siembras seguidas en dev | «Ensayo completo»: 48 envíos y 48 envíos |
+| D-13 piloto y luego el resto | 25 | ninguna automática: es un paso de personas | runbook, secciones 6 y 7: preparado; falta ejecutarlo |
+| D-14 entregas de quien no usa la app, aparte | 07, 14, 19, 20 | `test_la_entrega_sin_hoja_se_cuenta_aparte_y_no_es_diferencia` | «Revisión final», S-10 |
+| D-15 las 11 pruebas con teléfonos reales | 25 | ninguna: exigen teléfonos reales | requisito del piloto, `03.5-HUMAN-UAT.md`: preparado; falta ejecutarlo |
+| D-16 copias propias, un interruptor para cada una | 05, 09, 28 | `respaldo.test.sh`; corridas en dev | «Copias en dev». En prod: preparado; falta ejecutarlo |
+| D-17 copias cifradas fuera de Supabase | 05, 09, 12, 28 | `respaldo.test.sh`; descifrado con cada llave | «Restauración de dev». La cuenta externa de LUCG y las llaves de prod: preparado; falta ejecutarlo |
+| D-18 plan de pago antes de sumar a todos | 05, 25 | `respaldo.test.sh` (aviso al 60 %) | runbook, secciones 1 y 7: preparado; falta ejecutarlo |
+| D-19 restauración ensayada con una copia de dev | 12, 28 | `restaurar-ensayo.test.sh`; ensayo real | «Restauración de dev»: 32 s, conteos iguales. En un proyecto alojado no se ensayó |
+| D-20 ensayo completo en dev y promoción | 24, 27, 29, 30 | `scripts/compuerta-4-4.sh` | «Ensayo completo» y «Contraste con registros propios»; la promoción, en «Cierre». H4 sigue pendiente de diez días reales |
+| D-21 el coordinador carga los datos de arranque | 25 | ninguna automática: es un paso de personas | runbook, sección 2: preparado; falta ejecutarlo |
+
+| Criterio | Prueba | Evidencia |
+|---|---|---|
+| SC1 el cruce compara por otra vía; quitar una entrega la hace aparecer | `test_no_circular.py`, `test_independencia.py` | «Revisión final», R1; «Contraste con registros propios» |
+| SC2 el coordinador ve los días, anota y corrige causas | `e2e/cruce.spec.ts`, `test_api.py` | «Ciclo 1» y «Ensayo completo» |
+| SC3 los diez días cuentan desde el inicio registrado | `test_avance.py`; compuerta | «Ensayo completo», con días simulados |
+| SC4 entregas sin hoja aparte y reconteo sin correos | `test_comparacion.py`, `test_reconteo_sin_correo.py` | «Comprobaciones en dev», punto 6: 0 notificaciones |
+| SC5 copias diarias cifradas, con interruptor y aviso | `respaldo.test.sh`; corridas en dev | «Copias en dev». En prod: preparado; falta ejecutarlo |
+| SC6 una copia de dev restaurada aparte | `scripts/restaurar-ensayo.sh` | «Restauración de dev» |
+| SC7 guía por rol y práctica repetible; cada guía seguida | `guias-pdf.sh --comprobar`, `sembrar-practica.test.sh` | «Guías seguidas en dev», con lo que solo se vio en local y lo que no se comprobó |
+| SC8 ensayo completo, runbook con responsables y promoción | `scripts/compuerta-4-4.sh dev todo` | «Ensayo completo», `arranque-mvp.md` y «Cierre» |
+
+## Cierre

@@ -79,7 +79,7 @@ Numeración estable. Cada fase referencia los requisitos que cubre.
 - N04 RLS por cuenta; evidencias por URL firmada; auditoría; 2FA en roles sensibles.
 - N05 UTC en base, America/Bogota en pantalla, hora del dispositivo conservada.
 - N06 Cobertura de pruebas 90 % en envíos y conector IMILE, 70 % global; Playwright en vista previa y en dev.
-- N07 Cada fase desplegada en dev y verificada allí antes de cerrarse; prod solo por PR `dev → main` fusionado a mano.
+- N07 Cada fase desplegada en dev y verificada allí antes de cerrarse; prod solo por PR `dev → main` del bot, con la aprobación de jaras97 en el entorno `prod` (ADR-013).
 - N08 Identidad visual única (tokens compartidos) en sitio público, consola, portal y PWA.
 
 <!-- Sección agregada al adoptar GSD (2026-11-26). Se deriva solo de los encabezados de hito de ROADMAP.md y de las
@@ -135,13 +135,13 @@ Numeración estable. Cada fase referencia los requisitos que cubre.
 | R73 | H6 (fase por definir) | Pending |
 | R74 | Phase 6.5 (H6) | Pending |
 | R75 | Phase 6.5 (H6) | Pending |
-| N01 | Transversal (sin hito asignado) | Pending |
+| N01 | Transversal (sin hito asignado) | Pending (medido solo el cruce, en local, con 2.000 llegadas y 2.000 entregas al día: un día reciente, 7 s; no cumplen los 20 s la carga inicial, hasta 71 s, ni volver a medir un día de hace 59 días, 27 s; falta medir picos y 30 repartidores a la vez) |
 | N02 | Transversal (sin hito asignado) | Pending |
-| N03 | Transversal (sin hito asignado) | Pending |
+| N03 | Transversal (sin hito asignado) | Partial (fase 4.4: copias y restauración probadas en dev; faltan credenciales de prod, su primera restauración trimestral y medir disponibilidad) |
 | N04 | Transversal (sin hito asignado) | Pending |
 | N05 | Transversal (sin hito asignado) | Pending |
 | N06 | Transversal (sin hito asignado) | Pending |
-| N07 | Transversal (sin hito asignado) | Pending |
+| N07 | Transversal (sin hito asignado) | Partial (se cumple en cada fase; transversal) |
 | N08 | Transversal (sin hito asignado) | Pending |
 
 **Coverage:**

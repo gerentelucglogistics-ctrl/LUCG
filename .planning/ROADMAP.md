@@ -1080,7 +1080,7 @@ Plans:
   7. Hay una guía en PDF por rol y una siembra de práctica repetible en dev, y cada guía se siguió sin salirse del texto (D-11, D-12).
   8. El ensayo completo pasa en dev, el runbook de arranque dice quién hace cada paso y la fase se promueve a prod (D-01 a D-05, D-13, D-15, D-20, D-21).
 
-  Compuerta del hito H4, **sin marcar al cerrar esta fase**: diez días reales de conciliación sin diferencias; MVP en prod. No frena H5 (D-20).
+  Compuerta del hito H4, **sin marcar al cerrar esta fase**: diez días reales de conciliación sin diferencias; MVP en prod. Se cumple con diez días reales (runbook `arranque-mvp.md`). No frena H5 (D-20).
 
 **Plans**: 29/30 planes ejecutados, en 17 olas
 Plans:

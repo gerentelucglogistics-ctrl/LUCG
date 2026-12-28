@@ -23,6 +23,25 @@ milestone_name: milestone
 
 ## Dónde vamos
 
+**Fase 4.4 (Inventario inicial, capacitación y operación en paralelo) cerrada en dev el 2026-12-28** (ADR-038 y ADR-039): 30 planes
+en 17 olas, con las migraciones 0032 (cruce) y 0033 (rol de copias); ciclo 1 en el PR #134. Sigue la 5.1.
+
+- **H4 no está cumplido.** Pide diez días reales sin diferencias por explicar, y LUCG no tiene fecha de arranque (D-01, D-20).
+- N03 y N07 parciales; N01 sigue pendiente, con el cruce medido en local.
+- Trazabilidad en `verificacion.md` de la fase; lo aplazado, en su `deferred-items.md`.
+
+Pendientes de personas (no bloquean):
+
+- **LUCG:** cuenta de Backblaze B2 y las dos llaves `age` de prod, las dos del mismo tipo (`copias.md`).
+- **LUCG:** fecha de arranque, teléfono de coordinación, hora de carga del archivo de entregas, y si los repartidores registran
+  en las dos apps y en cuál primero.
+- **LUCG:** confirmar las tres propuestas del runbook: soporte la primera semana, vuelta atrás y reporte diario de IMILE apagado
+  hasta completar los diez días.
+- **jaras97:** credenciales de las copias en prod, plan de pago de prod y el destinatario del aviso de Sentry.
+- **jaras97:** aceptar o no los dos tiempos del cruce por encima de los 20 s (N01 en `REQUIREMENTS.md`).
+- **Pilotos y coordinador:** las 11 pruebas con teléfonos reales (`03.5-HUMAN-UAT.md`), antes del piloto.
+- **Abogado:** retención de las copias y transmisión de datos al servicio externo.
+
 **Fase 4.3 (PQR mínimo, tablero Operación, indicadores y semáforo) completada en dev y promovida el 2026-12-26** (ADR-037):
 33 planes en 16 olas, con la migración 0031; ciclos en los PR #130 y #131; promoción en el #132 (merge `b9d6ede3`). Prod: run
 52015081757, en espera de la aprobación de jaras97 (leído el 2026-12-26). Sigue la 4.4.
