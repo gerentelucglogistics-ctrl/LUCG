@@ -1014,7 +1014,7 @@ Plans:
 **Hito**: H4 Cierre del MVP
 **Goal**: PQR mínimo, tablero operativo con indicadores por repartidor (R53), semáforo de vencimientos, novedad visible a la cuenta (R54)
 **Depends on**: Phase 4.2
-**Requirements**: R51 (parcial: sin indemnización, que es desde 5.1), R53, R54 (parcial: falta el teléfono de coordinación en prod)
+**Requirements**: R51 (parcial: sin indemnización, que llega cuando LUCG tenga servicio propio habilitado (D-19 de 5.1)), R53, R54 (parcial: falta el teléfono de coordinación en prod)
 **Success Criteria** (what must be TRUE):
 
   1. El coordinador registra una PQR con canal, quién la presenta y la fecha en que se recibió; el plazo corre desde esa fecha (15 días hábiles en el servicio, 10 en consultas de datos y 15 en reclamos de datos) y un reclamo no se registra sin envío (D-01, D-02).
