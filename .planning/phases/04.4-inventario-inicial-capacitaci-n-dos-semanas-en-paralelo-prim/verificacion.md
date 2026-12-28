@@ -331,3 +331,72 @@ sale de los conteos de la primera siembra (24 y 24 creados); el segundo, de la b
 
 Credenciales: se renovó la clave del superadministrador de dev dedicado a las compuertas (fase 1.5) con
 `scripts/sembrar-usuario-e2e.sh`, y se crearon tres usuarios de práctica. Las claves están solo en el llavero.
+
+## Guías seguidas en dev
+
+2026-12-27, con las personas de la cuenta de práctica y los datos de `sembrar-practica.sh`. Se siguieron los 45 pasos de
+las tres guías (Coordinación 16, Bodega 9, Repartidor 20) y se corrigió el texto donde no coincidía con la pantalla.
+
+| Guía | Paso | Se pudo | Corrección |
+|---|---|---|---|
+| Coordinación | 1.1 Entrar a «Cargar archivo» y elegir el Excel | sí | Se añadió revisar «Cuenta» antes de cargar: la consola abrió con otra cuenta elegida. |
+| Coordinación | 1.2 «Cargar»; subir dos veces no duplica | sí | Ninguna. Comprobado en dev (24 repetidas, 6 creadas). |
+| Coordinación | 1.3 «Importaciones» en Completada; abrir la que tiene errores | sí | Ninguna. |
+| Coordinación | 2.1 «Operación»: tocar la tarjeta con cifra | sí | Ninguna. |
+| Coordinación | 2.2 «Pendientes» y filtro «Plazo» | sí | Ninguna. |
+| Coordinación | 3.1 «Nueva hoja» y «Crear hoja»; vehículo vencido; una por día | sí | Ninguna. El vencido se probó con un vehículo que ya tenía el SOAT vencido; la hoja no se creó. |
+| Coordinación | 3.2 Asignar y «Registrar salida» | sí | Se añadió que el kilometraje es opcional y que se confirma en dos ventanas. |
+| Coordinación | 4.1 «Novedades»: «Autorizar intento extra» y «Devolver» | sí | Ninguna. Comprobado en local: en la práctica de dev no se puede agotar intentos hoy. |
+| Coordinación | 4.2 «Conflictos»: «Ver detalle», «Aplicar», «Descartar» | sí | Ninguna. |
+| Coordinación | 5.1 «Marcar faltante» y «Confirmar faltante» | sí | Ninguna. |
+| Coordinación | 5.2 «Legalizar», desmarcar, «Registrar regreso» | sí | Ninguna. «Legalizar» y el desmarcado, en local (la cuenta de práctica no tiene recaudo); «Registrar regreso», en dev y local. |
+| Coordinación | 6.1 «Inventario», «Cerrar conteo», no encontrados y no identificados | sí | Ninguna. |
+| Coordinación | 7.1 «Registrar inicio» | sí | La ventana pide «Primer día» y confirmar: se añadió. |
+| Coordinación | 7.2 Ver el resultado y abrir el día | sí | Ninguna. «Faltan archivos de IMILE» se vio en el historial del día; «Falta el reconteo» no se pudo provocar (solo código). |
+| Coordinación | 7.3 «Anotar causa» y «Anotar causa a las…» | sí | Ninguna. El botón para varias se vio, no se usó. |
+| Coordinación | 7.4 «Guardar causa» y «Corregir causa» | sí | La corrección pide motivo y «Guardar corrección»: se añadió. |
+| Bodega | 1.1 «Clasificar»: escanear, Enter o «Usar cámara» | sí | Ninguna. Código escrito; la cámara abre (simulada), no leyó un rótulo real. |
+| Bodega | 1.2 «Confirmar zona» | sí | Ninguna. |
+| Bodega | 2.1 Escanear en la hoja y «Bulto asignado a esta hoja.» | sí | Ninguna. |
+| Bodega | 2.2 «Registrar salida» | sí | Se añadió que el kilometraje es opcional y que se confirma en dos ventanas. |
+| Bodega | 3.1 «Cierre de ruta» y aviso de teléfono sin sincronizar | sí | Ninguna. |
+| Bodega | 3.2 «Registrar regreso» (apagado si falta un bulto) | sí | Ninguna. |
+| Bodega | 4.1 «Inventario», «Abrir conteo» | sí | Ninguna. |
+| Bodega | 4.2 Escanear estantes, «Ya leído», avisar a coordinación | sí | Ninguna. |
+| Bodega | 5.1 «Retener», motivos, observación con «Otro motivo», «Retenidos» | sí | Ninguna. |
+| Repartidor | Instalar en iPhone con Safari (sin número) | sí | Ninguna. Coincide con la pantalla de la app y con la guía de Apple. Por confirmar con los teléfonos reales (D-15). |
+| Repartidor | Instalar en Android con Chrome (sin número) | sí | La ayuda actual de Google dice «Instalar y crear acceso directo»: se añadió. «Instalar» se vio simulando el aviso del navegador. Por confirmar con los teléfonos reales (D-15). |
+| Repartidor | 2.1 «Entrar», avisos y «Registrar este teléfono» | sí | Ninguna. En dev no salió casilla. |
+| Repartidor | 3.1 «Escanear bulto» | sí | Ninguna. La cámara abre (simulada); no leyó un código real. |
+| Repartidor | 3.2 «Escribir código», «Recibido» y «Recibido (por subir)» | sí | Ninguna. |
+| Repartidor | 4.1 «Iniciar ruta» y «Actualizar» | sí | Con señal y sin salida de bodega la app no acepta el inicio: se añadió esperar la salida. |
+| Repartidor | 5.1 Tocar la parada | sí | Una parada de IMILE sin destinatario no tiene nombre: ahora dice «el nombre de la parada o su número». |
+| Repartidor | 5.2 «Entregar» | sí | Ninguna. |
+| Repartidor | 5.3 «Reportar novedad» (botón) | sí | Ninguna. |
+| Repartidor | 5.4 Quién recibe y nombre | sí | Ninguna. |
+| Repartidor | 5.5 Tipo y número de documento | sí | Ninguna. |
+| Repartidor | 5.6 «Tomar foto» y aviso | sí | Ninguna. |
+| Repartidor | 5.7 Cobro y casilla | sí | Ninguna. Comprobado en local (la práctica de dev no tiene recaudo). |
+| Repartidor | 5.8 «Guardar entrega», «Firma», entrega parcial | sí | Ninguna. Firma y entrega parcial en local; guardar, en dev. |
+| Repartidor | 6.1 «Reportar novedad» y causa | sí | Ninguna. |
+| Repartidor | 6.2 Foto si la causa la pide | sí | Ninguna. |
+| Repartidor | 6.3 «Guardar novedad», «Acordé otra fecha» | sí | Ninguna. |
+| Repartidor | 7.1 Volver la señal y «Todo subido» | sí | Ninguna. |
+| Repartidor | 7.2 «No se pudo subir» y «Entendido» | sí | Ninguna. |
+| Repartidor | 8.1 «Salir» | sí | Ninguna. |
+
+**Solo en local, no en dev:** el cobro, «Legalizar», «Autorizar intento extra», «Devolver», la firma y la entrega parcial.
+La práctica de dev no tiene recaudo ni intentos agotados.
+
+**Sin comprobar:** leer un código real con la cámara (se simuló), instalar la app en teléfonos reales (D-15), «Falta el
+reconteo» (no se pudo provocar) y anotar una causa a varias diferencias a la vez (se vio el botón, no se usó).
+
+**Defectos de pantalla encontrados.** Los tres primeros están corregidos en la rama y viajan en el ciclo 2; en dev todavía
+no se han visto corregidos.
+
+| Defecto | Corrección | Comprobación |
+|---|---|---|
+| App: un bulto marcado faltante seguía en la lista como «Por recibir» | La ruta del teléfono ya no trae bultos faltantes, siniestrados ni anulados | `test_faltante_no_baja_en_la_ruta_del_telefono` (solo el faltante) |
+| App: con señal y sin salida de bodega, el texto invitaba a iniciar y el servidor lo rechazaba | El texto pide «Actualizar» si hay señal; sin señal se puede iniciar igual (WR-03). El botón sigue activo | `MiHoja.test.tsx` |
+| Consola: el selector «Cuenta» se salía de la barra y al lado de «Salir» aparecía un id | Etiqueta al lado del selector; `/yo` trae `nombre` y la barra lo muestra | `test_yo.py`, `Marco.test.tsx` y medida en 360, 412, 768, 1024 y 1440 px en local: nada se sale |
+| Consola: con el rol de bodega se pide la lista de cuentas y responde 403 | Sin corregir: no se nota en la pantalla | — |
