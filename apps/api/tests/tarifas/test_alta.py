@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 from app.modules.envios.plazos import BOGOTA
 from app.modules.tarifas import precios
 from tests.bodega.conftest import Cabeceras
-from tests.fabricas import crear_tarifa_cuenta
+from tests.fabricas import apartar_tarifa_general, crear_tarifa_cuenta
 from tests.fabricas_bodega import APARTADO, crear_zona
 from tests.inventario.conftest import error_dominio
 
@@ -130,6 +130,32 @@ def test_el_mismo_post_con_la_misma_clave_no_crea_otra_tarifa(
     assert (primera.status_code, reenvio.status_code) == (201, 201), reenvio.text
     assert reenvio.json() == primera.json()
     assert _guardado(sesion_lucg, cuenta_directo)[0] == 1
+
+
+def test_un_reenvio_que_esperaba_el_candado_devuelve_la_tarifa_ya_creada(
+    api: TestClient,
+    cabeceras: Cabeceras,
+    sesion_lucg: Session,
+    cuenta_directo: uuid.UUID,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Doble clic: el primer envío termina justo antes de que el segundo obtenga el candado."""
+    h = cabeceras("superadministrador")
+    excluir = precios.excluir
+    primeras: list[Any] = []
+
+    def _llega_segundo(s: Session, cuenta_id: uuid.UUID | None = None) -> None:
+        monkeypatch.setattr(precios, "excluir", excluir)
+        primeras.append(api.post(_ruta(cuenta_directo), headers=h, json=_cuerpo()))
+        excluir(s, cuenta_id)
+
+    monkeypatch.setattr(precios, "excluir", _llega_segundo)
+
+    segunda = api.post(_ruta(cuenta_directo), headers=h, json=_cuerpo())
+
+    assert [primeras[0].status_code, segunda.status_code] == [201, 201], segunda.text
+    assert segunda.json() == primeras[0].json()
+    assert _guardado(sesion_lucg, cuenta_directo) == (1, 1, 2, 1)
 
 
 def test_el_coordinador_lee_y_no_crea(
@@ -358,6 +384,7 @@ def test_excluir_una_cuenta_que_no_existe_404(sesion_lucg: Session) -> None:
 @pytest.fixture
 def general_previa(conexion: Connection) -> None:
     with Session(bind=conexion, join_transaction_mode="create_savepoint") as s:
+        apartar_tarifa_general(s)  # la base local puede traer una sin fecha final
         crear_tarifa_cuenta(s, None, _hoy() + timedelta(days=4000), _GENERAL)
         s.commit()
 

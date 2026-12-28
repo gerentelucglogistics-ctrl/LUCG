@@ -11,7 +11,7 @@ from app.core.auth import Principal, requiere_permiso
 from app.core.db import SesionDep
 from app.core.idempotency import ClaveIdempotencia, idempotente_sin_datos
 from app.modules.envios.plazos import BOGOTA
-from app.modules.tarifas import consulta, vigencia
+from app.modules.tarifas import consulta, precios, vigencia
 from app.modules.tarifas.esquemas import TarifaCuentaIn, TarifaCuentaOut
 
 PrincipalEditaDep = Annotated[Principal, Depends(requiere_permiso("tarifas.editar"))]
@@ -39,6 +39,8 @@ def crear_tarifa_cuenta(
     cuenta_id: uuid.UUID, datos: TarifaCuentaIn, p: PrincipalEditaDep, s: SesionDep, clave: ClaveIdempotencia
 ) -> TarifaCuentaOut:
     """Primera tarifa de la cuenta, desde hoy o desde una fecha futura."""
+    # Antes de buscar la clave: un reenvío simultáneo espera aquí y ya encuentra la tarifa del primero.
+    precios.excluir(s, cuenta_id)
     tarifa, _ = idempotente_sin_datos(
         s,
         ambito=f"tarifas:{p.org_id or 'lucg'}",
