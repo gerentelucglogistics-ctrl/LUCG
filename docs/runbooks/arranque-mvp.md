@@ -137,7 +137,9 @@ Los pasos van en orden. Cada uno dice **Quién**, **Cómo** y **Resultado**.
 - **Quién:** coordinador.
 - **Cómo:** Consola › IMILE › «Cruce diario», caja «Diez días seguidos» › **«Registrar inicio»**. En «Primer día» va el primer
   día en que **todos** los repartidores usaron la app, no el primer día del piloto. Si se escogió mal, «Cambiar inicio», con
-  el motivo.
+  el motivo. Si desde el inicio hubo un error de la plataforma, la fecha nueva tiene que ser posterior al día en que se
+  corrigió. Por eso conviene revisar bien la **primera** fecha que se registra: a esa siempre se puede volver, pero una
+  demasiado temprana deja dentro los errores del piloto.
 - **Resultado:** la pantalla muestra la fecha de inicio. Los días anteriores salen como «Antes del inicio» y no suman.
 
 ## 9. Rutina diaria
@@ -153,6 +155,8 @@ Los pasos van en orden. Cada uno dice **Quién**, **Cómo** y **Resultado**.
   3. **Anotar la causa** de cada diferencia («Anotar causa»; [guía de coordinación](../guias/guia-coordinacion.pdf)).
   4. **Revisar las entregas sin hoja de ruta.** Después del inicio no rompen los días seguidos, pero si siguen apareciendo,
      alguien no está usando la app: hablar con esa persona y, si persiste, cambiar el inicio.
+  5. **Revisar la bandeja de conflictos.** Una entrega que subió del teléfono después de cargar el archivo de IMILE queda ahí y
+     no aparece en el cruce.
 - **Resultado:** ningún día anterior queda por explicar.
 
 ## 10. Si hay un error de la plataforma
@@ -174,6 +178,9 @@ Los pasos van en orden. Cada uno dice **Quién**, **Cómo** y **Resultado**.
 - **Cómo:** cuando «Cruce diario» muestre «Diez días seguidos completos el …», anotar la fecha en `.planning/STATE.md` y
   marcar la compuerta H4 en `.planning/ROADMAP.md`. **Solo con diez días reales de operación en prod**: ni la práctica ni los
   ensayos cuentan.
+- **Antes de marcar:** en «Cruce diario», abrir cada día «Antes del inicio» que no sea del piloto; la lista sola no muestra un error
+  cuya diferencia ya desapareció. Si alguno está «Por explicar» o tiene un error de la plataforma, preguntar por qué se dejó atrás y si el inicio se cambió. La plataforma no lo impide en dos casos:
+  volver a la primera fecha registrada, y anotar el error cuando los diez días ya estaban completos.
 - **Resultado:** H4 marcado con su fecha.
 
 ## Propuestas por confirmar con LUCG

@@ -164,6 +164,20 @@ Pruebas de R6. Los archivos `test_*.py` están en `apps/api/tests/cruce/`; «e2e
 | Respaldo 2: ningún paso partido ni páginas de más | `bash scripts/guias-pdf.sh --comprobar`: las tres guías, sin problemas |
 | Respaldo 3: ningún texto de captura bajo 10 px | El mismo comprobador |
 
+Segunda revisión, 2026-12-28, antes de promover: revisión de código, auditoría de seguridad y verificador, cada uno por su lado
+(`04.4-REVIEW.md`, `04.4-SECURITY.md` y `04.4-VERIFICATION.md`). Encontraron lo siguiente, corregido en `85b6d8cf`, `47baef1e` y
+`b98a6588`:
+
+| Hallazgo | Corrección | Prueba |
+|---|---|---|
+| Cambiar el inicio al día siguiente de un error de la plataforma sin corregir daba los diez días por completos | 409 `INICIO_SALTA_ERROR`, para todos los roles y también en dos pasos. Un error anotado después de mover el inicio deja el avance en cero | `test_cambiar_el_inicio_no_deja_atras_un_error_de_la_plataforma` y `test_un_error_anotado_despues_de_mover_el_inicio_tambien_cuenta` |
+| Una entrega registrada en la app un día después del archivo no salía como diferencia | `FECHA_DISTINTA` en el día del archivo | `test_la_entrega_que_el_archivo_fecha_un_dia_antes_que_la_app` |
+| El logro podía guardarse con días en cola para medirse otra vez | Espera a que no quede ninguno desde el inicio, tampoco midiéndose | `test_el_logro_espera_a_los_dias_que_faltan_por_volver_a_medir` |
+| Un Excel con un salto enorme de filas vacías podía ocupar el worker (T-4.4-16) | Tope de filas recorridas | `test_un_salto_enorme_de_filas_vacias_tiene_tope` |
+| El ensayo de restauración decía «ok» con cero archivos en el volcado | Falla | `restaurar-ensayo.test.sh`, «paquetes sin objetos en el volcado» |
+
+La jornada, el contraste y el ensayo completo de dev se corrieron **antes** de estas correcciones.
+
 ## Suite local
 
 2026-12-27, base local recreada con `just db-reset` (33 migraciones, hasta `20261228000100`) y con los usuarios de prueba
@@ -193,3 +207,269 @@ sembrados. Migraciones de la fase frente a `origin/dev`: solo `20261228000000_00
   Python lo que ordena la base (`84686220`). Con la base nueva no volvieron.
 - El contraste local de la jornada (plan 24) corrió antes de recrear la base: 7 ok, 0 fallos.
 - No se corrieron los proyectos de Playwright del repartidor: van en CI, contra `preview` y dev.
+
+## Ciclo 1
+
+`just cierre-fase` el 2026-12-27; el despliegue terminó hacia las 18:00 de Bogotá.
+
+PR del ciclo 1: #134 (https://github.com/gerentelucglogistics-ctrl/LUCG/pull/134), fusionado por `lucglogisticsbot`; SHA de
+fusión y release `45537243b2a893b51a261e825ae630493a6f5111`.
+
+| Comprobación | Resultado |
+|---|---|
+| Despliegue a dev | https://github.com/gerentelucglogistics-ctrl/LUCG/actions/runs/52183552592, todos los jobs en success |
+| «Desplegar copias (Railway)» | omitido, como se esperaba: `RESPALDO_ACTIVO` aún no existe (plan 28) |
+| Migraciones | `20261228000000` y `20261228000100` en la lista de dev (MCP, solo lectura) |
+| RLS | activa en todas las `cruce_*` y en `causas_cruce` |
+| `lucg_respaldo` | BYPASSRLS sí, puede entrar sí, superusuario no |
+| Playwright (dev) | 176 en verde y 8 saltadas, 7,4 min |
+| `cruce.spec` | 8 en verde y 2 saltadas: la del coordinador (el e2e de dev no tiene uno) y la de 600 diferencias (solo local) |
+| Contrato de API | VERDE: 190 operaciones (16 excluidas), 4.198 casos, 0 respuestas 5xx, 0 respuestas 401, 173 s de 360, semilla `3656983849` |
+
+- El job `api` del CI falló dos veces en `supabase start`, antes de correr ninguna prueba, porque un puerto de Supabase ya
+  estaba ocupado (55324 y luego 55322). `488dfb6d` reserva los puertos 55320 a 55329 en el runner; la tercera corrida pasó.
+- La rama de la fase se recreó desde `dev` después de la fusión.
+
+## Comprobaciones en dev
+
+2026-12-27, después del ciclo 1, con el coordinador del simulacro (solo existe en dev) y la cuenta IMILE de dev.
+
+1. Tiempos en dev: avance 1,02 s, 0,65 s y 0,56 s; días 0,43 s, 0,21 s y 0,25 s; un día 0,47 s, 0,28 s y 0,23 s; diferencias
+   0,19 s, 0,40 s y 0,21 s; causas 0,35 s, 0,19 s y 0,19 s (tope 2 s). En una tanda anterior el máximo fue 1,85 s, en la primera
+   llamada de avance.
+2. Lighthouse /consola/imile/cruce: móvil performance=94 accessibility=100 best-practices=100; escritorio performance=89 accessibility=100 best-practices=100.
+   Un día (`/consola/imile/cruce/2026-11-01`): móvil performance=97 accessibility=100 best-practices=100; escritorio
+   performance=95 accessibility=100 best-practices=100. `lighthouse-consola.spec` admite ahora las dos pantallas. Los JSON
+   quedaron fuera del repositorio.
+3. Anchos: la lista y un día a 412, 1024 y 1440 px, sin desplazamiento horizontal, 0 excepciones y 0 respuestas 5xx.
+4. Barrido: leyó 56 archivos sin errores y midió solo cuentas con archivos de IMILE, desde el primer día de cada una. Los
+   trabajos `medir_cruce` y `revisar_cruces` no tuvieron fallos.
+   - Cuenta IMILE: 14 días sin diferencias, 18 sin movimiento y 55 en espera de archivos. Ninguno por explicar.
+   - Cuentas e2e que ya tenían archivos: 109 días en espera. La cuenta que crea `cruce.spec`: 1 por explicar, 1 explicado y 1 sin
+     diferencias.
+   - Muestra de diferencias: 0 de la cuenta IMILE, porque no tiene ninguna; no hubo cinco que revisar. En todo dev había 2, las
+     que `cruce.spec` crea a propósito, y las dos son ciertas: la guía está en el archivo y no en la plataforma.
+   - En su lugar se contaron los 14 días sin diferencias por fuera del cruce, con SQL sobre los eventos: 13 días de entregas
+     (1.586) y uno de llegadas (219), con el mismo número en el archivo y en la plataforma cada día.
+   - Límite: los eventos de esa cuenta salieron de importar esos mismos archivos y no hay registros propios. Prueba que el
+     cruce no inventa diferencias; que las encuentra lo prueban `cruce.spec`, la compuerta y la jornada con su contraste.
+5. Sentry (API, solo lectura, últimas 24 h de `dev`): 0 errores del cruce y ninguno nuevo de la versión. Hay 5 avisos, todos de
+   antes de esta fase: 4 de consultas repetidas en la API (`novedades`, `bodega/retenidos`, `devoluciones/consulta` y
+   `operacion/resumen`) y `sw.js load failed` en la app del repartidor, visto desde el 2026-12-16 y, en esta versión, solo con el
+   WebKit de las pruebas. Sin correos ni tokens en los títulos; el usuario va sin correo, nombre, id ni IP. Registros de Railway dev
+   (`api`, últimas 5.000 líneas; `worker`, 1.432): 0 trazas, 0 errores, 0 respuestas 5xx, 0 correos y 0 tokens.
+6. Notificaciones de reporte para cuentas con archivos de IMILE: 0, antes y después del despliegue.
+
+## Jornada en dev
+
+Jornada del 2026-12-27: 8 ok, 0 fallos. De 18:08 a 18:09 de Bogotá, con `scripts/compuerta-4-4.sh dev jornada`.
+
+- Tres guías nacieron de un archivo de llegada de ayer. Bodega clasificó A y B; A salió en la hoja del repartidor de prueba y se
+  entregó en la app, con un teléfono emulado; B sigue en bodega. Los 6 eventos propios tienen hora de hoy.
+- Ningún archivo cargado trae la entrega de A. El contraste va después de la medianoche (plan 29). Hasta entonces no se toca esa
+  cuenta ni se le cargan archivos.
+- La sesión de la consola fue la del coordinador del simulacro, pasada por el entorno: en este equipo no hay superadministrador
+  de dev y para este paso basta el coordinador. El contraste puede correr igual; el paso `cierre` sí pide superadministrador.
+
+## Copias en dev
+
+2026-12-27, servicio `respaldo` de Railway dev. Horas de Bogotá. El punto de control se saltó: P1 dio «agente» y había un monitor
+de Sentry libre.
+
+Corrida con archivos: 921 archivos, código 0. A las 18:13, dentro de Railway, 130 s: base 5.137.320 bytes en 7 s; evidencias (405)
+55.056.128 bytes en 56 s; documentos (516) 2.959.712 bytes en 67 s; 0 pendientes. El registro no dice cuántos archivos son: el
+número sale de los paquetes de la copia hecha después en esta Mac, que miden lo mismo.
+
+Corrida programada: 2026-12-27 18:20, código 0. La lanzó el horario (`*/5 * * * *`, solo para la prueba): base 5.138.062 bytes en 5 s.
+
+Aviso de fallo: a las 18:21, con `COPIAR_BASE=0` y `COPIAR_ARCHIVOS=0`, la corrida falló con «configuración inválida», Sentry
+recibió el check-in `error` y abrió «Cron failure: respaldo». La corrida siguiente, a las 18:22, salió bien y Sentry lo cerró solo.
+No se comprobó a quién le llega el correo de ese aviso.
+
+| Qué | Estado |
+|---|---|
+| Contraseña de `lucg_respaldo` | Generada en local, guardada en el llavero y enviada a la base solo como verificador SCRAM. El rol entra por el pooler de sesión en solo lectura |
+| `URL_BASE` y `AGE_DESTINATARIOS` | Cargadas por entrada estándar; las dos llaves son de prueba |
+| Clave propia de Supabase (`sb_secret_`) | Funciona: con ella bajaron los archivos |
+| `RESPALDO_ACTIVO` | `1` en el entorno `dev` de GitHub, creada después de la primera corrida buena |
+| Horario | `0 6 * * *` (01:00 de Bogotá), leído del servicio vivo; reinicio `NEVER` |
+| Variables al terminar | `COPIAR_BASE=1`, `COPIAR_ARCHIVOS=0`: el destino de dev se pierde al terminar |
+| Registros | Solo etapas, tamaños y segundos; ningún secreto |
+
+- Corrida nocturna: 2026-12-28 01:00, bien (`EXITED`, 45 s). La lanzó el horario definitivo; el registro dice «base: lista»,
+  5.416.611 bytes en 5 s.
+- Hallazgo: `age` 1.4 crea por defecto llaves de un tipo nuevo (`age1pq…`) y no deja mezclarlas con las clásicas (`age1…`). Con una
+  de cada tipo la copia fallaría. `copias.md` pide ahora que las dos sean del mismo tipo.
+
+## Restauración de dev
+
+2026-12-27, en una Mac, con una copia de dev hecha con la imagen `lucg-respaldo` y las variables del servicio (base, 405
+evidencias y 516 documentos; 6 min 14 s, casi todo en bajar los archivos). Se restauró con `scripts/restaurar-ensayo.sh`.
+
+Tiempo total: 32 s (completa, llave de prueba 1). Solo la base, con la llave de prueba 2: 17 s.
+
+| Comprobación | Dev | Restaurado |
+|---|---|---|
+| Envíos | 2.634 | 2.634 |
+| Eventos | 6.236 | 6.236 |
+| Usuarios | 26 | 26 |
+| Archivos | 921 | 921 (56.410.753 bytes) |
+| Última migración | `20261228000100` | `20261228000100` |
+
+- Filas: 82 tablas y 176.309 filas, iguales a las del volcado. RLS en las 75 tablas de `app`.
+- El permiso de `lucg_api`, el trigger de usuarios, el ingreso, un usuario nuevo, `/health`, `/yo` y `/cruce/avance`: todo en ok en las
+  dos corridas. La lectura de `/cruce/avance` se agregó al script, con su prueba.
+- Corrección posterior: la lectura de `/cruce/avance` solo comprobaba la respuesta 200, así que en esas dos corridas no prueba que la
+  API viera los datos del cruce. El script lee ahora `/cruce/dias` y exige al menos un día. Repetido el 2026-12-27 con una copia de la
+  base **local** (solo la base): todo en ok, 17 s. Con una copia de dev no se repitió, porque la copia ya se había borrado.
+- La red no se cortó: el usuario confirmó que era de confianza. La pila se borró sola al terminar, sin contenedores ni volúmenes.
+- El tiempo es el del script. Una restauración real en un proyecto alojado no está ensayada y tarda más.
+
+Copias borradas: sí. También las dos llaves privadas de prueba. El servicio de dev sigue cifrando para esas dos llaves, que ya nadie
+puede abrir; no importa, porque su destino se pierde al terminar cada corrida.
+
+## Ensayo completo
+
+2026-12-27, dev, con cuentas de ensayo propias. `scripts/compuerta-4-4.sh dev todo`:
+
+Compuerta 4.4: 44 ok, 0 fallos
+
+| D-20 | Resultado |
+|---|---|
+| Arranque | Cuenta nueva con contrato, 2 repartidores, vehículo y tarifas; 12 de 12 envíos nacieron de los archivos de dos meses |
+| Conteo inicial | 3 leídos y 1 código sin envío; el no leído quedó como no encontrado y NO_UBICADO; el conteo no creó envíos ni eventos |
+| Días simulados | 14 días: sin diferencias, sin movimiento, en espera que se completa al llegar su archivo y uno por explicar |
+| Avance | Se detiene en 5 con el día por explicar y, con la causa anotada, llega a 13 días seguidos; el décimo es el día 11 |
+| Error de la plataforma | La cuenta vuelve a 0; el coordinador recibe 403 al marcarlo corregido y el superadministrador sí puede; el logro de los diez días se conserva |
+
+Son días simulados sobre fechas pasadas: no cuentan para H4, que sigue pendiente de diez días reales.
+
+Práctica: 48 envíos y 48 envíos. `scripts/sembrar-practica.sh dev`, dos veces seguidas (la primera con `--usuarios`). El primer total
+sale de los conteos de la primera siembra (24 y 24 creados); el segundo, de la base después de la segunda: 48 envíos y 3 importaciones.
+
+Credenciales: se renovó la clave del superadministrador de dev dedicado a las compuertas (fase 1.5) con
+`scripts/sembrar-usuario-e2e.sh`, y se crearon tres usuarios de práctica. Las claves están solo en el llavero.
+
+## Guías seguidas en dev
+
+2026-12-27, con las personas de la cuenta de práctica y los datos de `sembrar-practica.sh`. Se siguieron los 45 pasos de
+las tres guías (Coordinación 16, Bodega 9, Repartidor 20) y se corrigió el texto donde no coincidía con la pantalla.
+
+| Guía | Paso | Se pudo | Corrección |
+|---|---|---|---|
+| Coordinación | 1.1 Entrar a «Cargar archivo» y elegir el Excel | sí | Se añadió revisar «Cuenta» antes de cargar: la consola abrió con otra cuenta elegida. |
+| Coordinación | 1.2 «Cargar»; subir dos veces no duplica | sí | Ninguna. Comprobado en dev (24 repetidas, 6 creadas). |
+| Coordinación | 1.3 «Importaciones» en Completada; abrir la que tiene errores | sí | Ninguna. |
+| Coordinación | 2.1 «Operación»: tocar la tarjeta con cifra | sí | Ninguna. |
+| Coordinación | 2.2 «Pendientes» y filtro «Plazo» | sí | Ninguna. |
+| Coordinación | 3.1 «Nueva hoja» y «Crear hoja»; vehículo vencido; una por día | sí | Ninguna. El vencido se probó con un vehículo que ya tenía el SOAT vencido; la hoja no se creó. |
+| Coordinación | 3.2 Asignar y «Registrar salida» | sí | Se añadió que el kilometraje es opcional y que se confirma en dos ventanas. |
+| Coordinación | 4.1 «Novedades»: «Autorizar intento extra» y «Devolver» | sí | Ninguna. Comprobado en local: en la práctica de dev no se puede agotar intentos hoy. |
+| Coordinación | 4.2 «Conflictos»: «Ver detalle», «Aplicar», «Descartar» | sí | Ninguna. |
+| Coordinación | 5.1 «Marcar faltante» y «Confirmar faltante» | sí | Ninguna. |
+| Coordinación | 5.2 «Legalizar», desmarcar, «Registrar regreso» | sí | Ninguna. «Legalizar» y el desmarcado, en local (la cuenta de práctica no tiene recaudo); «Registrar regreso», en dev y local. |
+| Coordinación | 6.1 «Inventario», «Cerrar conteo», no encontrados y no identificados | sí | Ninguna. |
+| Coordinación | 7.1 «Registrar inicio» | sí | La ventana pide «Primer día» y confirmar: se añadió. |
+| Coordinación | 7.2 Ver el resultado y abrir el día | sí | Ninguna. «Faltan archivos de IMILE» se vio en el historial del día; «Falta el reconteo» no se pudo provocar (solo código). |
+| Coordinación | 7.3 «Anotar causa» y «Anotar causa a las…» | sí | Ninguna. El botón para varias se vio, no se usó. |
+| Coordinación | 7.4 «Guardar causa» y «Corregir causa» | sí | La corrección pide motivo y «Guardar corrección»: se añadió. |
+| Bodega | 1.1 «Clasificar»: escanear, Enter o «Usar cámara» | sí | Ninguna. Código escrito; la cámara abre (simulada), no leyó un rótulo real. |
+| Bodega | 1.2 «Confirmar zona» | sí | Ninguna. |
+| Bodega | 2.1 Escanear en la hoja y «Bulto asignado a esta hoja.» | sí | Ninguna. |
+| Bodega | 2.2 «Registrar salida» | sí | Se añadió que el kilometraje es opcional y que se confirma en dos ventanas. |
+| Bodega | 3.1 «Cierre de ruta» y aviso de teléfono sin sincronizar | sí | Ninguna. |
+| Bodega | 3.2 «Registrar regreso» (apagado si falta un bulto) | sí | Ninguna. |
+| Bodega | 4.1 «Inventario», «Abrir conteo» | sí | Ninguna. |
+| Bodega | 4.2 Escanear estantes, «Ya leído», avisar a coordinación | sí | Ninguna. |
+| Bodega | 5.1 «Retener», motivos, observación con «Otro motivo», «Retenidos» | sí | Ninguna. |
+| Repartidor | Instalar en iPhone con Safari (sin número) | sí | Ninguna. Coincide con la pantalla de la app y con la guía de Apple. Por confirmar con los teléfonos reales (D-15). |
+| Repartidor | Instalar en Android con Chrome (sin número) | sí | La ayuda actual de Google dice «Instalar y crear acceso directo»: se añadió. «Instalar» se vio simulando el aviso del navegador. Por confirmar con los teléfonos reales (D-15). |
+| Repartidor | 2.1 «Entrar», avisos y «Registrar este teléfono» | sí | Ninguna. En dev no salió casilla. |
+| Repartidor | 3.1 «Escanear bulto» | sí | Ninguna. La cámara abre (simulada); no leyó un código real. |
+| Repartidor | 3.2 «Escribir código», «Recibido» y «Recibido (por subir)» | sí | Ninguna. |
+| Repartidor | 4.1 «Iniciar ruta» y «Actualizar» | sí | Con señal y sin salida de bodega la app no acepta el inicio: se añadió esperar la salida. |
+| Repartidor | 5.1 Tocar la parada | sí | Una parada de IMILE sin destinatario no tiene nombre: ahora dice «el nombre de la parada o su número». |
+| Repartidor | 5.2 «Entregar» | sí | Ninguna. |
+| Repartidor | 5.3 «Reportar novedad» (botón) | sí | Ninguna. |
+| Repartidor | 5.4 Quién recibe y nombre | sí | Ninguna. |
+| Repartidor | 5.5 Tipo y número de documento | sí | Ninguna. |
+| Repartidor | 5.6 «Tomar foto» y aviso | sí | Ninguna. |
+| Repartidor | 5.7 Cobro y casilla | sí | Ninguna. Comprobado en local (la práctica de dev no tiene recaudo). |
+| Repartidor | 5.8 «Guardar entrega», «Firma», entrega parcial | sí | Ninguna. Firma y entrega parcial en local; guardar, en dev. |
+| Repartidor | 6.1 «Reportar novedad» y causa | sí | Ninguna. |
+| Repartidor | 6.2 Foto si la causa la pide | sí | Ninguna. |
+| Repartidor | 6.3 «Guardar novedad», «Acordé otra fecha» | sí | Ninguna. |
+| Repartidor | 7.1 Volver la señal y «Todo subido» | sí | Ninguna. |
+| Repartidor | 7.2 «No se pudo subir» y «Entendido» | sí | Ninguna. |
+| Repartidor | 8.1 «Salir» | sí | Ninguna. |
+
+**Solo en local, no en dev:** el cobro, «Legalizar», «Autorizar intento extra», «Devolver», la firma y la entrega parcial.
+La práctica de dev no tiene recaudo ni intentos agotados.
+
+**Sin comprobar:** leer un código real con la cámara (se simuló), instalar la app en teléfonos reales (D-15), «Falta el
+reconteo» (no se pudo provocar) y anotar una causa a varias diferencias a la vez (se vio el botón, no se usó).
+
+**Defectos de pantalla encontrados.** Los tres primeros están corregidos en la rama y viajan en el ciclo 2; en dev todavía
+no se han visto corregidos.
+
+| Defecto | Corrección | Comprobación |
+|---|---|---|
+| App: un bulto marcado faltante seguía en la lista como «Por recibir» | La ruta del teléfono ya no trae bultos faltantes, siniestrados ni anulados | `test_faltante_no_baja_en_la_ruta_del_telefono` (solo el faltante) |
+| App: con señal y sin salida de bodega, el texto invitaba a iniciar y el servidor lo rechazaba | El texto pide «Actualizar» si hay señal; sin señal se puede iniciar igual (WR-03). El botón sigue activo | `MiHoja.test.tsx` |
+| Consola: el selector «Cuenta» se salía de la barra y al lado de «Salir» aparecía un id | Etiqueta al lado del selector; `/yo` trae `nombre` y la barra lo muestra | `test_yo.py`, `Marco.test.tsx` y medida en 360, 412, 768, 1024 y 1440 px en local: nada se sale |
+| Consola: con el rol de bodega se pide la lista de cuentas y responde 403 | Sin corregir: no se nota en la pantalla | — |
+
+## Contraste con registros propios
+
+2026-12-28, a la 1:35 de Bogotá, con `scripts/compuerta-4-4.sh dev contraste` sobre la jornada del 2026-12-27.
+
+Contraste: 7 ok, 0 fallos
+
+- Estados del día, en el historial: EN_ESPERA → POR_EXPLICAR → SIN_DIFERENCIAS.
+- Sin los dos archivos, el día quedó en espera. Con los archivos cargados pero sin la entrega de A, quedó por explicar con una sola
+  diferencia: `APP_SIN_ARCHIVO`, la de A. Al llegar A en el archivo de entregas quedó sin diferencias.
+- El registro de bodega coincidió: B, clasificado y sin entregar, no salió como diferencia.
+- La entrega de F, sin hoja de ruta, se contó aparte (1).
+
+VISTO_SIN_ARCHIVO: no se ensayó en dev; solo en test_medicion.py, porque en una cuenta de IMILE todo envío nace de un archivo.
+
+## Trazabilidad
+
+«Preparado; falta ejecutarlo» quiere decir que la fase dejó la herramienta o el runbook, pero que el paso lo hacen personas.
+
+| Decisión | Plan(es) | Prueba | Evidencia |
+|---|---|---|---|
+| D-01 preparación y ensayo; el arranque queda en un runbook | 25, 29 | `scripts/compuerta-4-4.sh dev todo` | «Ensayo completo»; `docs/runbooks/arranque-mvp.md`. El arranque real, sin fecha |
+| D-02 solo IMILE | 10, 11, 25 | `sembrar-practica.test.sh`; compuerta: los envíos nacen de los archivos | «Ensayo completo», fila «Arranque» |
+| D-03 mes en curso y anterior | 06, 17, 25 | `medir_volumen.py`; compuerta con archivos de dos meses | «Volumen» y «Ensayo completo»; runbook, sección 5 |
+| D-04 conteo total el día del arranque | 07, 24, 25 | compuerta, paso de conteo | «Ensayo completo», fila «Conteo inicial»; runbook, sección 5 |
+| D-05 lo de la calle vuelve la noche antes | 25 | ninguna automática: es un paso de personas | runbook, sección 4: preparado; falta ejecutarlo |
+| D-06 cruce contra los archivos, más el reconteo | 04, 06, 07, 11, 13 | `test_no_circular.py`, `test_independencia.py`, `test_reconteo_sin_correo.py`; contraste en dev | «Comprobaciones en dev» y «Contraste con registros propios» |
+| D-07 un día explicado no se daña | 08, 11, 15, 18 | `test_avance.py`, `test_api.py` | «Ensayo completo», fila «Avance» |
+| D-08 días seguidos y error de la plataforma | 08, 15 | `test_avance.py`, `test_un_error_corregido_vuelve_a_empezar_el_dia_siguiente` | «Ensayo completo», fila «Error de la plataforma» |
+| D-09 pantalla en la consola | 02, 14, 16, 18 a 21 | `e2e/cruce.spec.ts` | «Ciclo 1» y «Comprobaciones en dev» |
+| D-10 los diez días cuentan con todos en la app | 15, 19, 25 | `test_api.py`, `test_cambiar_el_inicio_exige_motivo_y_quedan_las_dos_filas` | runbook, secciones 7 y 8: preparado; falta ejecutarlo |
+| D-11 una guía en PDF por rol | 22, 23, 29 | `scripts/guias-pdf.sh --comprobar` | «Guías seguidas en dev» |
+| D-12 práctica en dev, repetible | 10, 29 | `sembrar-practica.test.sh`; dos siembras seguidas en dev | «Ensayo completo»: 48 envíos y 48 envíos |
+| D-13 piloto y luego el resto | 25 | ninguna automática: es un paso de personas | runbook, secciones 6 y 7: preparado; falta ejecutarlo |
+| D-14 entregas de quien no usa la app, aparte | 07, 14, 19, 20 | `test_la_entrega_sin_hoja_se_cuenta_aparte_y_no_es_diferencia` | «Revisión final», S-10 |
+| D-15 las 11 pruebas con teléfonos reales | 25 | ninguna: exigen teléfonos reales | requisito del piloto, `03.5-HUMAN-UAT.md`: preparado; falta ejecutarlo |
+| D-16 copias propias, un interruptor para cada una | 05, 09, 28 | `respaldo.test.sh`; corridas en dev | «Copias en dev». En prod: preparado; falta ejecutarlo |
+| D-17 copias cifradas fuera de Supabase | 05, 09, 12, 28 | `respaldo.test.sh`; descifrado con cada llave | «Restauración de dev». La cuenta externa de LUCG y las llaves de prod: preparado; falta ejecutarlo |
+| D-18 plan de pago antes de sumar a todos | 05, 25 | `respaldo.test.sh` (aviso al 60 %) | runbook, secciones 1 y 7: preparado; falta ejecutarlo |
+| D-19 restauración ensayada con una copia de dev | 12, 28 | `restaurar-ensayo.test.sh`; ensayo real | «Restauración de dev»: 32 s, conteos iguales. En un proyecto alojado no se ensayó |
+| D-20 ensayo completo en dev y promoción | 24, 27, 29, 30 | `scripts/compuerta-4-4.sh` | «Ensayo completo» y «Contraste con registros propios»; la promoción, en «Cierre». H4 sigue pendiente de diez días reales |
+| D-21 el coordinador carga los datos de arranque | 25 | ninguna automática: es un paso de personas | runbook, sección 2: preparado; falta ejecutarlo |
+
+| Criterio | Prueba | Evidencia |
+|---|---|---|
+| SC1 el cruce compara por otra vía; quitar una entrega la hace aparecer | `test_no_circular.py`, `test_independencia.py` | «Revisión final», R1; «Contraste con registros propios» |
+| SC2 el coordinador ve los días, anota y corrige causas | `e2e/cruce.spec.ts`, `test_api.py` | «Ciclo 1» y «Ensayo completo» |
+| SC3 los diez días cuentan desde el inicio registrado | `test_avance.py`; compuerta | «Ensayo completo», con días simulados |
+| SC4 entregas sin hoja aparte y reconteo sin correos | `test_comparacion.py`, `test_reconteo_sin_correo.py` | «Comprobaciones en dev», punto 6: 0 notificaciones |
+| SC5 copias diarias cifradas, con interruptor y aviso | `respaldo.test.sh`; corridas en dev | «Copias en dev». En prod: preparado; falta ejecutarlo |
+| SC6 una copia de dev restaurada aparte | `scripts/restaurar-ensayo.sh` | «Restauración de dev» |
+| SC7 guía por rol y práctica repetible; cada guía seguida | `guias-pdf.sh --comprobar`, `sembrar-practica.test.sh` | «Guías seguidas en dev», con lo que solo se vio en local y lo que no se comprobó |
+| SC8 ensayo completo, runbook con responsables y promoción | `scripts/compuerta-4-4.sh dev todo` | «Ensayo completo», `arranque-mvp.md` y «Cierre» |
+
+## Cierre

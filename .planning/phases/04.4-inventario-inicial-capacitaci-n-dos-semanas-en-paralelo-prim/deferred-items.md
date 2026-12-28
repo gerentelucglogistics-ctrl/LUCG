@@ -53,3 +53,25 @@ Pantalla:
 
 - A 1440 px la tabla «Diferencias» se desplaza unos pocos píxeles.
 - El rótulo «Cuenta» del encabezado se corta y el usuario sale como identificador. Ya pasaba antes de la fase.
+  **Resuelto en el plan 04.4-29.**
+
+## Vistos al seguir las guías en dev (plan 04.4-29)
+
+- Con el rol de bodega la consola pide `/api/v1/cuentas` y recibe 403. No se nota en la pantalla.
+- Con señal y sin la salida de bodega, la app avisa pero deja tocar «Iniciar ruta»: el servidor lo rechaza y quedan conflictos por
+  descartar. Bloquear el botón impediría salir a quien no tiene señal (WR-03 de 3.1), y la app no distingue los dos casos con
+  certeza.
+
+## Restauración
+
+- Restaurar en un proyecto alojado de Supabase no se ha ensayado; el ensayo usa una pila local. Conviene hacerlo antes del piloto:
+  se propone como fase corta aparte y la decide el desarrollador.
+
+## Aplazados en CONTEXT, sin fase creada
+
+- Contar y clasificar en una sola pasada.
+- Inventario inicial del aliado de WhatsApp y de otras cuentas.
+- Carga masiva de repartidores, vehículos y tarifas desde Excel.
+- Videos de capacitación y ayuda dentro de la plataforma.
+- Sin decidir por LUCG: soporte durante el arranque, plan de vuelta atrás y cuándo encender el reporte diario de IMILE. Las propuestas
+  están en `docs/runbooks/arranque-mvp.md`.

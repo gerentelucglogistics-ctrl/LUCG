@@ -7,7 +7,7 @@ Severidades: S1 bodega o repartidores no pueden operar; S2 función degradada co
 ## Copia de seguridad fallida o que no corrió
 
 S2 mientras la operación siga bien: se puede trabajar, pero no hay copia nueva. La avisa Sentry › Crons, monitor `respaldo`,
-con un correo a jaras97.
+con un correo; falta confirmar quién lo recibe (jaras97).
 
 - **Falló** (la corrida terminó con error) o **no corrió** (no llegó el aviso a su hora): seguir
   [`copias.md`](copias.md), sección 7, y lanzar la corrida el mismo día.

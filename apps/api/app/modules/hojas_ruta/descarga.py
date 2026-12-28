@@ -89,7 +89,8 @@ _DESDE_BULTO = (
 )
 
 # Los bultos de la hoja con lo que la parada muestra (molde de `repartidor._BULTO`); `posicion_relacion` es la
-# de la etiqueta LUCG (solo de relacion_bultos, como el resolvedor).
+# de la etiqueta LUCG (solo de relacion_bultos, como el resolvedor). Un FALTANTE, SINIESTRADO o ANULADO
+# conserva la hoja (ADR-029 §2), pero el repartidor ya no puede hacer nada con él: no baja al teléfono.
 _BULTOS_HOJA = text(
     f"""
     select b.id as bulto_id, b.envio_id, b.codigo, b.estado::text as estado, e.guia_lucg, c.nombre as cuenta,
@@ -108,6 +109,7 @@ _BULTOS_HOJA = text(
     left join app.relacion_bultos rb on rb.bulto_id = b.id
     left join app.relaciones rel on rel.id = rb.relacion_id
     where b.hoja_ruta_id = :h
+      and b.estado::text not in ('FALTANTE', 'SINIESTRADO', 'ANULADO')
     order by e.guia_lucg, posicion, b.id
     """  # noqa: S608
 )

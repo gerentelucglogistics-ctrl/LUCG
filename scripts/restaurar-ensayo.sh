@@ -437,7 +437,9 @@ from storage.objects" >"$TRABAJO/restaurados" || true
     END { for (k in r) sobran++
       printf "%d %d %d %d %d %d", n, iguales, faltan, distintos, sobran, bytes }' "$TRABAJO/objetos")
   read -r de iguales faltan distintos sobran bytes <<<"$resumen"
-  if [ "$faltan$distintos$sobran" = 000 ]; then
+  if [ "$de" -eq 0 ]; then
+    no "archivos: la copia trae paquetes y el volcado no trae ningún objeto"
+  elif [ "$faltan$distintos$sobran" = 000 ]; then
     ok "archivos: $iguales de $de del volcado, $bytes bytes"
   else
     no "archivos: $iguales de $de del volcado (faltan $faltan, otro tamaño $distintos, sobran $sobran)"
@@ -475,7 +477,7 @@ comprobar_ingreso() {
 }
 
 comprobar_api() {
-  local contrasena i codigo=""
+  local contrasena i cuenta codigo=""
   if [ -z "$CON_API" ]; then
     ok "API: omitida (--sin-api)"
     return 0
@@ -507,6 +509,24 @@ comprobar_api() {
   if [ -f "$TRABAJO/cab.sesion" ]; then
     codigo=$(codigo_de "$TRABAJO/yo.json" -H "@$TRABAJO/cab.sesion" "$API/yo")
     if [ "$codigo" = 200 ]; then ok "API: /yo lee con la sesión del usuario"; else no "API: /yo HTTP $codigo"; fi
+    # Datos del negocio, con RLS: los días del cruce de una cuenta que ya tenga alguno medido. Si RLS los tapara, la API
+    # respondería 200 sin días: por eso se exige que venga al menos uno.
+    if ! cuenta=$(sql "/*cuenta*/ select cuenta_id from app.cruce_mediciones limit 1"); then
+      no "API: no se pudo leer app.cruce_mediciones"
+      return 0
+    fi
+    if [ -z "$cuenta" ]; then
+      ok "API: cruce sin días medidos en la copia, no se lee"
+      return 0
+    fi
+    codigo=$(codigo_de "$TRABAJO/dias.json" -H "@$TRABAJO/cab.sesion" "$API/cruce/dias?cuenta_id=$cuenta&limite=1")
+    if [ "$codigo" != 200 ]; then
+      no "API: /cruce/dias HTTP $codigo"
+    elif [ -n "$(campo dia "$TRABAJO/dias.json")" ]; then
+      ok "API: /cruce/dias lee los días de la copia"
+    else
+      no "API: /cruce/dias no ve los días que hay en la base"
+    fi
   fi
 }
 

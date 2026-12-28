@@ -374,6 +374,15 @@ describe("DialogoInicioCruce", () => {
     await waitFor(() => expect(dia).toHaveAccessibleDescription("La fecha es anterior a la permitida."));
   });
 
+  it("saltarse un error de la plataforma cae en la fecha", async () => {
+    POST.mockResolvedValue(rechazo("INICIO_SALTA_ERROR", 409, { detail: "x", extra: { campo: "dia" } }));
+    renderConConsulta(<DialogoInicioCruce {...comunes()} accion="CAMBIAR_INICIO" inicio="2026-01-12" />);
+    await escribir("Motivo", "Faltaba un repartidor");
+    await tocar("Cambiar inicio");
+    const dia = within(dialogo()).getByLabelText("Primer día");
+    await waitFor(() => expect(dia).toHaveAccessibleDescription(/Elige un día posterior a su corrección/));
+  });
+
   it("MOTIVO_REQUERIDO sin campo de motivo se dice sobre los botones", async () => {
     POST.mockResolvedValue(rechazo("MOTIVO_REQUERIDO", 422, { detail: "x", extra: { campo: "motivo" } }));
     renderConConsulta(<DialogoInicioCruce {...comunes()} accion="REGISTRAR_INICIO" inicio={null} />);

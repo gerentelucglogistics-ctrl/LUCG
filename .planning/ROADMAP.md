@@ -1080,9 +1080,9 @@ Plans:
   7. Hay una guía en PDF por rol y una siembra de práctica repetible en dev, y cada guía se siguió sin salirse del texto (D-11, D-12).
   8. El ensayo completo pasa en dev, el runbook de arranque dice quién hace cada paso y la fase se promueve a prod (D-01 a D-05, D-13, D-15, D-20, D-21).
 
-  Compuerta del hito H4, **sin marcar al cerrar esta fase**: diez días reales de conciliación sin diferencias; MVP en prod. No frena H5 (D-20).
+  Compuerta del hito H4, **sin marcar al cerrar esta fase**: diez días reales de conciliación sin diferencias; MVP en prod. Se cumple con diez días reales (runbook `arranque-mvp.md`). No frena H5 (D-20).
 
-**Plans**: 26/30 planes ejecutados, en 17 olas
+**Plans**: 29/30 planes ejecutados, en 17 olas
 Plans:
 **Wave 1**
 - [x] 04.4-01-PLAN.md — (ola 1) [BLOCKING] migraciones 0032 (cruce) y 0033 (rol de copias), RLS y tipos
@@ -1137,13 +1137,13 @@ Plans:
 - [x] 04.4-26-PLAN.md — (ola 13) revisión final y suite local desde cero
 
 **Wave 14** *(blocked on Wave 13 completion)*
-- [ ] 04.4-27-PLAN.md — (ola 14) ciclo 1 en dev, comprobaciones y jornada con registros propios
+- [x] 04.4-27-PLAN.md — (ola 14) ciclo 1 en dev, comprobaciones y jornada con registros propios
 
 **Wave 15** *(blocked on Wave 14 completion)*
-- [ ] 04.4-28-PLAN.md — (ola 15) credenciales, horario y copias en dev, y restauración ensayada con una copia de dev; punto de control condicional
+- [x] 04.4-28-PLAN.md — (ola 15) credenciales, horario y copias en dev, y restauración ensayada con una copia de dev; punto de control condicional
 
 **Wave 16** *(blocked on Wave 15 completion)*
-- [ ] 04.4-29-PLAN.md — (ola 16) ensayo completo en dev, guías seguidas paso a paso y contraste al día siguiente
+- [x] 04.4-29-PLAN.md — (ola 16) ensayo completo en dev, guías seguidas paso a paso y contraste al día siguiente
 
 **Wave 17** *(blocked on Wave 16 completion)*
 - [ ] 04.4-30-PLAN.md — (ola 17) trazabilidad, ciclo 2 y promoción a prod; punto de control condicional

@@ -41,7 +41,7 @@ diez situaciones:
 | IMILE_ENTREGADA_PLATAFORMA_NO | Entregas | El archivo la da por entregada y la plataforma no |
 | APP_SIN_ARCHIVO | Entregas | Entregada en la app y sin entrega en ningún archivo |
 | VISTO_SIN_ARCHIVO | Llegadas | Bodega o un conteo la vieron y ningún archivo trae su llegada |
-| FECHA_DISTINTA | Llegadas, entregas | Las fuentes la tienen en días distintos. Sale una sola vez, en el día del archivo |
+| FECHA_DISTINTA | Llegadas, entregas | Las fuentes la tienen en días distintos, también si la app la registró después que IMILE. Sale una sola vez, en el día del archivo |
 | PENDIENTE_DISTINTO | Pendientes | Pendiente en una fuente y no en la otra al cierre |
 | RECONTEO_NO_COINCIDE | Reconteo | El reconteo de ADR-036 no coincide con lo derivado |
 | FILA_ILEGIBLE | Archivo | Una fila del original no se pudo leer (guía u hora) |
@@ -159,6 +159,11 @@ Cuatro casos que fijan la regla:
 ### §7. Inicio y logro (D-10)
 - Los diez días cuentan desde que **todos** los repartidores usan la app, no durante el piloto. Ese primer día lo **registra
   una persona** en la consola; cambiarlo es otra fila con motivo. La plataforma no lo deduce, porque el dato no está en ella.
+- Cambiar el inicio **no puede dejar atrás un error de la plataforma** (aclarado el 2026-12-28): si hubo uno desde el
+  inicio que se registró primero, el nuevo tiene que ser posterior al día en que se corrigió. Vale para todos los roles: si no, moverlo
+  rescataría días que D-08 no deja sumar. Los errores del piloto, anteriores a ese inicio, no cuentan, y siempre se
+  puede volver a él. Un error que se anote **después** de mover el inicio en uno de los días que quedaron atrás cuenta igual:
+  el avance vuelve a cero hasta que se corrija.
 - Al completar los diez se guarda el logro en una tabla de solo agregar y **no se retira**, aunque un archivo tardío cambie
   después un día. Ese día se ve en la lista y en su aviso.
 
@@ -214,7 +219,8 @@ Además:
 - En el día a día, un día reciente con recuento tomó 7 s.
 - La plataforma se lee por la **hora del hecho**: los envíos terminados antes de dos días antes del día medido no se leen,
   aunque se hayan registrado después. Antes, en la carga inicial, cada día leía la cuenta entera (hasta 89 s por día).
-- El logro (§7) no se guarda, tampoco al medir, mientras un día desde el inicio se vea comparado con el reconteo pendiente.
+- El logro (§7) no se guarda, tampoco al medir, mientras un día desde el inicio se vea comparado con el reconteo pendiente o
+  esté en la cola o midiéndose otra vez.
 - El worker lo guarda en una transacción corta aparte, después de confirmar la medición y con el candado de la cuenta: la foto
   con la que se mide puede tener más de un minuto, y un error anotado entretanto no se vería.
 
@@ -226,6 +232,10 @@ Además:
 - Una lectura de conteo de un envío terminado antes de la ventana y que no está en los archivos del día sale sin el estado
   del envío.
 - Las dos vías de lectura comparten openpyxl: un defecto de la librería no lo vería ninguna.
+- Una entrega de la app que se sincroniza cuando el archivo de IMILE ya la dio por entregada no entra como registro: va a la
+  bandeja de conflictos y el cruce no la ve, así que su fecha distinta no sale.
+- Un error de la plataforma puede quedar atrás de dos formas: si es anterior al primer inicio registrado y se vuelve a ese
+  inicio, o si se anota cuando el logro ya se guardó. El runbook `arranque-mvp.md` pide revisarlo antes de marcar H4.
 - Un archivo que nadie cargó solo se nota si bodega o la app se movieron ese día.
 - Una lectura NO_IDENTIFICADO de un conteo no tiene cuenta y queda en el conteo.
 - Un original que Storage no encuentra se vuelve a buscar una vez al día, hasta cinco intentos, y mientras tanto no cubre

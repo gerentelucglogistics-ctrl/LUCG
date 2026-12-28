@@ -253,13 +253,14 @@ def _ilegible(h: Historia, error: str, dia: date) -> EnvioPlataforma:
 
 def _envio(h: Historia, ps: tuple[Paso, ...], quienes: Identidades, cierre: datetime) -> EnvioPlataforma:
     estado = ps[-1].despues.estado if ps else None
-    entrega, con_hoja = None, True
+    entrega, propia, con_hoja = None, None, True
     if estado is EstadoOperativo.ENTREGADO:
         # La vigente: una CORRECCION la deshace aunque se registre después. El envío quedó entregado con el
         # último de sus bultos.
         de_envio = EnvioIndicadores(h.envio_id, h.cuenta_id, None, None, ps)
         _, entregas = tramos_y_entregas(de_envio, quienes)
         entrega = max((e.hecho_en for e in entregas), default=None)
+        propia = max((e.propia_en for e in entregas if e.propia_en is not None), default=None)
         con_hoja = any(e.con_hoja for e in entregas)
 
     def al_cierre(hasta: datetime) -> tuple[bool, bool]:
@@ -273,7 +274,16 @@ def _envio(h: Historia, ps: tuple[Paso, ...], quienes: Identidades, cierre: date
     pendiente, excluido = al_cierre(cierre)
     anterior, _ = al_cierre(cierre - timedelta(days=1))
     return EnvioPlataforma(
-        h.envio_id, estado, _llegada(h), entrega, con_hoja, pendiente, anterior, excluido, error=None
+        h.envio_id,
+        estado,
+        _llegada(h),
+        entrega,
+        con_hoja,
+        pendiente,
+        anterior,
+        excluido,
+        error=None,
+        entrega_propia=propia,
     )
 
 

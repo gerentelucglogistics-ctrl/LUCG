@@ -71,6 +71,8 @@ La fase 4.4 debe estar promovida a prod: la migración `0033` crea allí el rol 
 - **Cómo:** `age-keygen -o llave-respaldo-lucg.txt`. El comando imprime la llave **pública** (`age1...`). La privada es el
   archivo: guardarla fuera de línea, en un gestor de contraseñas, **con una copia impresa**, y borrar el archivo del equipo.
   La privada **nunca** va a GitHub, Railway, Supabase, B2 ni al repositorio.
+  Las dos llaves tienen que ser **del mismo tipo**: las dos públicas empiezan por `age1pq` o ninguna. `age` no deja mezclarlas y
+  la copia fallaría. Lo más fácil es que las dos personas usen la misma versión (`age --version`).
 - **Resultado:** dos llaves públicas. Cualquiera de las dos privadas abre las copias por separado.
 
 ## 4. Contraseña del rol y clave de Storage, en prod

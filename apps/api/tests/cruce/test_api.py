@@ -18,6 +18,7 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app.jobs import worker
+from app.modules.cruce.medicion import guardar_logro
 from app.modules.liquidacion.repartidores import hoy_bogota
 from tests.cruce.test_consulta import (
     BASE,
@@ -364,6 +365,97 @@ def test_cambiar_el_inicio_exige_motivo_y_quedan_las_dos_filas(
     assert cola.jobs == {}
 
 
+@pytest.mark.parametrize("rol", ["coordinador", "superadministrador"])
+def test_cambiar_el_inicio_no_deja_atras_un_error_de_la_plataforma(
+    escribir: Escribir, sesion_lucg: Session, cuenta_imile: uuid.UUID, rol: str
+) -> None:
+    s, c = sesion_lucg, cuenta_imile
+    inicio(s, c, hace(10))
+    m = medicion(s, c, hace(10), "POR_EXPLICAR", diferencias=[LLEGADA])
+    causa(s, c, hace(10), m, LLEGADA, "ERROR_PLATAFORMA")
+    for n in range(9, -1, -1):
+        medicion(s, c, hace(n))
+    adelante = {"dia": hace(9).isoformat(), "motivo": MOTIVO}
+
+    r = escribir("/inicio", adelante, rol=rol, estado=409)
+    assert (r["title"], r["extra"]) == ("INICIO_SALTA_ERROR", {"campo": "dia"})
+    # Tampoco en dos pasos, ni recién corregido: los días de en medio no suman (D-08).
+    escribir("/inicio", {"dia": hace(11).isoformat(), "motivo": MOTIVO}, rol=rol)
+    escribir("/inicio", adelante, rol=rol, estado=409)
+    escribir(f"/dias/{hace(10)}/error-corregido", {"nota": NOTA}, rol="superadministrador")
+    escribir("/inicio", adelante, rol=rol, estado=409)
+
+    assert [d for d, _ in inicios(s, c)] == [hace(10), hace(11)]
+    assert logrado(s, c) is None
+
+
+def test_un_error_anotado_despues_de_mover_el_inicio_tambien_cuenta(
+    escribir: Escribir, leer: Leer, sesion_lucg: Session, cuenta_imile: uuid.UUID
+) -> None:
+    s, c = sesion_lucg, cuenta_imile
+    inicio(s, c, hace(10))
+    m = medicion(s, c, hace(10), "POR_EXPLICAR", diferencias=[LLEGADA])
+    for n in range(9, 0, -1):
+        medicion(s, c, hace(n))
+    escribir("/inicio", {"dia": hace(9).isoformat(), "motivo": MOTIVO})
+    assert leer("/avance")["numero"] == 9
+
+    escribir(f"/dias/{hace(10)}/causas", anotacion(m, causa="ERROR_PLATAFORMA"))
+    medicion(s, c, hace(0))
+    guardar_logro(s, c, midiendo=True)
+
+    a = leer("/avance")
+    assert (a["situacion"], a["numero"], a["aviso"]["tipo"]) == ("EN_CURSO", 0, "ERROR_PLATAFORMA")
+    assert logrado(s, c) is None
+
+
+def test_un_inicio_mal_escrito_se_puede_devolver_aunque_el_piloto_tenga_un_error(
+    escribir: Escribir, sesion_lucg: Session, cuenta_imile: uuid.UUID
+) -> None:
+    s, c = sesion_lucg, cuenta_imile
+    piloto = medicion(s, c, hace(8), "POR_EXPLICAR", diferencias=[LLEGADA])
+    causa(s, c, hace(8), piloto, LLEGADA, "ERROR_PLATAFORMA")
+
+    escribir("/inicio", {"dia": hace(5).isoformat()})
+    escribir("/inicio", {"dia": hace(9).isoformat(), "motivo": MOTIVO})
+    escribir("/inicio", {"dia": hace(5).isoformat(), "motivo": MOTIVO})
+
+    assert sorted(d for d, _ in inicios(s, c)) == [hace(9), hace(5), hace(5)]
+
+
+def test_un_error_corregido_antes_o_del_piloto_deja_cambiar_el_inicio(
+    escribir: Escribir, sesion_lucg: Session, cuenta_imile: uuid.UUID
+) -> None:
+    s, c = sesion_lucg, cuenta_imile
+    piloto = medicion(s, c, hace(9), "POR_EXPLICAR", diferencias=[LLEGADA])
+    causa(s, c, hace(9), piloto, LLEGADA, "ERROR_PLATAFORMA")
+    inicio(s, c, hace(8))
+    m = medicion(s, c, hace(7), "POR_EXPLICAR", diferencias=[LLEGADA])
+    # El error y su corrección, con la hora de entonces: las dos tablas son de solo agregar.
+    s.execute(
+        text(
+            "insert into app.cruce_causas (cuenta_id, dia, guia, concepto, situacion, causa, nota,"
+            " medicion_id, actor_id, registrado_en) select cuenta_id, :d, guia, concepto, situacion, causa,"
+            " nota, :m, actor_id, now() - interval '6 days' from app.cruce_causas where cuenta_id = :c"
+        ),
+        {"c": c, "d": hace(7), "m": m},
+    )
+    s.execute(
+        text(
+            "insert into app.cruce_errores_corregidos (cuenta_id, dia, nota, actor_id, corregido_en)"
+            " select cuenta_id, :d, nota, actor_id, now() - interval '5 days' from app.cruce_causas"
+            " where cuenta_id = :c and dia = :d"
+        ),
+        {"c": c, "d": hace(7)},
+    )
+    corregido = hoy_bogota() - timedelta(days=5)
+
+    escribir("/inicio", {"dia": corregido.isoformat(), "motivo": MOTIVO}, estado=409)
+    escribir("/inicio", {"dia": (corregido + timedelta(days=1)).isoformat(), "motivo": MOTIVO})
+
+    assert [d for d, _ in inicios(s, c)] == [hace(8), corregido + timedelta(days=1)]
+
+
 @pytest.mark.parametrize(
     ("dia", "codigo"),
     [(hoy_bogota() + timedelta(days=1), "FECHA_FUTURA"), ("0001-01-01", "FECHA_ANTERIOR")],
@@ -444,6 +536,34 @@ def test_al_completar_los_diez_se_guarda_el_logro(
         escribir("/inicio", {"dia": hace(9).isoformat()})
 
     assert logrado(s, c) == DIA
+
+
+@pytest.mark.parametrize(
+    ("en_cola", "estado", "guarda"),
+    [(7, "todo", False), (7, "doing", False), (11, "todo", True), (7, "succeeded", True)],
+)
+def test_el_logro_espera_a_los_dias_que_faltan_por_volver_a_medir(
+    escribir: Escribir, sesion_lucg: Session, cuenta_imile: uuid.UUID, en_cola: int, estado: str, guarda: bool
+) -> None:
+    s, c = sesion_lucg, cuenta_imile
+    for n in range(9, -1, -1):
+        medicion(s, c, hace(n))
+    dia = hace(en_cola)
+    s.execute(
+        text(
+            "insert into public.procrastinate_jobs (queue_name, task_name, lock, queueing_lock, args, status)"
+            " values ('default', 'medir_cruce', :l, :q, cast(:a as jsonb),"
+            " cast(:e as public.procrastinate_job_status))"
+        ),
+        {"l": f"cruce:{c}", "q": f"cruce:{c}:{dia}", "a": json.dumps({"dia": dia.isoformat()}), "e": estado},
+    )
+
+    escribir("/inicio", {"dia": hace(9).isoformat()})
+    assert (logrado(s, c) is not None) is guarda
+
+    # El trabajo que está midiendo no se espera a sí mismo.
+    guardar_logro(s, c, midiendo=True)
+    assert (logrado(s, c) is not None) is (guarda or estado == "doing")
 
 
 def test_cada_escritura_se_audita_sin_el_texto_de_las_notas(

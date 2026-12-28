@@ -35,7 +35,8 @@ Levanta una base de Supabase aparte en el equipo, restaura la copia más recient
    claves locales por defecto, y la copia trae datos de personas. Crear una red de Docker atada a `127.0.0.1` no lo evita.
    **Apagar el Wi-Fi y desconectar el cable.** Si no se puede, hacerlo solo en una red de confianza.
 4. En una terminal limpia (sin `.env.dev` ni otras variables con direcciones remotas: el script sale con 3), exportar **solo**
-   `E2E_USER_ADMIN` y `E2E_PASS_ADMIN`, de un usuario **que esté en la copia** (solo se usa contra la base del equipo):
+   `E2E_USER_ADMIN` y `E2E_PASS_ADMIN`, de un coordinador o superadministrador **que esté en la copia** (solo se usa contra
+   la base del equipo):
 
    ```bash
    read -r E2E_USER_ADMIN; read -rs E2E_PASS_ADMIN; export E2E_USER_ADMIN E2E_PASS_ADMIN
@@ -58,7 +59,8 @@ Levanta una base de Supabase aparte en el equipo, restaura la copia más recient
 | 3 | Destino no permitido: hay una dirección remota o la palabra «prod» en un argumento o una variable |
 
 Comprueba filas por tabla, última migración, el permiso de `lucg_api` sobre `app`, el trigger `t_sincronizar_usuario`, RLS,
-archivos (cantidad y tamaño), el ingreso, que un usuario nuevo quede en `app.usuarios` y que la API lea.
+archivos (cantidad y tamaño), el ingreso, que un usuario nuevo quede en `app.usuarios` y que la API lea, incluido el cruce
+diario.
 
 Si falla un paso, sale `FALLÓ paso <nombre>` y, si fue de SQL, `código de Postgres: <código de cinco caracteres>`. El
 mensaje de Postgres no se muestra porque trae filas. Si el paso es `auth` con `42703` o `42P01`, lo probable es que el
@@ -190,13 +192,14 @@ con `restaurar-ensayo.sh`. Se anota en la tabla, sin contenido.
 | Fecha | Quién | Copia | Resultado | La siguiente, a más tardar |
 |-------|-------|-------|-----------|----------------------------|
 | 2026-12-27 | agente (plan 04.4-12) | Local, de prueba | Todo en ok con las dos llaves de prueba | La primera con una copia de prod, antes del piloto; luego cada tres meses |
+| 2026-12-27 | agente (plan 04.4-28) | Dev | Todo en ok con las dos llaves de prueba | Igual que la anterior |
 
 ## Tiempos medidos
 
 | Copia | Fecha | Tiempo total | Tamaño | Notas |
 |-------|-------|--------------|--------|-------|
 | Local | 2026-12-27 | 27 s | 83 tablas, 443 archivos | En una Mac, con el script |
-| Dev | La llena el plan 04.4-28 | | | |
+| Dev | 2026-12-27 | 32 s | 82 tablas, 921 archivos (56 MB) | En una Mac, con el script. Solo la base: 17 s. Hacer la copia tardó 6 min 14 s |
 | Prod | Por medir | | | Antes del piloto |
 
 El tiempo de una restauración real no se ha medido: los pasos manuales tardan bastante más que el script.

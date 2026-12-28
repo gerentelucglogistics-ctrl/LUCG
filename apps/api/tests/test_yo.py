@@ -13,7 +13,10 @@ def _jwks(jwks_falso: Callable[..., None]) -> None:
 
 
 def test_yo_aplica_contexto(
-    client: TestClient, emitir_token: Callable[..., str], usuario_confirmado: Callable[..., uuid.UUID]
+    client: TestClient,
+    emitir_token: Callable[..., str],
+    usuario_confirmado: Callable[..., uuid.UUID],
+    engine_admin: Engine,
 ) -> None:
     usuario = usuario_confirmado(["superadministrador"])
     token = emitir_token(sub=str(usuario))
@@ -21,6 +24,9 @@ def test_yo_aplica_contexto(
     assert r.status_code == 200
     cuerpo = r.json()
     permisos = cuerpo.pop("permisos")
+    with Session(engine_admin) as s:
+        nombre = s.execute(text("select nombre from app.usuarios where id = :i"), {"i": usuario}).scalar_one()
+    assert nombre and cuerpo.pop("nombre") == nombre
     assert cuerpo == {
         "usuario": str(usuario),
         "roles": ["superadministrador"],
@@ -60,3 +66,4 @@ def test_yo_de_consulta_trae_su_cuenta(
         consulta = text("select cuenta_id from app.usuarios where id = :i")
         cuenta = s.execute(consulta, {"i": usuario}).scalar_one()
     assert cuerpo["cuenta_id"] == str(cuenta)
+    assert cuerpo["nombre"]

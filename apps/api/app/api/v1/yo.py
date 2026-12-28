@@ -14,6 +14,7 @@ router = APIRouter(tags=["identidad"])
 
 class YoOut(BaseModel):
     usuario: str
+    nombre: str | None
     roles: list[str]
     rol_db: str
     org_tipo: str | None
@@ -27,9 +28,16 @@ def yo(
     p: Annotated[Principal, Depends(principal_actual)],
     s: SesionDep,
 ) -> YoOut:
-    fila = s.execute(text("select current_user, app.org_tipo(), app.es_interno()")).one()
+    fila = s.execute(
+        text(
+            "select current_user, app.org_tipo(), app.es_interno(),"
+            " (select u.nombre from app.usuarios u where u.id = cast(:id as uuid))"
+        ),
+        {"id": p.user_id},
+    ).one()
     return YoOut(
         usuario=p.user_id,
+        nombre=fila[3],
         roles=p.roles,
         rol_db=fila[0],
         org_tipo=fila[1],

@@ -439,6 +439,8 @@ const TEXTO_ERROR: Record<string, string> = {
   MOTIVO_REQUERIDO: "Escribe el motivo del cambio.",
   FECHA_FUTURA: TEXTOS_DIALOGOS_CRUCE.faltas.diaFuturo,
   FECHA_ANTERIOR: "La fecha es anterior a la permitida.",
+  INICIO_SALTA_ERROR:
+    "Antes de esa fecha hay un error de la plataforma. Elige un día posterior a su corrección; si falta corregirlo, lo marca un superadministrador.",
 };
 
 /** Texto de un fallo al guardar o cargar; `porDefecto` es el «No pudimos…» de cada acción. Un 403 lo da `textoRechazo`. */

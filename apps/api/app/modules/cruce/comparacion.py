@@ -59,6 +59,8 @@ class EnvioPlataforma:
     `llegada` es la de IMILE y `entrega`, la vigente; `estado`, el actual. `excluido`: al cierre estaba
     devuelto, siniestrado o anulado. Con `error` (historia ilegible) solo valen las horas de sus eventos:
     `llegada` y, en `entrega`, la de un evento de entrega de ese día.
+
+    `entrega` es la menor entre la app y IMILE (ADR-032); `entrega_propia`, la hora de la app sin adelantar.
     """
 
     envio_id: uuid.UUID
@@ -70,6 +72,7 @@ class EnvioPlataforma:
     pendiente_anterior: bool
     excluido: bool
     error: str | None
+    entrega_propia: datetime | None = None
 
 
 @dataclass(frozen=True)
@@ -172,7 +175,7 @@ def comparar(
         movido.add(TipoArchivoCruce.LLEGADA)
     if (entregas_plataforma | en_la_app) - archivos.entregas.keys():
         movido.add(TipoArchivoCruce.ENTREGAS)
-    cierre = datetime.combine(dia + timedelta(days=1), time.min, BOGOTA)
+    cierre = _cierre(dia)
     cubierto = cobertura(dia, cierre, archivos, movido)
 
     guias = sorted(
@@ -321,6 +324,11 @@ def _de_la_guia(
             situacion = SituacionCruce.IMILE_ENTREGADA_PLATAFORMA_NO
         elif _dia(envio.entrega) != dia:
             situacion = SituacionCruce.FECHA_DISTINTA
+        elif envio.entrega_propia is not None and envio.entrega_propia >= _cierre(dia):
+            # La app la registró un día después y la plataforma ya la adelantó a la hora de IMILE. Una hora
+            # anterior no es diferencia: un bulto se entregó en la app y otro lo cerró solo IMILE, ese día.
+            situacion = SituacionCruce.FECHA_DISTINTA
+            entrega_propia = _hora(envio.entrega_propia)
         else:
             situacion = None
         if situacion is not None:
@@ -385,6 +393,10 @@ def _orden(d: Diferencia) -> tuple[str, str, str, str, int]:
 
 def _dia(hora: datetime | None) -> date | None:
     return None if hora is None else hora.astimezone(BOGOTA).date()
+
+
+def _cierre(dia: date) -> datetime:
+    return datetime.combine(dia + timedelta(days=1), time.min, BOGOTA)
 
 
 def _hora(hora: datetime | None) -> Valores:
