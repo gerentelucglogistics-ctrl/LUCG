@@ -76,7 +76,7 @@ case "$1" in
       "/*buckets*/"*) echo '{"id":"evidencias","name":"evidencias","public":false}' ;;
       "/*objetos*/"*) cat "$F/objetos" ;;
       "/*restaurados*/"*) cat "$F/subidos" 2>/dev/null ;;
-      "/*cuenta*/"*) echo "${FALSO_CUENTA-00000000-0000-0000-0000-0000000000cc}" ;;
+      "/*cuenta*/"*) [ -z "${FALSO_SIN_TABLA:-}" ] || exit 3; echo "${FALSO_CUENTA-00000000-0000-0000-0000-0000000000cc}" ;;
       "/*usuario*/"*) echo "${FALSO_SINCRONIZA:-1}" ;;
     esac
     exit 0 ;;
@@ -130,7 +130,9 @@ case "$url" in
     for _ in 1 2 3 4 5 6 7 8 9 10; do [ -s "$F/api.entorno" ] && break; sleep 0.2; done
     responder 200 "{\"status\":\"ok\",\"rol_db\":\"${FALSO_ROL:-lucg_api}\"}" ;;
   */api/v1/yo) responder 200 '{"rol_db":"lucg_api"}' ;;
-  */api/v1/cruce/avance\?cuenta_id=00000000-0000-0000-0000-0000000000cc) responder "${FALSO_AVANCE:-200}" '{}' ;;
+  */api/v1/cruce/dias\?cuenta_id=00000000-0000-0000-0000-0000000000cc\&limite=1)
+    if [ -n "${FALSO_SIN_DIAS:-}" ]; then responder 200 '{"total":0,"items":[]}'; fi
+    responder "${FALSO_DIAS:-200}" '{"total":1,"items":[{"dia":"2026-12-26","resultado":"SIN_DIFERENCIAS"}]}' ;;
   *) echo "url inesperada" >> "$F/errores"; exit 1 ;;
 esac
 FALSO
@@ -230,8 +232,14 @@ contenido() { awk -F'\t' -v r="$1" '$1 == r { print $2 }' "$F/contenidos"; }
 
 # ── Lectura del cruce en la API restaurada ────────────────────────────────
 preparar; archivos_base
-correr FALSO_AVANCE=500; caso "la API restaurada no lee el cruce" 1 $?
-dice '^FALLÓ API: /cruce/avance HTTP 500'
+correr FALSO_DIAS=500; caso "la API restaurada no lee el cruce" 1 $?
+dice '^FALLÓ API: /cruce/dias HTTP 500'
+preparar; archivos_base
+correr FALSO_SIN_DIAS=1; caso "la API restaurada no ve los días" 1 $?
+dice '^FALLÓ API: /cruce/dias no ve los días'
+preparar; archivos_base
+correr FALSO_SIN_TABLA=1; caso "la copia no tiene la tabla del cruce" 1 $?
+dice '^FALLÓ API: no se pudo leer app.cruce_mediciones'
 preparar; archivos_base
 correr FALSO_CUENTA=; caso "copia sin días del cruce" 0 $?
 dice '^ok API: cruce sin días medidos'
@@ -251,7 +259,7 @@ dice '^ok ingreso'
 dice '^ok usuario nuevo'
 dice '^ok API: /health'
 dice '^ok API: /yo'
-dice '^ok API: /cruce/avance'
+dice '^ok API: /cruce/dias'
 dice '^paso base: [0-9]+ s'
 dice '^Tiempo total: [0-9]+ s$'
 espera "gana el último paquete" uno-version-final "$(contenido evidencias/a/uno.jpg)"

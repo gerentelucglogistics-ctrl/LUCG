@@ -304,6 +304,9 @@ Tiempo total: 32 s (completa, llave de prueba 1). Solo la base, con la llave de 
 - Filas: 82 tablas y 176.309 filas, iguales a las del volcado. RLS en las 75 tablas de `app`.
 - El permiso de `lucg_api`, el trigger de usuarios, el ingreso, un usuario nuevo, `/health`, `/yo` y `/cruce/avance`: todo en ok en las
   dos corridas. La lectura de `/cruce/avance` se agregó al script, con su prueba.
+- Corrección posterior: la lectura de `/cruce/avance` solo comprobaba la respuesta 200, así que en esas dos corridas no prueba que la
+  API viera los datos del cruce. El script lee ahora `/cruce/dias` y exige al menos un día. Repetido el 2026-12-27 con una copia de la
+  base **local** (solo la base): todo en ok, 17 s. Con una copia de dev no se repitió, porque la copia ya se había borrado.
 - La red no se cortó: el usuario confirmó que era de confianza. La pila se borró sola al terminar, sin contenedores ni volúmenes.
 - El tiempo es el del script. Una restauración real en un proyecto alojado no está ensayada y tarda más.
 

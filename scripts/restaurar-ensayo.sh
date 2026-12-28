@@ -507,14 +507,24 @@ comprobar_api() {
   if [ -f "$TRABAJO/cab.sesion" ]; then
     codigo=$(codigo_de "$TRABAJO/yo.json" -H "@$TRABAJO/cab.sesion" "$API/yo")
     if [ "$codigo" = 200 ]; then ok "API: /yo lee con la sesión del usuario"; else no "API: /yo HTTP $codigo"; fi
-    # Datos del negocio, con RLS: el avance del cruce de una cuenta que ya tenga días medidos.
-    cuenta=$(sql "/*cuenta*/ select cuenta_id from app.cruce_mediciones limit 1" || true)
+    # Datos del negocio, con RLS: los días del cruce de una cuenta que ya tenga alguno medido. Si RLS los tapara, la API
+    # respondería 200 sin días: por eso se exige que venga al menos uno.
+    if ! cuenta=$(sql "/*cuenta*/ select cuenta_id from app.cruce_mediciones limit 1"); then
+      no "API: no se pudo leer app.cruce_mediciones"
+      return 0
+    fi
     if [ -z "$cuenta" ]; then
       ok "API: cruce sin días medidos en la copia, no se lee"
       return 0
     fi
-    codigo=$(codigo_de "$TRABAJO/avance.json" -H "@$TRABAJO/cab.sesion" "$API/cruce/avance?cuenta_id=$cuenta")
-    if [ "$codigo" = 200 ]; then ok "API: /cruce/avance responde"; else no "API: /cruce/avance HTTP $codigo"; fi
+    codigo=$(codigo_de "$TRABAJO/dias.json" -H "@$TRABAJO/cab.sesion" "$API/cruce/dias?cuenta_id=$cuenta&limite=1")
+    if [ "$codigo" != 200 ]; then
+      no "API: /cruce/dias HTTP $codigo"
+    elif [ -n "$(campo dia "$TRABAJO/dias.json")" ]; then
+      ok "API: /cruce/dias lee los días de la copia"
+    else
+      no "API: /cruce/dias no ve los días que hay en la base"
+    fi
   fi
 }
 
