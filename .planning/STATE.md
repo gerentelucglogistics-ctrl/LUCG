@@ -3,13 +3,13 @@ gsd_state_version: "1.0"
 milestone: v1.0
 current_phase: "5.1"
 current_phase_name: Tarifas con historial
-current_plan: 0
-status: ready_to_execute
-stopped_at: "Fase 5.1 planeada (26 planes, 16 olas); siguiente /gsd:execute-phase 5.1 --wave 1"
-last_updated: "2026-12-28T20:34:59.791Z"
+current_plan: 1
+status: executing
+stopped_at: "Fase 5.1 en ejecución: ola 1 (planes 01, 02 y 03)"
+last_updated: "2026-12-28T20:56:32.574Z"
 last_activity: 2026-12-28
-last_activity_desc: Phase 05.1 planning complete — 26 plans ready
-state_head: 19ed87ae229d84d1c0395f54acb07fa1616be5d4
+last_activity_desc: Phase 5.1 execution started
+state_head: 46336b7a5bc295b707169d1a5b8c1630e521e6ce
 progress:
   total_phases: 40
   completed_phases: 28
@@ -738,19 +738,19 @@ luego 3.5.2 y luego 4.1.
 See: .planning/PROJECT.md (updated 2026-11-26)
 
 **Core value:** Nadie en LUCG necesita el chat ni el sistema del aliado para saber dónde está un bulto, quién lo tiene y qué pasó.
-**Current focus:** Phase 5.1 — siguiente; la 4.4 está completa
+**Current focus:** Phase 5.1 — Tarifas con historial
 
 ## Current Position
 
-Phase: 05.1 (Tarifas con historial) — READY TO EXECUTE
-Plan: 0 of 26
+Phase: 5.1 (Tarifas con historial) — EXECUTING
+Plan: 1 of 26
 **Current Phase:** 5.1
 **Current Phase Name:** Tarifas con historial
-**Current Plan:** 0
+**Current Plan:** 1
 **Total Plans in Phase:** 26
-**Status:** Ready to execute
-**Last Activity:** 2026-12-28 — Phase 5.1 planned
-**Last Activity Description:** Phase 05.1 planning complete — 26 plans ready
+**Status:** Executing Phase 5.1
+**Last Activity:** 2026-12-28 — Phase 5.1 execution started
+**Last Activity Description:** Phase 5.1 execution started
 
 Progress: [███████░░░] 70% (28 de 40 fases completas)
 
