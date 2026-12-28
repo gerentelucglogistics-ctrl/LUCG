@@ -3,18 +3,18 @@ gsd_state_version: "1.0"
 milestone: v1.0
 current_phase: "5.1"
 current_phase_name: Tarifas con historial
-current_plan: 1
+current_plan: 26
 status: executing
-stopped_at: "Fase 5.1 en ejecución: ola 1 (planes 01, 02 y 03)"
+stopped_at: "Fase 5.1: ola 1 de 16 completa (planes 01, 02 y 03); siguiente /gsd:execute-phase 5.1 --wave 2"
 last_updated: "2026-12-28T20:56:32.574Z"
 last_activity: 2026-12-28
-last_activity_desc: Phase 5.1 execution started
+last_activity_desc: "Fase 5.1: ola 1 completa, 3 de 26 planes"
 state_head: 46336b7a5bc295b707169d1a5b8c1630e521e6ce
 progress:
   total_phases: 40
   completed_phases: 28
   total_plans: 477
-  completed_plans: 451
+  completed_plans: 454
   percent: 70
 milestone_name: milestone
 ---
@@ -26,7 +26,8 @@ milestone_name: milestone
 **Fase 4.4 (Inventario inicial, capacitación y operación en paralelo) completada en dev y promovida el 2026-12-28**
 (ADR-038 y ADR-039): 30 planes en 17 olas, con las migraciones 0032 (cruce) y 0033 (rol de copias); ciclos en los PR #134 y #135;
 promoción en el #136 (merge `eb70e80`). Prod: run 52258765671, en espera de la aprobación de jaras97 (leído el
-2026-12-28). Sigue la 5.1: planeada el 2026-12-28, 26 planes en 16 olas, sin ejecutar. Las olas se lanzan con `--wave`
+2026-12-28). Sigue la 5.1: planeada el 2026-12-28, 26 planes en 16 olas; ola 1 ejecutada en local
+(migración 0034, ADR-040 y fórmula del precio). Las olas se lanzan con `--wave`
 por el cambio de modelo del ejecutor (ROADMAP, Phase 5.1).
 
 - **H4 no está cumplido.** Pide diez días reales sin diferencias por explicar, y LUCG no tiene fecha de arranque (D-01, D-20).
@@ -52,7 +53,7 @@ Pendientes de personas (no bloquean):
 33 planes en 16 olas, con la migración 0031; ciclos en los PR #130 y #131; promoción en el #132 (merge `b9d6ede3`). Prod: run
 52015081757, success (2026-12-28, con la 0031).
 
-- R53 completo. R51 parcial (sin indemnización, desde 5.1) y R54 parcial (falta el teléfono de coordinación en prod).
+- R53 completo. R51 parcial (sin indemnización hasta tener servicio propio habilitado, D-19 de 5.1) y R54 parcial (falta el teléfono de coordinación en prod).
 - `04.3-VERIFICATION.md` sin huecos (24 de 24) y `04.3-SECURITY.md` con las 69 amenazas cerradas.
 - Trazabilidad en `verificacion.md` de la fase y revisión en `04.3-REVIEW.md`; lo aplazado, en su `deferred-items.md`.
 
@@ -743,22 +744,22 @@ See: .planning/PROJECT.md (updated 2026-11-26)
 ## Current Position
 
 Phase: 5.1 (Tarifas con historial) — EXECUTING
-Plan: 1 of 26
+Plan: 3 of 26 completos (01, 02 y 03); sigue el 26, solo en la ola 2
 **Current Phase:** 5.1
 **Current Phase Name:** Tarifas con historial
-**Current Plan:** 1
+**Current Plan:** 26
 **Total Plans in Phase:** 26
 **Status:** Executing Phase 5.1
-**Last Activity:** 2026-12-28 — Phase 5.1 execution started
-**Last Activity Description:** Phase 5.1 execution started
+**Last Activity:** 2026-12-28 — Fase 5.1, ola 1 completa
+**Last Activity Description:** Fase 5.1: ola 1 completa, 3 de 26 planes
 
 Progress: [███████░░░] 70% (28 de 40 fases completas)
 
 ## Session Continuity
 
 **Last session:** 2026-12-28T19:17:43.282Z
-**Stopped at:** Fase 5.1 con UI-SPEC aprobado; siguiente /gsd:plan-phase 5.1
-**Resume File:** .planning/phases/05.1-tarifas-con-historial/05.1-UI-SPEC.md
+**Stopped at:** Fase 5.1: ola 1 de 16 completa (planes 01, 02 y 03); siguiente /gsd:execute-phase 5.1 --wave 2
+**Resume File:** .planning/phases/05.1-tarifas-con-historial/05.1-26-PLAN.md
 
 ## Performance Metrics
 

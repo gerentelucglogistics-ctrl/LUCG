@@ -1184,9 +1184,9 @@ lee el modelo una sola vez, al empezar: el cambio solo sirve si las olas se lanz
 
 Plans:
 **Wave 1**
-- [ ] 05.1-01-PLAN.md — (ola 1) [BLOCKING] migración 0034: tarifas, precio, historial, peso y cobro único; RLS y tipos
-- [ ] 05.1-02-PLAN.md — (ola 1) ADR-040, enmiendas, términos, permisos y UI-SPEC con D-20 a D-22
-- [ ] 05.1-03-PLAN.md — (ola 1) fórmula del precio y muestra fija de una lista anterior
+- [x] 05.1-01-PLAN.md — (ola 1) [BLOCKING] migración 0034: tarifas, precio, historial, peso y cobro único; RLS y tipos
+- [x] 05.1-02-PLAN.md — (ola 1) ADR-040, enmiendas, términos, permisos y UI-SPEC con D-20 a D-22
+- [x] 05.1-03-PLAN.md — (ola 1) fórmula del precio y muestra fija de una lista anterior
 
 **Wave 2** *(blocked on Wave 1 completion)*
 - [ ] 05.1-26-PLAN.md — (ola 2) medida base de la importación, candados y primera tarifa de una cuenta; sola en su ola
