@@ -109,7 +109,7 @@ test("1. con la hoja ABIERTA, «Iniciar ruta» avisa que la salida no ha llegado
   // WR-03: la copia del teléfono puede ser vieja; el botón avisa y el servidor decide (HOJA_SIN_SALIDA).
   await expect(botonIniciar(page)).toBeEnabled({ timeout: 20_000 });
   await expect(
-    page.getByText("Tu teléfono aún no tiene la salida de bodega. Si ya saliste, inicia igual: se confirma al tener señal.", { exact: true }),
+    page.getByText("Tu teléfono aún no tiene la salida de bodega. Con señal, toca «Actualizar» antes de iniciar. Si ya saliste sin señal, inicia igual.", { exact: true }),
   ).toBeVisible();
   await contexto.setOffline(false);
 });

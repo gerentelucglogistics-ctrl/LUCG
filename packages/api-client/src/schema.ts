@@ -11755,6 +11755,8 @@ export interface components {
         YoOut: {
             /** Usuario */
             usuario: string;
+            /** Nombre */
+            nombre: string | null;
             /** Roles */
             roles: string[];
             /** Rol Db */

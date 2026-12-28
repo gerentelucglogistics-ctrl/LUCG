@@ -169,10 +169,11 @@ export default function Marco() {
           </Boton>
           <img src={logo} alt="LUCG LOGISTICS" className="h-10 w-auto" />
         </div>
-        {/* En un teléfono el nombre de la cuenta se corta antes de ensanchar la página; el usuario sale desde 768 px. */}
+        {/* En un teléfono el nombre de la cuenta se corta antes de ensanchar la página; el usuario sale desde 768 px. La
+            etiqueta va al lado del selector (encima no cabe en los 64 px) y en un teléfono solo la oye el lector. */}
         <div className="flex min-w-0 items-center gap-3">
           {cuentaId && cuentas.data && cuentas.data.length > 1 ? (
-            <div className="min-w-0 [&_button]:w-full [&_button>span:first-child]:truncate">
+            <div className="min-w-0 max-sm:[&_label]:sr-only [&>div]:flex-row [&>div]:items-center [&_button]:w-full [&_button]:min-w-0 [&_button>span:first-child]:truncate">
               <SelectorCuenta
                 cuentas={cuentas.data.map((c) => ({ id: c.id, nombre: c.nombre, contratoVigente: c.contrato_vigente }))}
                 valor={cuentaId}
@@ -185,7 +186,7 @@ export default function Marco() {
               {textoCuenta(cuenta.nombre, cuenta.contrato_vigente)}
             </span>
           ) : null}
-          <span className="hidden text-sm text-ink md:inline">{yo.data?.usuario ?? ""}</span>
+          <span className="hidden max-w-48 truncate text-sm text-ink md:inline">{yo.data?.nombre ?? ""}</span>
           <Boton variante="fantasma" onClick={() => void salir()}>
             Salir
           </Boton>
