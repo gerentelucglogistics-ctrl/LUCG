@@ -73,6 +73,17 @@ class SinErrorPorCorregir(ErrorDominio):
         super().__init__("SIN_ERROR_POR_CORREGIR", "El día no tiene un error de la plataforma sin corregir")
 
 
+class InicioSaltaError(ErrorDominio):
+    """Cambiar el inicio no puede dejar atrás un error de la plataforma (D-08). 409."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            "INICIO_SALTA_ERROR",
+            "Hay un error de la plataforma antes de esa fecha: los diez días empiezan después de corregirlo",
+            extra={"campo": "dia"},
+        )
+
+
 class CausaInvalida(_CampoInvalido):
     def __init__(self) -> None:
         super().__init__("CAUSA_INVALIDA", "Elige una de las causas", "causa")

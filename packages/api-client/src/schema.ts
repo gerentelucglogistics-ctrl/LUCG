@@ -19396,7 +19396,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description CUENTA_SIN_CONECTOR */
+            /** @description INICIO_SALTA_ERROR o CUENTA_SIN_CONECTOR */
             409: {
                 headers: {
                     [name: string]: unknown;

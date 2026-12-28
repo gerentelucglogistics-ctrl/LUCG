@@ -53,6 +53,7 @@ const CAMPO_DE_CODIGO: Record<string, NombreCampo> = {
   MOTIVO_REQUERIDO: "motivo",
   FECHA_FUTURA: "dia",
   FECHA_ANTERIOR: "dia",
+  INICIO_SALTA_ERROR: "dia",
 };
 
 /** `Selector` no tiene texto para el valor vacío: este valor nunca viaja a la API. */

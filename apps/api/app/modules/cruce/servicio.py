@@ -10,7 +10,7 @@ agregar: corregir o cambiar es otra fila. Cada escritura:
 
 import uuid
 from collections.abc import Callable, Collection, Mapping
-from datetime import date
+from datetime import date, timedelta
 from typing import Any
 
 from pydantic import BaseModel
@@ -33,6 +33,7 @@ from app.modules.cruce.errores import (
     DiferenciaNoEncontrada,
     FechaAnterior,
     FechaFutura,
+    InicioSaltaError,
     MotivoRequerido,
     SinErrorPorCorregir,
     SinPermisoCorregirError,
@@ -48,6 +49,7 @@ from app.modules.cruce.esquemas import (
     InicioOut,
 )
 from app.modules.cruce.medicion import dias_para_avance, guardar_logro, por_recontar
+from app.modules.envios.plazos import BOGOTA
 
 #: Antes no había operación. Acota además el calendario que recorren las lecturas desde el inicio.
 FECHA_MINIMA = date(2020, 1, 1)
@@ -248,7 +250,8 @@ def registrar_inicio(
     """El primer día en que todos usan la app; cambiarlo es otra fila con motivo.
 
     Devuelve además los días que hay que volver a medir, también en un reenvío: así repara un encolado
-    perdido. 404 CUENTA_NO_ENCONTRADA; 422 FECHA_FUTURA, FECHA_ANTERIOR o MOTIVO_REQUERIDO.
+    perdido. 404 CUENTA_NO_ENCONTRADA; 409 INICIO_SALTA_ERROR; 422 FECHA_FUTURA, FECHA_ANTERIOR o
+    MOTIVO_REQUERIDO.
     """
 
     def _ejecutar() -> InicioOut:
@@ -259,6 +262,7 @@ def registrar_inicio(
         anterior = vigente.inicio(s, cuenta_id)
         if anterior is not None and datos.motivo is None:
             raise MotivoRequerido()
+        _exigir_sin_saltar_errores(s, cuenta_id, datos.dia)
         actor = uuid.UUID(p.user_id)
         nuevo: uuid.UUID = s.execute(
             _REGISTRAR_INICIO,
@@ -283,6 +287,22 @@ def registrar_inicio(
     cuerpo = {"cuenta_id": cuenta_id}
     salida = _una_vez(s, "cruce.inicio", clave, cuerpo, datos, _ejecutar, InicioOut)
     return salida, [dia for dia, _ in por_recontar(s, cuenta_id)]
+
+
+def _exigir_sin_saltar_errores(s: Session, cuenta_id: uuid.UUID, nuevo: date) -> None:
+    """Un error de la plataforma desde el primer inicio registrado solo queda atrás si se corrigió antes del
+    día `nuevo` (D-08). Se mira desde el primero y no desde el vigente: así dos cambios seguidos tampoco lo
+    saltan. Los errores del piloto, anteriores a todo inicio, no cuentan."""
+    primero = vigente.primer_inicio(s, cuenta_id)
+    if primero is None or nuevo <= primero:
+        return
+    corregidos = vigente.errores_corregidos(s, cuenta_id)
+    for d in dias_para_avance(s, cuenta_id, primero, nuevo - timedelta(days=1)):
+        if d.error_desde is None:
+            continue
+        corregido_en = correccion_vigente(d.error_desde, corregidos.get(d.dia))
+        if corregido_en is None or corregido_en.astimezone(BOGOTA).date() >= nuevo:
+            raise InicioSaltaError()
 
 
 def _una_vez[Salida: BaseModel](

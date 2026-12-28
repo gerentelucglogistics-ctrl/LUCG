@@ -137,7 +137,8 @@ Los pasos van en orden. Cada uno dice **Quién**, **Cómo** y **Resultado**.
 - **Quién:** coordinador.
 - **Cómo:** Consola › IMILE › «Cruce diario», caja «Diez días seguidos» › **«Registrar inicio»**. En «Primer día» va el primer
   día en que **todos** los repartidores usaron la app, no el primer día del piloto. Si se escogió mal, «Cambiar inicio», con
-  el motivo.
+  el motivo. Si desde el inicio hubo un error de la plataforma, la fecha nueva tiene que ser posterior al día en que se
+  corrigió.
 - **Resultado:** la pantalla muestra la fecha de inicio. Los días anteriores salen como «Antes del inicio» y no suman.
 
 ## 9. Rutina diaria

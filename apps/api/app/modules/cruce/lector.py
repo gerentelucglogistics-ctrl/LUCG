@@ -19,6 +19,9 @@ from app.modules.envios.plazos import BOGOTA
 
 #: Filas de datos que se leen de un libro, sumando sus hojas (T-4.4-16).
 MAX_FILAS: Final = 200_000
+#: Filas que se recorren, también las vacías: dos hojas de Excel completas. openpyxl rellena los saltos: un
+#: libro de pocos KB con una celda en la fila 30.000.000 ocuparía el worker (T-4.4-16).
+MAX_RECORRIDAS: Final = 2 * 1_048_576
 
 _EPOCA_EXCEL = datetime(1899, 12, 30)
 # Antes no había archivos que cruzar: una hora anterior es una celda mal leída y estiraría el rango años.
@@ -38,7 +41,7 @@ class LibroIlegible(ValueError):
 
 
 class DemasiadasFilas(ValueError):
-    """El libro supera `MAX_FILAS`."""
+    """El libro supera `MAX_FILAS` o `MAX_RECORRIDAS`."""
 
 
 def leer(datos: bytes) -> ArchivoLeido:
@@ -51,7 +54,7 @@ def leer(datos: bytes) -> ArchivoLeido:
     primera: dict[str, datetime] = {}
     ilegibles: list[FilaIlegible] = []
     dias: set[date] = set()
-    filas = 0
+    filas = recorridas = 0
     limite = datetime.now(BOGOTA) + timedelta(days=1)
     for cabecera, celdas in _hojas(datos):
         propio = _tipo_de(cabecera)
@@ -62,6 +65,9 @@ def leer(datos: bytes) -> ArchivoLeido:
         columna_guia, columna_hora = cabecera.index(nombre_guia), cabecera.index(nombre_hora)
         columna_escaneo = cabecera.index("Scan Type") if tipo is TipoArchivoCruce.LLEGADA else None
         for numero, fila in enumerate(celdas, start=2):
+            recorridas += 1
+            if recorridas > MAX_RECORRIDAS:
+                raise DemasiadasFilas("el libro tiene demasiadas filas vacías")
             if all(v is None or (isinstance(v, str) and not v.strip()) for v in fila):
                 continue
             filas += 1

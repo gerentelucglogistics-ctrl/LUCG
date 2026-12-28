@@ -59,6 +59,8 @@ class EnvioPlataforma:
     `llegada` es la de IMILE y `entrega`, la vigente; `estado`, el actual. `excluido`: al cierre estaba
     devuelto, siniestrado o anulado. Con `error` (historia ilegible) solo valen las horas de sus eventos:
     `llegada` y, en `entrega`, la de un evento de entrega de ese día.
+
+    `entrega` es la menor entre la app y IMILE (ADR-032); `entrega_propia`, la hora de la app sin adelantar.
     """
 
     envio_id: uuid.UUID
@@ -70,6 +72,7 @@ class EnvioPlataforma:
     pendiente_anterior: bool
     excluido: bool
     error: str | None
+    entrega_propia: datetime | None = None
 
 
 @dataclass(frozen=True)
@@ -321,6 +324,10 @@ def _de_la_guia(
             situacion = SituacionCruce.IMILE_ENTREGADA_PLATAFORMA_NO
         elif _dia(envio.entrega) != dia:
             situacion = SituacionCruce.FECHA_DISTINTA
+        elif envio.entrega_propia is not None and _dia(envio.entrega_propia) != dia:
+            # La app la registró otro día y la plataforma ya la adelantó a la hora de IMILE.
+            situacion = SituacionCruce.FECHA_DISTINTA
+            entrega_propia = _hora(envio.entrega_propia)
         else:
             situacion = None
         if situacion is not None:

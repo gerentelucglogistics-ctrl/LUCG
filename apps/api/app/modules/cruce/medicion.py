@@ -105,6 +105,11 @@ _POR_RECONTAR = text(
     " where contenido ->> 'reconteo' = 'PENDIENTE'"
     " and (dia >= :inicio or (contenido ->> 'en_espera')::boolean) order by dia"
 )
+# Solo `todo`: el trabajo que está midiendo es quien pregunta. El candado usa el índice de la cola.
+_POR_MEDIR = text(
+    "select exists (select 1 from public.procrastinate_jobs where lock = :cuenta"
+    " and task_name = 'medir_cruce' and status = 'todo' and cast(args ->> 'dia' as date) >= :inicio)"
+)
 _GUARDAR_LOGRO = text(
     "insert into app.cruce_logros (cuenta_id, completado_el, inicio) values (:cuenta, :completado, :inicio)"
     " on conflict (cuenta_id) do nothing"
@@ -377,13 +382,16 @@ def registrar_logro(s: Session, cuenta_id: uuid.UUID, hasta: date) -> None:
     """Guarda cuándo se completaron los diez días seguidos, si ya pasó y no estaba guardado. No se retira
     (ADR-038 §7).
 
-    Por eso no se guarda mientras un día desde el inicio se vea comparado con el reconteo pendiente: lo
-    guardará su nueva medición.
+    Por eso no se guarda mientras un día desde el inicio se vea comparado con el reconteo pendiente o espere
+    en la cola para medirse: lo guardará su nueva medición.
     """
     inicio = vigente.inicio(s, cuenta_id)
     if inicio is None or s.execute(_LOGRADO, {"cuenta": cuenta_id}).scalar_one():
         return
     if any(resultado != Resultado.EN_ESPERA for _, resultado in por_recontar(s, cuenta_id)):
+        return
+    en_cola = {"cuenta": vigente.llave_cuenta(cuenta_id), "inicio": inicio}
+    if s.execute(_POR_MEDIR, en_cola).scalar_one():
         return
     corregidos = vigente.errores_corregidos(s, cuenta_id)
     dias = dias_para_avance(s, cuenta_id, inicio, hasta)

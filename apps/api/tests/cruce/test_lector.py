@@ -1,9 +1,11 @@
 """Lector propio de los dos archivos de IMILE (fase 4.4, ADR-038 §1)."""
 
 from datetime import date, datetime, timedelta
+from io import BytesIO
 from typing import Any
 
 import pytest
+from openpyxl import Workbook
 
 from app.modules.cruce import lector
 from app.modules.cruce.tipos import FilaIlegible, TipoArchivoCruce
@@ -132,6 +134,22 @@ def test_mas_filas_que_el_tope(monkeypatch: pytest.MonkeyPatch) -> None:
 
     with pytest.raises(lector.DemasiadasFilas):
         lector.leer(libros.entregas([("A", _HORA), ("B", _HORA)], [("C", _HORA)]))
+
+
+def test_un_salto_enorme_de_filas_vacias_tiene_tope(monkeypatch: pytest.MonkeyPatch) -> None:
+    libro = Workbook()
+    hoja = libro.active
+    assert hoja is not None
+    hoja.append(("Waybill No.", "Delivered time"))
+    hoja.cell(row=500, column=1, value="A")
+    hoja.cell(row=500, column=2, value=_HORA)
+    datos = BytesIO()
+    libro.save(datos)
+    assert lector.leer(datos.getvalue()).filas == 1
+
+    monkeypatch.setattr(lector, "MAX_RECORRIDAS", 100)
+    with pytest.raises(lector.DemasiadasFilas):
+        lector.leer(datos.getvalue())
 
 
 @pytest.mark.parametrize(

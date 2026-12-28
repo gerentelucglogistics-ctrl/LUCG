@@ -331,6 +331,27 @@ def test_la_entrega_en_la_app_confirmada_por_imile_cuenta_una_vez_y_es_propia(se
     assert list(propios.vistos) == [guia]
 
 
+def test_la_hora_de_la_app_se_conserva_cuando_imile_adelanta_la_entrega(sesion_lucg: Session) -> None:
+    s = sesion_lucg
+    hoy = hoy_bogota()
+    ayer = hoy - timedelta(days=1)
+    cuenta = crear_cuenta_imile(s)
+    actores: Actores = crear_actores(s)
+    guia, envio = llegada(s, cuenta, hoy - timedelta(days=2))
+    solo_imile, otro = llegada(s, cuenta, hoy - timedelta(days=2))
+    llevar_a_ruta(s, actores, envio)
+    entregar_bulto(s, actores, envio)
+    entrega_imile(s, envio, a_las(ayer, 18))
+    entrega_imile(s, otro, a_las(ayer, 18))
+
+    envios = fuentes.plataforma(s, cuenta, ayer).envios
+
+    assert envios[guia].entrega == envios[solo_imile].entrega == a_las(ayer, 18)
+    propia = envios[guia].entrega_propia
+    assert propia is not None and propia.astimezone(BOGOTA).date() == hoy
+    assert envios[solo_imile].entrega_propia is None
+
+
 def test_una_historia_ilegible_sale_con_su_error_y_sus_horas(sesion_lucg: Session) -> None:
     s = sesion_lucg
     cuenta = crear_cuenta_imile(s)

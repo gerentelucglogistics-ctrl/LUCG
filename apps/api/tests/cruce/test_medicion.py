@@ -359,6 +359,27 @@ def test_la_entrega_en_la_app_que_el_archivo_fecha_al_dia_siguiente(
     assert filas(s, cuenta_imile, manana) == [(guia, "ENTREGAS", "FECHA_DISTINTA")]
 
 
+def test_la_entrega_que_el_archivo_fecha_un_dia_antes_que_la_app(
+    sesion_lucg: Session, cuenta_imile: uuid.UUID, adelantar: None
+) -> None:
+    s = sesion_lucg
+    hoy = hoy_bogota()
+    ayer, antes = hoy - timedelta(days=1), hoy - timedelta(days=2)
+    guia, envio = llegada(s, cuenta_imile, antes)
+    actores = crear_actores(s)
+    llevar_a_ruta(s, actores, envio)
+    entregar_bulto(s, actores, envio)
+    entrega_imile(s, envio, a_las(ayer, 18))
+    cubrir(s, cuenta_imile, TipoArchivoCruce.LLEGADA, [(guia, a_las(antes, 8))], desde=antes, hasta=hoy)
+    cubrir(s, cuenta_imile, TipoArchivoCruce.ENTREGAS, [(guia, a_las(ayer, 18))], desde=antes, hasta=hoy)
+
+    medir(s, cuenta_imile, ayer)
+    medir(s, cuenta_imile, hoy)
+
+    assert filas(s, cuenta_imile, ayer) == [(guia, "ENTREGAS", "FECHA_DISTINTA")]
+    assert (resultado(s, cuenta_imile, hoy), filas(s, cuenta_imile, hoy)) == ("SIN_DIFERENCIAS", [])
+
+
 def _solo(situacion: SituacionCruce) -> Comparacion:
     d = Diferencia("GUIA-X", Concepto.ENTREGAS, situacion, None, None, None, None)
     total = Total(0, 0, 0, 0)

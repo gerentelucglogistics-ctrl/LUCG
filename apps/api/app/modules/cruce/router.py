@@ -191,7 +191,7 @@ def marcar_error_corregido(
     "/inicio",
     response_model=InicioOut,
     operation_id="cruce_registrar_inicio",
-    responses=_errores(e404="CUENTA_NO_ENCONTRADA", e409="CUENTA_SIN_CONECTOR"),
+    responses=_errores(e404="CUENTA_NO_ENCONTRADA", e409="INICIO_SALTA_ERROR o CUENTA_SIN_CONECTOR"),
 )
 def registrar_inicio(
     datos: InicioIn,

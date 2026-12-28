@@ -83,6 +83,7 @@ def envio(
     pendiente_anterior: bool = False,
     excluido: bool = False,
     error: str | None = None,
+    propia: date | None = None,
 ) -> EnvioPlataforma:
     return EnvioPlataforma(
         ENVIO,
@@ -94,6 +95,7 @@ def envio(
         pendiente_anterior,
         excluido,
         error,
+        None if propia is None else a_las(propia, 9),
     )
 
 
@@ -314,6 +316,34 @@ def test_entrega_en_la_app_el_24_y_en_el_archivo_el_25_sale_una_sola_vez() -> No
     assert salen(el_25) == [(G, EN, S.FECHA_DISTINTA)]
     assert el_25.diferencias[0].valor_archivo == [{"hora": a_las(DESPUES).isoformat()}]
     assert el_25.diferencias[0].valor_plataforma == [{"estado": "ENTREGADO", "hora": a_las(D).isoformat()}]
+
+
+def test_entrega_en_el_archivo_el_24_y_en_la_app_el_25_sale_una_sola_vez() -> None:
+    # La plataforma ya adelantó la entrega a la hora de IMILE (ADR-032).
+    cargados = tuple(archivo(t, cargado=a_las(DESPUES + timedelta(days=2))) for t in TipoArchivoCruce)
+    los_archivos = replace(archivos({G: ANTES}, {G: D}), archivos=cargados)
+    el_envio = envio(ANTES, D, pendiente_anterior=True, propia=DESPUES)
+
+    el_24 = comparar(D, los_archivos, plataforma({G: el_envio}), propios())
+    el_25 = comparar(
+        DESPUES,
+        los_archivos,
+        plataforma({G: replace(el_envio, pendiente_anterior=False)}),
+        propios(entregas=[G]),
+    )
+
+    assert salen(el_24) == [(G, EN, S.FECHA_DISTINTA)]
+    assert el_24.diferencias[0].valor_archivo == [{"hora": a_las(D).isoformat()}]
+    assert el_24.diferencias[0].valor_propio == [{"hora": a_las(DESPUES, 9).isoformat()}]
+    assert salen(el_25) == []
+
+
+def test_entrega_en_la_app_y_en_el_archivo_el_mismo_dia_no_es_diferencia() -> None:
+    c = comparar(
+        D, archivos(entregas={G: D}), plataforma({G: envio(entrega=D, propia=D)}), propios(entregas=[G])
+    )
+
+    assert salen(c) == []
 
 
 # --- entregas sin hoja de ruta (D-14) -------------------------------------------------------------------

@@ -58,13 +58,17 @@ class Tramo:
 
 @dataclass(frozen=True)
 class Entrega:
-    """La entrega vigente de un bulto. `con_hoja` False solo en la de IMILE sin tramo (D-11)."""
+    """La entrega vigente de un bulto. `con_hoja` False solo en la de IMILE sin tramo (D-11).
+
+    `propia_en`: la hora con la que se registró en la app, sin adelantar; None si no se hizo en la app.
+    """
 
     bulto_id: uuid.UUID
     envio_id: uuid.UUID
     repartidor_id: uuid.UUID | None
     hecho_en: datetime
     con_hoja: bool
+    propia_en: datetime | None = None
 
 
 class _Libro:
@@ -159,7 +163,9 @@ class _Libro:
         if i is not None:
             self.cerrar(i, p.hecho_en, Cierre.ENTREGA)
             self.entregado[bulto] = i
-        self.entregas[bulto] = Entrega(bulto, self.envio.envio_id, quien, p.hecho_en, con_hoja)
+        en_la_app = e.tipo is TipoEvento.INTENTO_EXITOSO or es_entrega_de_conflicto(e.tipo, e.payload)
+        propia_en = p.hecho_en if en_la_app else None
+        self.entregas[bulto] = Entrega(bulto, self.envio.envio_id, quien, p.hecho_en, con_hoja, propia_en)
 
     def adelantar(self, bulto: uuid.UUID, hora: datetime) -> None:
         """IMILE confirma una entrega hecha en la app: vale la menor de las dos horas, como en el detalle del
