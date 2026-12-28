@@ -234,6 +234,8 @@ Además:
 - Las dos vías de lectura comparten openpyxl: un defecto de la librería no lo vería ninguna.
 - Una entrega de la app que se sincroniza cuando el archivo de IMILE ya la dio por entregada no entra como registro: va a la
   bandeja de conflictos y el cruce no la ve, así que su fecha distinta no sale.
+- Un error de la plataforma puede quedar atrás de dos formas: si es anterior al primer inicio registrado y se vuelve a ese
+  inicio, o si se anota cuando el logro ya se guardó. El runbook `arranque-mvp.md` pide revisarlo antes de marcar H4.
 - Un archivo que nadie cargó solo se nota si bodega o la app se movieron ese día.
 - Una lectura NO_IDENTIFICADO de un conteo no tiene cuenta y queda en el conteo.
 - Un original que Storage no encuentra se vuelve a buscar una vez al día, hasta cinco intentos, y mientras tanto no cubre

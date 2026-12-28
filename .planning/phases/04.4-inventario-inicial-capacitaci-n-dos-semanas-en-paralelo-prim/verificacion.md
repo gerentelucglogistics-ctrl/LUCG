@@ -164,6 +164,20 @@ Pruebas de R6. Los archivos `test_*.py` están en `apps/api/tests/cruce/`; «e2e
 | Respaldo 2: ningún paso partido ni páginas de más | `bash scripts/guias-pdf.sh --comprobar`: las tres guías, sin problemas |
 | Respaldo 3: ningún texto de captura bajo 10 px | El mismo comprobador |
 
+Segunda revisión, 2026-12-28, antes de promover: revisión de código, auditoría de seguridad y verificador, cada uno por su lado
+(`04.4-REVIEW.md`, `04.4-SECURITY.md` y `04.4-VERIFICATION.md`). Encontraron lo siguiente, corregido en `85b6d8cf`, `47baef1e` y
+`b98a6588`:
+
+| Hallazgo | Corrección | Prueba |
+|---|---|---|
+| Cambiar el inicio al día siguiente de un error de la plataforma sin corregir daba los diez días por completos | 409 `INICIO_SALTA_ERROR`, para todos los roles y también en dos pasos. Un error anotado después de mover el inicio deja el avance en cero | `test_cambiar_el_inicio_no_deja_atras_un_error_de_la_plataforma` y `test_un_error_anotado_despues_de_mover_el_inicio_tambien_cuenta` |
+| Una entrega registrada en la app un día después del archivo no salía como diferencia | `FECHA_DISTINTA` en el día del archivo | `test_la_entrega_que_el_archivo_fecha_un_dia_antes_que_la_app` |
+| El logro podía guardarse con días en cola para medirse otra vez | Espera a que no quede ninguno desde el inicio, tampoco midiéndose | `test_el_logro_espera_a_los_dias_que_faltan_por_volver_a_medir` |
+| Un Excel con un salto enorme de filas vacías podía ocupar el worker (T-4.4-16) | Tope de filas recorridas | `test_un_salto_enorme_de_filas_vacias_tiene_tope` |
+| El ensayo de restauración decía «ok» con cero archivos en el volcado | Falla | `restaurar-ensayo.test.sh`, «paquetes sin objetos en el volcado» |
+
+La jornada, el contraste y el ensayo completo de dev se corrieron **antes** de estas correcciones.
+
 ## Suite local
 
 2026-12-27, base local recreada con `just db-reset` (33 migraciones, hasta `20261228000100`) y con los usuarios de prueba
