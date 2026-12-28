@@ -52,7 +52,7 @@ Compuerta: ruta completa sin señal sincronizada sin pérdidas en Android e iPho
 - [x] 4.1 Devoluciones a aliado y a IMILE con acta
 - [x] 4.2 Reporte diario a cuentas; exportación de facturables
 - [x] 4.3 PQR mínimo, tablero operativo con indicadores por repartidor (R53), semáforo de vencimientos, novedad visible a la cuenta (R54)
-- [ ] 4.4 Inventario inicial, capacitación, dos semanas en paralelo, primer PR `dev → main` de la plataforma a prod
+- [x] 4.4 Inventario inicial, capacitación, dos semanas en paralelo, primer PR `dev → main` de la plataforma a prod
 
 Compuerta: diez días de conciliación sin diferencias; MVP en prod.
 
@@ -1082,7 +1082,7 @@ Plans:
 
   Compuerta del hito H4, **sin marcar al cerrar esta fase**: diez días reales de conciliación sin diferencias; MVP en prod. Se cumple con diez días reales (runbook `arranque-mvp.md`). No frena H5 (D-20).
 
-**Plans**: 29/30 planes ejecutados, en 17 olas
+**Plans**: 30/30 planes ejecutados, en 17 olas
 Plans:
 **Wave 1**
 - [x] 04.4-01-PLAN.md — (ola 1) [BLOCKING] migraciones 0032 (cruce) y 0033 (rol de copias), RLS y tipos
@@ -1146,7 +1146,7 @@ Plans:
 - [x] 04.4-29-PLAN.md — (ola 16) ensayo completo en dev, guías seguidas paso a paso y contraste al día siguiente
 
 **Wave 17** *(blocked on Wave 16 completion)*
-- [ ] 04.4-30-PLAN.md — (ola 17) trazabilidad, ciclo 2 y promoción a prod; punto de control condicional
+- [x] 04.4-30-PLAN.md — (ola 17) trazabilidad, ciclo 2 y promoción a prod; punto de control condicional
 
 **Cross-cutting constraints:**
 - Ningún paso se parte entre páginas y ninguna guía pasa de su máximo de páginas

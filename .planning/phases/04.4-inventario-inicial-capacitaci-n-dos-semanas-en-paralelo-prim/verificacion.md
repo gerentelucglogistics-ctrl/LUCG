@@ -176,7 +176,8 @@ Segunda revisión, 2026-12-28, antes de promover: revisión de código, auditor�
 | Un Excel con un salto enorme de filas vacías podía ocupar el worker (T-4.4-16) | Tope de filas recorridas | `test_un_salto_enorme_de_filas_vacias_tiene_tope` |
 | El ensayo de restauración decía «ok» con cero archivos en el volcado | Falla | `restaurar-ensayo.test.sh`, «paquetes sin objetos en el volcado» |
 
-La jornada, el contraste y el ensayo completo de dev se corrieron **antes** de estas correcciones.
+La jornada y el contraste de dev se corrieron **antes** de estas correcciones y no se repitieron. El ensayo completo sí, después
+del ciclo 2 (ver «Cierre»).
 
 ## Suite local
 
@@ -409,8 +410,9 @@ La práctica de dev no tiene recaudo ni intentos agotados.
 **Sin comprobar:** leer un código real con la cámara (se simuló), instalar la app en teléfonos reales (D-15), «Falta el
 reconteo» (no se pudo provocar) y anotar una causa a varias diferencias a la vez (se vio el botón, no se usó).
 
-**Defectos de pantalla encontrados.** Los tres primeros están corregidos en la rama y viajan en el ciclo 2; en dev todavía
-no se han visto corregidos.
+**Defectos de pantalla encontrados.** Los tres primeros se corrigieron en el ciclo 2. Visto en dev el 2026-12-28: la barra de la
+consola con el rol de coordinador, a 360, 768 y 1440 px (nada se sale y aparece el nombre). El texto nuevo de la app está en los
+archivos que sirve dev, pero no se abrió esa pantalla. Que un faltante no baje al teléfono solo tiene prueba automática.
 
 | Defecto | Corrección | Comprobación |
 |---|---|---|
@@ -473,3 +475,16 @@ VISTO_SIN_ARCHIVO: no se ensayó en dev; solo en test_medicion.py, porque en una
 | SC8 ensayo completo, runbook con responsables y promoción | `scripts/compuerta-4-4.sh dev todo` | «Ensayo completo», `arranque-mvp.md` y «Cierre» |
 
 ## Cierre
+
+PR del ciclo 2: #135, fusionado por el bot (`cad69706`). Despliegue a dev 52252060296: todos los trabajos en `success`, también el
+paso «Desplegar copias (Railway)» y las pruebas de Playwright contra dev.
+
+Ensayo completo repetido en dev el 2026-12-28 con ese código: `scripts/compuerta-4-4.sh dev todo`, 44 ok, 0 fallos.
+
+Antes de promover se leyeron los runs «Despliegue a prod»: ninguno en espera. El de la 4.3 (52015081757) lo aprobó jaras97 y terminó
+en `success`. No había PR abiertos hacia `main`.
+
+PR de promoción: #136, fusionado en `main` por `scripts/promover-prod.sh` (`eb70e80`). Lleva las migraciones 0032 (cruce) y 0033 (rol
+de copias). Run 52258765671: en espera de la aprobación de jaras97 al escribir esto; lo aprueba jaras97 en el entorno `prod`.
+
+H4 sigue sin marcar: pide diez días reales de operación.
