@@ -1,19 +1,19 @@
 ---
 gsd_state_version: "1.0"
 milestone: v1.0
-current_phase: "4.4"
-current_phase_name: Inventario inicial, capacitación y operación en paralelo
-current_plan: 30
-status: completed
-stopped_at: "Fase 5.1 con UI-SPEC aprobado; siguiente /gsd:plan-phase 5.1"
-last_updated: "2026-12-28T19:17:44.009Z"
+current_phase: "5.1"
+current_phase_name: Tarifas con historial
+current_plan: 0
+status: ready_to_execute
+stopped_at: "Fase 5.1 planeada (26 planes, 16 olas); siguiente /gsd:execute-phase 5.1 --wave 1"
+last_updated: "2026-12-28T20:34:59.791Z"
 last_activity: 2026-12-28
-last_activity_desc: Phase 4.4 promoted (PR #136)
-state_head: 5842ca93ccdc8fbce5d5774a4a6b9fb7a5310cb3
+last_activity_desc: Phase 05.1 planning complete — 26 plans ready
+state_head: 19ed87ae229d84d1c0395f54acb07fa1616be5d4
 progress:
   total_phases: 40
   completed_phases: 28
-  total_plans: 451
+  total_plans: 477
   completed_plans: 451
   percent: 70
 milestone_name: milestone
@@ -26,7 +26,8 @@ milestone_name: milestone
 **Fase 4.4 (Inventario inicial, capacitación y operación en paralelo) completada en dev y promovida el 2026-12-28**
 (ADR-038 y ADR-039): 30 planes en 17 olas, con las migraciones 0032 (cruce) y 0033 (rol de copias); ciclos en los PR #134 y #135;
 promoción en el #136 (merge `eb70e80`). Prod: run 52258765671, en espera de la aprobación de jaras97 (leído el
-2026-12-28). Sigue la 5.1.
+2026-12-28). Sigue la 5.1: planeada el 2026-12-28, 26 planes en 16 olas, sin ejecutar. Las olas se lanzan con `--wave`
+por el cambio de modelo del ejecutor (ROADMAP, Phase 5.1).
 
 - **H4 no está cumplido.** Pide diez días reales sin diferencias por explicar, y LUCG no tiene fecha de arranque (D-01, D-20).
 - N03 y N07 parciales; N01 sigue pendiente, con el cruce medido en local.
@@ -741,15 +742,15 @@ See: .planning/PROJECT.md (updated 2026-11-26)
 
 ## Current Position
 
-Phase: 4.4 (Inventario inicial, capacitación y operación en paralelo) — COMPLETE
-Plan: 30 of 30
-**Current Phase:** 4.4
-**Current Phase Name:** Inventario inicial, capacitación y operación en paralelo
-**Current Plan:** 30
-**Total Plans in Phase:** 30
-**Status:** Phase 4.4 complete
-**Last Activity:** 2026-12-28 — Phase 4.4 promoted (PR #136)
-**Last Activity Description:** Phase 4.4 promoted (PR #136)
+Phase: 05.1 (Tarifas con historial) — READY TO EXECUTE
+Plan: 0 of 26
+**Current Phase:** 5.1
+**Current Phase Name:** Tarifas con historial
+**Current Plan:** 0
+**Total Plans in Phase:** 26
+**Status:** Ready to execute
+**Last Activity:** 2026-12-28 — Phase 5.1 planned
+**Last Activity Description:** Phase 05.1 planning complete — 26 plans ready
 
 Progress: [███████░░░] 70% (28 de 40 fases completas)
 

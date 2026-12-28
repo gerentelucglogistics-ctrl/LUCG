@@ -1155,14 +1155,93 @@ Plans:
 ### Phase 5.1: Tarifas con historial
 
 **Hito**: H5 Portal y clientes directos
-**Goal**: Tarifas con historial
+**Goal**: LUCG cobra a cada cuenta con su propia tarifa: cada envío guarda su precio y con qué regla se calculó, un cambio de tarifa rige hacia adelante sin tocar lo cobrado y la lista de facturables sale con valores
 **Depends on**: Phase 4.4
-**Requirements**: TBD (hito H5: R60–R66)
+**Requirements**: R60 (servicio: solo última milla; el origen y las demás modalidades, en 5.3). R61 a R66 son de otras fases de H5
 **Success Criteria** (what must be TRUE):
 
-  1. TBD en /gsd:discuss-phase 5.1. Compuerta del hito H5: un cliente directo opera un mes sin ayuda.
+  1. El superadministrador crea la tarifa de una cuenta y la general, con excepciones por destino; la primera puede empezar hoy, las siguientes desde mañana, y dos vigencias nunca se traslapan (D-01 a D-05, D-08).
+  2. Cada envío aceptado guarda su precio con desglose, según la tarifa vigente el día de aceptación; un aliado sin tarifa propia queda «sin tarifa» y se opera igual; IMILE sin llegada usa la fecha de entrega, provisional (D-05 a D-07, D-12, D-21).
+  3. El peso se declara en «Nuevo envío» y en la plantilla, y bodega lo corrige sin ver precios; el recálculo queda en el historial y el kilo empezado se cobra completo (D-10, D-11, D-18).
+  4. Corregir una tarifa muestra antes cuántos envíos cambian, exige motivo y no toca ninguno en una lista confirmada (D-09).
+  5. El coordinador ve las tarifas y asigna una, con motivo, a envíos sin tarifa, uno o varios; sin municipio se cobra el precio de todos los destinos si no hay excepciones (D-12, D-16, D-22).
+  6. La lista de facturables muestra valor por envío, total antes de impuestos y avisos, en pantalla y en Excel; las confirmadas antes no cambian (D-15, D-17).
+  7. La devolución se cobra solo si la tarifa trae ese valor, la entrega parcial paga el precio completo y ningún envío se cobra en dos listas (D-13, D-20).
+  8. Bodega, repartidor y roles externos no reciben precios en ninguna respuesta de la API (D-16).
 
-**Plans**: TBD
+  Sin recargos por valor declarado ni recaudo (D-14). La indemnización espera el servicio propio habilitado (D-19). Compuerta del hito H5, **sin marcar al cerrar esta fase**: un cliente directo opera un mes sin ayuda.
+
+**Plans**: 26 planes en 16 olas
+
+**Modelo del ejecutor (paso del orquestador, antes de lanzar cada tramo).** CLAUDE.md pide opus mientras se toca `envios`. `execute-phase`
+lee el modelo una sola vez, al empezar: el cambio solo sirve si las olas se lanzan por separado con `--wave`.
+
+1. Olas 1 y 2 con `sonnet`: `/gsd:execute-phase 5.1 --wave 1` y `--wave 2`.
+2. **Antes de la ola 3:** `model_overrides.gsd-executor` en `opus` en `.planning/config.json`, con su commit.
+3. Olas 3 a 7 con `opus`, cada una con su `--wave`. Cubren el gancho en `envios` (04), la llegada y la tarea que completa (05), el
+   peso (07 y 09), los candados al confirmar (13) y el último plan que puede tocar el gancho (11).
+4. **Después de la ola 7:** devolverlo a `sonnet`, con su commit. El resto, con `/gsd:execute-phase 5.1`.
+
+Plans:
+**Wave 1**
+- [ ] 05.1-01-PLAN.md — (ola 1) [BLOCKING] migración 0034: tarifas, precio, historial, peso y cobro único; RLS y tipos
+- [ ] 05.1-02-PLAN.md — (ola 1) ADR-040, enmiendas, términos, permisos y UI-SPEC con D-20 a D-22
+- [ ] 05.1-03-PLAN.md — (ola 1) fórmula del precio y muestra fija de una lista anterior
+
+**Wave 2** *(blocked on Wave 1 completion)*
+- [ ] 05.1-26-PLAN.md — (ola 2) medida base de la importación, candados y primera tarifa de una cuenta; sola en su ola
+
+**Wave 3** *(blocked on Wave 2 completion)*
+*Orquestador: `gsd-executor` en `opus` antes de lanzar esta ola.*
+- [ ] 05.1-04-PLAN.md — (ola 3) tajada trazadora: de la tarifa de una cuenta al precio visible en el envío
+
+**Wave 4** *(blocked on Wave 3 completion)*
+- [ ] 05.1-05-PLAN.md — (ola 4) precio de los aliados, llegada tardía, zona y tarea que completa lo que falte
+- [ ] 05.1-06-PLAN.md — (ola 4) cadena de vigencias, tarifa general y situación de la cuenta
+- [ ] 05.1-07-PLAN.md — (ola 4) peso en «Nuevo envío» y en la plantilla
+
+**Wave 5** *(blocked on Wave 4 completion)*
+- [ ] 05.1-08-PLAN.md — (ola 5) corrección de una tarifa con efecto previo, motivo y huella
+- [ ] 05.1-09-PLAN.md — (ola 5) corregir el peso y detalle completo del precio
+- [ ] 05.1-10-PLAN.md — (ola 5) facturables con valores: contenido versión 2, lista de envíos y Excel
+
+**Wave 6** *(blocked on Wave 5 completion)*
+- [ ] 05.1-12-PLAN.md — (ola 6) precios por resolver y asignación de tarifa, uno o en lote
+- [ ] 05.1-13-PLAN.md — (ola 6) confirmar facturables con valores, avisos y cobro único
+
+**Wave 7** *(blocked on Wave 6 completion)*
+- [ ] 05.1-11-PLAN.md — (ola 7) medición de la importación y de una corrección grande; decisión S-8; sola en su ola
+
+**Wave 8** *(blocked on Wave 7 completion)*
+*Orquestador: `gsd-executor` de vuelta en `sonnet` antes de lanzar esta ola.*
+- [ ] 05.1-14-PLAN.md — (ola 8) S-8 cerrado: recálculo en el worker solo si la medición lo pide
+
+**Wave 9** *(blocked on Wave 8 completion)*
+- [ ] 05.1-15-PLAN.md — (ola 9) precio oculto por rol, entradas extremas y contrato de API sin tarifa general
+- [ ] 05.1-16-PLAN.md — (ola 9) siete carreras de concurrencia
+
+**Wave 10** *(blocked on Wave 9 completion)*
+- [ ] 05.1-17-PLAN.md — (ola 10) formato, textos y consultas de la consola
+
+**Wave 11** *(blocked on Wave 10 completion)*
+- [ ] 05.1-18-PLAN.md — (ola 11) pestaña «Tarifas», «Tarifa general» y detalle
+- [ ] 05.1-20-PLAN.md — (ola 11) precio y peso en el envío y en «Clasificar»
+- [ ] 05.1-21-PLAN.md — (ola 11) pantalla de facturables con valores y peso en la captura
+
+**Wave 12** *(blocked on Wave 11 completion)*
+- [ ] 05.1-19-PLAN.md — (ola 12) formulario de tarifa, revisión y corrección
+
+**Wave 13** *(blocked on Wave 12 completion)*
+- [ ] 05.1-22-PLAN.md — (ola 13) pantalla «Precios por resolver»
+
+**Wave 14** *(blocked on Wave 13 completion)*
+- [ ] 05.1-23-PLAN.md — (ola 14) prueba de punta a punta y respaldos de la interfaz
+
+**Wave 15** *(blocked on Wave 14 completion)*
+- [ ] 05.1-24-PLAN.md — (ola 15) revisión final, suite desde cero y ciclo 1 en dev
+
+**Wave 16** *(blocked on Wave 15 completion)*
+- [ ] 05.1-25-PLAN.md — (ola 16) comprobaciones en dev, trazabilidad, ciclo 2 y promoción a prod; punto de control condicional
 
 ### Phase 5.2: Portal transaccional y de aliados
 
