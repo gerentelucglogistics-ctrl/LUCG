@@ -179,8 +179,8 @@ Los pasos van en orden. Cada uno dice **Quién**, **Cómo** y **Resultado**.
   marcar la compuerta H4 en `.planning/ROADMAP.md`. **Solo con diez días reales de operación en prod**: ni la práctica ni los
   ensayos cuentan.
 - **Antes de marcar:** en «Cruce diario», abrir cada día «Antes del inicio» que no sea del piloto; la lista sola no muestra un error
-  cuya diferencia ya desapareció. Si alguno está «Por explicar» o tiene un error de la plataforma, preguntar por qué se dejó atrás y si el inicio se cambió. La plataforma no lo impide en dos casos:
-  volver a la primera fecha registrada, y anotar el error cuando los diez días ya estaban completos.
+  cuya diferencia ya desapareció. Si alguno está «Por explicar» o tiene un error de la plataforma, preguntar
+  por qué se dejó atrás y si el inicio se cambió. La plataforma no lo impide en dos casos: volver a la primera fecha registrada, y anotar el error cuando los diez días ya estaban completos.
 - **Resultado:** H4 marcado con su fecha.
 
 ## Propuestas por confirmar con LUCG
