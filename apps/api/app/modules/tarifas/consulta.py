@@ -35,6 +35,7 @@ from app.modules.tarifas.esquemas import (
     TarifaDetalleOut,
     TarifaResumenOut,
 )
+from app.modules.tarifas.precios import CONGELADO
 from app.modules.tarifas.vigencia import fecha_minima
 
 _CUENTA = text("select tipo::text from app.cuentas where id = :c")
@@ -82,10 +83,9 @@ _HAY_GENERAL = text(
 )
 # Sin los anulados ni los que ya no pueden cambiar de precio (ADR-040 §7): no hay nada que resolver en ellos.
 _SIN_TARIFA = text(
-    "select count(*) from app.precios_envio p join app.envios e on e.id = p.envio_id"
+    "select count(*) from app.precios_envio p join app.envios e on e.id = p.envio_id"  # noqa: S608 (constantes)
     " where p.cuenta_id = :c and p.situacion_precio = 'SIN_TARIFA' and e.estado_operativo <> 'ANULADO'"
-    " and not exists (select 1 from app.lista_facturable_envios l where l.envio_id = p.envio_id"
-    "   and (l.cobrado or (l.clase = 'DEVUELTO' and e.estado_operativo = 'DEVUELTO_REMITENTE')))"
+    f" and not {CONGELADO}"
 )
 _USAN_LA_GENERAL = text(
     "select count(*) from app.cuentas c where c.tipo <> 'ALIADO' and c.estado = 'ACTIVA'"

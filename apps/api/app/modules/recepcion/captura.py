@@ -30,7 +30,7 @@ import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Literal
+from typing import Any, Literal
 
 from sqlalchemy import RowMapping, text
 from sqlalchemy.orm import Session
@@ -270,6 +270,15 @@ def leer_captura(s: Session, envio_id: uuid.UUID) -> CapturaOut:
     )
 
 
+def _cuerpo(datos: DatosCapturaIn) -> dict[str, Any]:
+    """Lo que se compara al reenviar la misma clave. Sin peso, igual que antes de que existiera el campo: una
+    captura enviada a la API anterior se reconoce durante un despliegue."""
+    cuerpo = datos.model_dump(mode="json", exclude={"hora_dispositivo"})
+    if datos.peso is None:
+        del cuerpo["peso"]
+    return cuerpo
+
+
 def _idempotente(
     s: Session, *, clave: str | None, cuerpo: dict[str, object], ejecutar: Callable[[], CapturaOut]
 ) -> CapturaOut:
@@ -317,8 +326,7 @@ def capturar(
         )
         return leer_captura(s, envio_id)
 
-    cuerpo = datos.model_dump(mode="json", exclude={"hora_dispositivo"})
-    return _idempotente(s, clave=clave, cuerpo=cuerpo, ejecutar=ejecutar)
+    return _idempotente(s, clave=clave, cuerpo=_cuerpo(datos), ejecutar=ejecutar)
 
 
 _NOVEDAD = text(
@@ -389,6 +397,6 @@ def capturar_sobrante(
     cuerpo = {
         "relacion_id": str(relacion_id),
         "novedad_id": str(novedad_id),
-        **datos.model_dump(mode="json", exclude={"hora_dispositivo"}),
+        **_cuerpo(datos),
     }
     return _idempotente(s, clave=clave, cuerpo=cuerpo, ejecutar=ejecutar)

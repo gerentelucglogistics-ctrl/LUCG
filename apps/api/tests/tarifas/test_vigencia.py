@@ -23,6 +23,7 @@ from tests.envios.conftest import Actores
 from tests.fabricas import CONTEXTO_COORDINADOR, crear_cuenta, crear_tarifa_cuenta, crear_usuario
 from tests.fabricas_bodega import APARTADO, crear_zona
 from tests.inventario.conftest import error_dominio
+from tests.tarifas.test_precios import corregir, en_lista
 from tests.tarifas.test_recorrido import _crear as crear_envio
 from tests.tarifas.test_recorrido import _fila as precio_guardado
 from tests.tarifas.test_recorrido import _historial as historial
@@ -59,9 +60,18 @@ class Tarifas:
             self.s, self.cuenta, _datos(desde, **datos), hoy=hoy_bogota(), actor_id=self.actor
         )
 
-    def editar(self, tarifa: uuid.UUID, desde: int, **datos: Any) -> uuid.UUID:
+    def editar(self, tarifa: uuid.UUID, desde: int, *, vista: int | None = None, **datos: Any) -> uuid.UUID:
+        """Sin `vista`, quien edita vio la revisión actual."""
+        if vista is None:
+            actual = text("select revision_actual from app.tarifas_cuenta where id = :t")
+            vista = self.s.execute(actual, {"t": tarifa}).scalar_one_or_none() or 1
         return vigencia.editar_programada(
-            self.s, tarifa, _datos(desde, **datos), hoy=hoy_bogota(), actor_id=self.actor
+            self.s,
+            tarifa,
+            _datos(desde, **datos),
+            revision_vista=vista,
+            hoy=hoy_bogota(),
+            actor_id=self.actor,
         )
 
     def cadena(self) -> Cadena:
@@ -204,6 +214,31 @@ def test_mientras_un_alta_no_termina_la_otra_recibe_409(
     assert tarifas.cadena() == [(0, None)]
 
 
+def test_dos_altas_a_la_vez_de_la_misma_cuenta(engine_lucg: Engine, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Con transacciones reales: deja una cuenta y su tarifa ficticias en la base local."""
+    monkeypatch.setattr(precios, "ESPERA_MAXIMA_S", 0.0)
+    with Session(engine_lucg) as primera, Session(engine_lucg) as segunda:
+        primera.execute(text("select app.set_contexto(:t, :o, :r)"), CONTEXTO_COORDINADOR)
+        actor = crear_usuario(primera, ["superadministrador"])
+        cuenta = crear_cuenta(primera, tipo="DIRECTO")
+        primera.commit()
+
+        def alta(s: Session) -> None:
+            s.execute(text("select app.set_contexto(:t, :o, :r)"), CONTEXTO_COORDINADOR)
+            vigencia.crear(s, cuenta, _datos(0), hoy=hoy_bogota(), actor_id=actor)
+
+        alta(primera)
+        with error_dominio("TARIFAS_OCUPADAS", 409):
+            alta(segunda)
+        segunda.rollback()
+        primera.commit()
+        with error_dominio("TARIFA_RETROACTIVA", 422):
+            alta(segunda)
+        cadena = text("select count(*) from app.tarifas_cuenta where cuenta_id = :c")
+        assert segunda.execute(cadena, {"c": cuenta}).scalar_one() == 1
+        segunda.rollback()
+
+
 def test_la_base_impide_el_traslape_aunque_no_se_vea_la_otra(
     tarifas: Tarifas, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -239,6 +274,17 @@ def test_editar_crea_la_revision_editada(sesion_lucg: Session, tarifas: Tarifas)
     desde = (hoy_bogota() + timedelta(days=5)).isoformat()
     assert antes == {"vigente_desde": desde, "revision": 1}
     assert (despues["vigente_desde"], despues["revision"], despues["valores"]["base"]) == (desde, 2, 2000)
+
+
+def test_editar_sin_haber_visto_el_ultimo_cambio_409(sesion_lucg: Session, tarifas: Tarifas) -> None:
+    programada = tarifas.crear(5)
+    tarifas.editar(programada, 5, vista=1, base=2000)
+
+    with error_dominio("TARIFA_CAMBIO", 409):
+        tarifas.editar(programada, 6, vista=1, base=3000)
+
+    assert tarifas.cadena() == [(5, None)]
+    assert [(n, base) for n, _, _, base in _revisiones(sesion_lucg, programada)] == [(1, 1000), (2, 2000)]
 
 
 @pytest.mark.parametrize("dias", [0, -1])
@@ -371,6 +417,21 @@ def test_la_primera_tarifa_da_precio_a_lo_aceptado_desde_su_fecha(
         assert inicial["revision_id"] == sesion_lucg.execute(revision, {"t": tarifa}).scalar_one()
     assert precio_guardado(sesion_lucg, de_ayer) == ayer_antes
     assert len(historial(sesion_lucg, de_ayer)) == 1
+
+
+def test_el_alta_no_toca_un_envio_congelado(sesion_lucg: Session, actores: Actores, tarifas: Tarifas) -> None:
+    """En sus dos formas: fila `cobrado`, que la base rechaza cambiar, y devuelto sin valor (ADR-040 §7)."""
+    s, cuenta = sesion_lucg, tarifas.cuenta
+    assert cuenta is not None
+    cobrado, devuelto, libre = (crear_envio(s, actores, cuenta).envio_id for _ in range(3))
+    en_lista(s, devuelto, cuenta, "DEVUELTO", en_lista(s, cobrado, cuenta, "FACTURABLE"))
+    corregir(s, actores, devuelto, estado_destino="DEVUELTO_REMITENTE")
+    antes = [precio_guardado(s, e) for e in (cobrado, devuelto)]
+
+    tarifas.crear(0)
+
+    assert [precio_guardado(s, e) for e in (cobrado, devuelto)] == antes
+    assert precio_guardado(s, libre)["total"] == 1000
 
 
 def test_una_programada_no_da_precio_hasta_que_empieza(

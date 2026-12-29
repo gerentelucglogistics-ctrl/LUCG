@@ -108,6 +108,7 @@ class PrecioGuardado(DatosPrecio):
     fecha_provisional: bool
     tarifa_id: uuid.UUID | None
     valores_id: uuid.UUID | None
+    devolucion: int | None
     total: int | None
     asignada_a_mano: bool
 
@@ -150,8 +151,8 @@ _LEER = text(
     " (select count(*) from app.bultos b where b.envio_id = e.id) as bultos,"
     " (e.creado_en at time zone 'America/Bogota')::date as creado_el,"
     f" p.envio_id, p.cuenta_id, c.tipo = 'ALIADO' as de_aliado, {CONGELADO} as congelado,"
-    " p.situacion_precio, p.fecha_aceptacion, p.fecha_provisional, p.tarifa_id, p.valores_id, p.total,"
-    " p.asignada_a_mano"
+    " p.situacion_precio, p.fecha_aceptacion, p.fecha_provisional, p.tarifa_id, p.valores_id,"
+    " p.devolucion, p.total, p.asignada_a_mano"
     " from app.envios e join app.precios_envio p on p.envio_id = e.id"
     " join app.cuentas c on c.id = e.cuenta_id where e.id = :e"
 )
@@ -260,7 +261,7 @@ def guardar(
     actor_id: uuid.UUID | None,
 ) -> None:
     """Escribe el precio y su entrada en el historial, con el candado de `compartir` o `excluir` tomado. Sin
-    `causa` no deja entrada: solo para un cambio de zona que no mueve el total.
+    `causa` no deja entrada: solo para un cambio de zona que no mueve lo que se cobra.
 
     La fila ya existe (nace con el envío); si falta, falla en vez de perder el precio en silencio."""
     s.execute(
@@ -313,7 +314,7 @@ def aceptar(
 
 def _recalcular(s: Session, f: PrecioGuardado, *, causa: Causa, actor_id: uuid.UUID | None) -> None:
     """El precio con la tarifa guardada y su revisión actual, nunca con «la vigente ese día» (D-07). Deja
-    historial solo si cambia el total."""
+    historial solo si cambia lo que se cobraría: el total o la devolución (D-20)."""
     if f.tarifa_id is None or f.fecha_aceptacion is None or f.congelado:
         return
     tarifa = _tarifa(s.execute(_TARIFA, {"t": f.tarifa_id}).mappings().all())
@@ -321,7 +322,8 @@ def _recalcular(s: Session, f: PrecioGuardado, *, causa: Causa, actor_id: uuid.U
     if (precio.valores_id, precio.total) == (f.valores_id, f.total):
         return
     precio = replace(precio, asignada_a_mano=f.asignada_a_mano)
-    guardar(s, f.envio_id, precio, causa=causa if precio.total != f.total else None, actor_id=actor_id)
+    cambia_el_cobro = (precio.total, precio.devolucion) != (f.total, f.devolucion)
+    guardar(s, f.envio_id, precio, causa=causa if cambia_el_cobro else None, actor_id=actor_id)
 
 
 def es_hecho_terminal(antes: EstadoOperativo | None, despues: EstadoOperativo) -> bool:

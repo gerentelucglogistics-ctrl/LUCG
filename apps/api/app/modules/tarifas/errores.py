@@ -46,6 +46,13 @@ class TarifaNoEditable(ErrorDominio):
         super().__init__("TARIFA_NO_EDITABLE", "Solo se edita una tarifa que aún no empieza", status=409)
 
 
+class TarifaCambio(ErrorDominio):
+    """Alguien guardó otra revisión después de la que vio quien edita o corrige. 409."""
+
+    def __init__(self) -> None:
+        super().__init__("TARIFA_CAMBIO", "Otra persona cambió esta tarifa", status=409)
+
+
 class TarifaDestinoInvalido(ErrorDominio):
     """Una excepción nombra un municipio o una zona inactivos o que no van juntos. 422."""
 

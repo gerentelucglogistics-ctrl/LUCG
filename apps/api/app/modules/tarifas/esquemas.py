@@ -76,6 +76,12 @@ class TarifaCuentaIn(BaseModel):
         return self
 
 
+class TarifaEdicionIn(TarifaCuentaIn):
+    """Lo que reemplaza a una programada, con la `revision_actual` que tenía a la vista quien edita."""
+
+    revision_vista: Annotated[int, Field(ge=1)]
+
+
 class ValoresTarifaOut(BaseModel):
     base: int
     kilos_incluidos: int | None

@@ -16,7 +16,7 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app.modules.tarifas.calculo import Desglose, Destino, calcular, elegir_destino, general_de
-from app.modules.tarifas.precios import Causa
+from app.modules.tarifas.precios import CONGELADO, Causa
 
 
 @dataclass(frozen=True)
@@ -52,14 +52,15 @@ SELECT_FILA = (
     " (select count(*) from app.bultos b where b.envio_id = e.id) as bultos, p.total, p.devolucion"
 )
 # Los que cubre la tarifa `:t`: los de su cuenta o, si es la general, los de toda cuenta que no es aliado y no
-# tenía tarifa propia vigente ese día (D-05). Ninguno está cobrado: solo se confirma un mes ya terminado.
+# tenía tarifa propia vigente ese día (D-05). Un congelado no cambia: la base rechazaría el lote entero.
 _SIN_PRECIO = text(
     SELECT_FILA + " from app.tarifas_cuenta t"  # noqa: S608 (constantes)
     " join app.precios_envio p on p.situacion_precio = 'SIN_TARIFA' and p.fecha_aceptacion >= t.vigente_desde"
     "   and (t.vigente_hasta is null or p.fecha_aceptacion <= t.vigente_hasta)"
     " join app.envios e on e.id = p.envio_id"
     " join app.cuentas c on c.id = p.cuenta_id"
-    " where t.id = :t and (p.cuenta_id = t.cuenta_id or (t.cuenta_id is null and c.tipo <> 'ALIADO'"
+    f" where t.id = :t and not {CONGELADO}"
+    " and (p.cuenta_id = t.cuenta_id or (t.cuenta_id is null and c.tipo <> 'ALIADO'"
     "   and not exists (select 1 from app.tarifas_cuenta x where x.cuenta_id = p.cuenta_id"
     "     and x.servicio = t.servicio and x.vigente_desde <= p.fecha_aceptacion"
     "     and (x.vigente_hasta is null or x.vigente_hasta >= p.fecha_aceptacion))))"

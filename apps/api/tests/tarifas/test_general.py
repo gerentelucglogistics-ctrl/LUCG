@@ -47,6 +47,10 @@ def _cuerpo(desde: int, excepciones: list[dict[str, Any]] | None = None, **valor
     return {"vigente_desde": _dia(desde), "valores": VALORES | valores, "excepciones": excepciones or []}
 
 
+def _edicion(vista: int, *args: Any, **valores: Any) -> dict[str, Any]:
+    return _cuerpo(*args, **valores) | {"revision_vista": vista}
+
+
 @pytest.fixture
 def crear(api: TestClient, cabeceras: Cabeceras) -> Escribir:
     """POST del superadministrador en esa ruta; devuelve la tarifa creada."""
@@ -268,7 +272,7 @@ def test_solo_el_superadministrador_escribe(
     programada = crear(GENERAL, 3)
 
     alta = api.post(GENERAL, headers=cabeceras(rol), json=_cuerpo(9))
-    edicion = api.patch(f"/api/v1/tarifas/{programada['id']}", headers=cabeceras(rol), json=_cuerpo(4))
+    edicion = api.patch(f"/api/v1/tarifas/{programada['id']}", headers=cabeceras(rol), json=_edicion(1, 4))
 
     assert (alta.status_code, edicion.status_code) == (403, 403)
     assert [t["vigente_desde"] for t in leer(GENERAL)["historial"]] == [_dia(3)]
@@ -320,7 +324,7 @@ def test_editar_deja_en_el_detalle_cada_valor_anterior_y_nuevo(
     creada = crear(_de_cuenta(cuenta_directo), 3, [turbo, carepa])
     ruta = f"/api/v1/tarifas/{creada['id']}"
     h = cabeceras("superadministrador")
-    cambios = _cuerpo(5, [turbo | {"base": 7500}, por_zona], devolucion=None)
+    cambios = _edicion(1, 5, [turbo | {"base": 7500}, por_zona], devolucion=None)
 
     editada, reenvio = (api.patch(ruta, headers=h, json=cambios) for _ in range(2))
 
@@ -355,7 +359,7 @@ def test_editar_solo_los_valores_no_anota_la_fecha(
 ) -> None:
     ruta = f"/api/v1/tarifas/{crear(GENERAL, 3)['id']}"
 
-    r = api.patch(ruta, headers=cabeceras("superadministrador"), json=_cuerpo(3, base=1500))
+    r = api.patch(ruta, headers=cabeceras("superadministrador"), json=_edicion(1, 3, base=1500))
 
     assert r.status_code == 200, r.text
     detalle = leer(ruta)
@@ -369,11 +373,30 @@ def test_editar_una_vigente_409_y_una_que_no_existe_404(
     vigente = crear(GENERAL, 0)["id"]
     h = cabeceras("superadministrador")
 
-    una = api.patch(f"/api/v1/tarifas/{vigente}", headers=h, json=_cuerpo(5))
-    otra = api.patch(f"/api/v1/tarifas/{uuid.uuid4()}", headers=h, json=_cuerpo(5))
+    una = api.patch(f"/api/v1/tarifas/{vigente}", headers=h, json=_edicion(1, 5))
+    otra = api.patch(f"/api/v1/tarifas/{uuid.uuid4()}", headers=h, json=_edicion(1, 5))
 
     assert (una.status_code, una.json()["title"]) == (409, "TARIFA_NO_EDITABLE"), una.text
     assert (otra.status_code, otra.json()["title"]) == (404, "TARIFA_CUENTA_NO_ENCONTRADA"), otra.text
+
+
+def test_editar_exige_la_revision_vista_y_la_compara(
+    api: TestClient,
+    cabeceras: Cabeceras,
+    crear: Escribir,
+    leer: Callable[..., Any],
+    cuenta_directo: uuid.UUID,
+) -> None:
+    ruta = f"/api/v1/tarifas/{crear(_de_cuenta(cuenta_directo), 3)['id']}"
+
+    def editar(cuerpo: dict[str, Any]) -> Any:
+        return api.patch(ruta, headers=cabeceras("superadministrador"), json=cuerpo)
+
+    assert editar(_cuerpo(3)).status_code == 422
+    assert editar(_edicion(1, 3, base=1500)).status_code == 200
+    tarde = editar(_edicion(1, 3, base=1700))
+    assert (tarde.status_code, tarde.json()["title"]) == (409, "TARIFA_CAMBIO"), tarde.text
+    assert leer(ruta)["valores"]["base"] == 1500
 
 
 # --- destinos ---------------------------------------------------------------------------------------------

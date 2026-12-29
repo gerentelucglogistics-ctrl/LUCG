@@ -14,7 +14,8 @@ from fastapi.testclient import TestClient
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from app.modules.recepcion.esquemas import RelacionOut
+from app.core.idempotency import _hash
+from app.modules.recepcion.esquemas import CapturaIn, RelacionOut
 from tests.conftest import StorageFalso
 from tests.fabricas import crear_usuario
 from tests.recepcion.conftest import fila_csv, importar_relacion
@@ -166,6 +167,17 @@ def test_captura_misma_clave_con_otro_peso_es_conflicto(
     r = api.post(URL_CAPTURAS, json=_captura(cuenta_directo, peso="8"), headers=h)
     _problema(r, 422, "IDEMPOTENCY_KEY_REUTILIZADA")
     assert _envios(sesion_lucg, cuenta_directo) == 1
+
+
+def test_captura_sin_peso_guarda_la_huella_de_antes_del_campo(
+    api: TestClient, sesion_lucg: Session, cabeceras: Cabeceras, cuenta_directo: uuid.UUID
+) -> None:
+    """Una captura enviada a la API anterior y reenviada a esta devuelve su envío, no un conflicto."""
+    h, cuerpo = cabeceras(), _captura(cuenta_directo)
+    assert api.post(URL_CAPTURAS, json=cuerpo, headers=h).status_code == 201
+    sin_peso = CapturaIn.model_validate(cuerpo).model_dump(mode="json", exclude={"hora_dispositivo", "peso"})
+    guardada = text("select hash_cuerpo from app.idempotencia where clave like '%:' || :k")
+    assert sesion_lucg.execute(guardada, {"k": h["Idempotency-Key"]}).scalar_one() == _hash(sin_peso)
 
 
 def test_captura_cuenta_imile_es_409(api: TestClient, cabeceras: Cabeceras, cuenta_imile: uuid.UUID) -> None:

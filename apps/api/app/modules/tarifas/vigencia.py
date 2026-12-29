@@ -18,6 +18,7 @@ from app.core.restricciones import savepoint
 from app.modules.tarifas import lotes, precios
 from app.modules.tarifas.calculo import Destino, Valores
 from app.modules.tarifas.errores import (
+    TarifaCambio,
     TarifaCuentaNoEncontrada,
     TarifaDestinoInvalido,
     TarifaNoEditable,
@@ -204,9 +205,16 @@ def excluir_de(s: Session, tarifa_id: uuid.UUID) -> None:
 
 
 def editar_programada(
-    s: Session, tarifa_id: uuid.UUID, datos: TarifaCuentaIn, *, hoy: date, actor_id: uuid.UUID
+    s: Session,
+    tarifa_id: uuid.UUID,
+    datos: TarifaCuentaIn,
+    *,
+    revision_vista: int,
+    hoy: date,
+    actor_id: uuid.UUID,
 ) -> uuid.UUID:
     """Reemplaza la fecha, los valores y las excepciones de una tarifa que aún no empieza (revisión EDITADA).
+    Si ya no está en `revision_vista`, `TarifaCambio`: guardar borraría lo que cambió otra persona.
 
     Moverla vuelve a cerrar la anterior el día antes. Los dos UPDATE se ordenan para no traslapar nunca: más
     temprano, primero se acorta la anterior; más tarde, primero se mueve la programada.
@@ -215,6 +223,8 @@ def editar_programada(
     actual = s.execute(_UNA, {"t": tarifa_id}).mappings().one()
     if actual["vigente_desde"] <= hoy:
         raise TarifaNoEditable()
+    if actual["revision_actual"] != revision_vista:
+        raise TarifaCambio()
     desde, previa = datos.vigente_desde, actual["vigente_desde"]
     anterior = _anterior(s, actual["cuenta_id"], hoy=hoy, excluir_tarifa=tarifa_id)
     _exigir_fecha(desde, anterior, hoy)
@@ -239,7 +249,11 @@ def editar_programada(
         objeto=OBJETO_TARIFA,
         objeto_id=tarifa_id,
         antes={"vigente_desde": previa, "revision": numero - 1},
-        despues={"cuenta_id": actual["cuenta_id"], "revision": numero, **datos.model_dump(mode="json")},
+        despues={
+            "cuenta_id": actual["cuenta_id"],
+            "revision": numero,
+            **datos.model_dump(mode="json", exclude={"revision_vista"}),
+        },
         motivo=None,
     )
     return tarifa_id

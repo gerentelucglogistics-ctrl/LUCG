@@ -376,7 +376,7 @@ def test_la_zona_cambia_el_destino_y_no_la_tarifa(
     assert (cambio["antes"]["total"], cambio["despues"]["total"]) == (5000, 6000)
 
 
-def test_otra_zona_con_el_mismo_total_no_deja_historial(
+def test_otra_zona_con_el_mismo_cobro_no_deja_historial(
     sesion_lucg: Session, actores: Actores, cuenta_directo: uuid.UUID, zona_activa: uuid.UUID
 ) -> None:
     s = sesion_lucg
@@ -390,6 +390,24 @@ def test_otra_zona_con_el_mismo_total_no_deja_historial(
     fila = fila_de(s, envio)
     assert (fila["total"], fila["valores_id"] == general) == (8000, False)
     assert causas(s, envio) == ["INICIAL"]
+
+
+def test_otra_zona_que_solo_cambia_la_devolucion_deja_historial(
+    sesion_lucg: Session, actores: Actores, cuenta_directo: uuid.UUID, zona_activa: uuid.UUID
+) -> None:
+    """La devolución también se cobra (D-20): su cambio no puede quedar sin rastro (T-5.1-13)."""
+    s = sesion_lucg
+    con_zona(s, cuenta_directo, zona_activa, VALORES | {"devolucion": 8000})
+    envio = anunciado(s, actores, cuenta_directo)
+    recibir(s, actores, envio)
+
+    clasificar(s, actores, envio, zona_activa)
+
+    fila = fila_de(s, envio)
+    assert (fila["total"], fila["devolucion"]) == (8000, 8000)
+    assert causas(s, envio) == ["INICIAL", "DESTINO"]
+    cambio = historial_de(s, envio)[-1]
+    assert (cambio["antes"]["devolucion"], cambio["despues"]["devolucion"]) == (3000, 8000)
 
 
 def test_una_zona_sin_excepcion_no_escribe_nada(

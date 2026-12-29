@@ -20,6 +20,7 @@ from app.modules.tarifas.esquemas import (
     TarifaCuentaIn,
     TarifaCuentaOut,
     TarifaDetalleOut,
+    TarifaEdicionIn,
 )
 
 PrincipalVeDep = Annotated[Principal, Depends(requiere_permiso("tarifas.ver"))]
@@ -119,9 +120,10 @@ def obtener_tarifa(tarifa_id: uuid.UUID, p: PrincipalVeDep, s: SesionDep) -> Tar
 
 @router.patch("/tarifas/{tarifa_id}", response_model=TarifaCuentaOut)
 def editar_tarifa_programada(
-    tarifa_id: uuid.UUID, datos: TarifaCuentaIn, p: PrincipalEditaDep, s: SesionDep, clave: ClaveIdempotencia
+    tarifa_id: uuid.UUID, datos: TarifaEdicionIn, p: PrincipalEditaDep, s: SesionDep, clave: ClaveIdempotencia
 ) -> TarifaCuentaOut:
-    """Reemplaza la fecha, los valores y las excepciones de una tarifa que aún no empieza; si no, 409."""
+    """Reemplaza la fecha, los valores y las excepciones de una tarifa que aún no empieza. 409 si ya empezó
+    o si otra persona la cambió después de `revision_vista`."""
     vigencia.excluir_de(s, tarifa_id)
     return _escribir(
         p,
@@ -129,5 +131,12 @@ def editar_tarifa_programada(
         clave,
         {"tarifa_id": str(tarifa_id)},
         datos,
-        lambda: vigencia.editar_programada(s, tarifa_id, datos, hoy=_hoy(), actor_id=uuid.UUID(p.user_id)),
+        lambda: vigencia.editar_programada(
+            s,
+            tarifa_id,
+            datos,
+            revision_vista=datos.revision_vista,
+            hoy=_hoy(),
+            actor_id=uuid.UUID(p.user_id),
+        ),
     )
