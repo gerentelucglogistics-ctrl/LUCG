@@ -238,8 +238,8 @@ def test_una_llegada_sin_gancho_reemplaza_la_fecha_provisional(
 
 
 def provisional_devuelto(s: Session, actores: Actores, cuenta: uuid.UUID) -> uuid.UUID:
-    """Devuelto sin llegada, con la fecha provisional, y una recepción posterior que no vio el gancho: la que
-    dejaría una segunda corrección a DEVUELTO_REMITENTE."""
+    """Devuelto otra vez, con la fecha provisional de la primera, y una recepción intermedia que
+    registró la API anterior."""
     envio = anunciado(s, actores, cuenta)
     corregir(s, actores, envio, a_las(-1), estado_destino="DEVUELTO_REMITENTE")
     corregir(s, actores, envio, estado_destino="GUIA_CREADA")
