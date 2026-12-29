@@ -87,7 +87,8 @@ def test_primera_tarifa_desde_hoy_o_desde_una_fecha_futura(
         None,
     )
     assert cuerpo["cuenta_id"] == str(cuenta_directo)
-    assert (cuerpo["servicio"], cuerpo["revision_actual"]) == ("ULTIMA_MILLA", 1)
+    assert (cuerpo["servicio"], cuerpo["servicio_nombre"]) == ("ULTIMA_MILLA", "Última milla")
+    assert cuerpo["revision_actual"] == 1
     assert cuerpo["valores"] == {
         "base": 1111,
         "kilos_incluidos": 2,
@@ -99,7 +100,9 @@ def test_primera_tarifa_desde_hoy_o_desde_una_fecha_futura(
     assert cuerpo["excepciones"] == [
         {
             "municipio_codigo": TURBO,
+            "municipio": "TURBO",
             "zona_id": None,
+            "zona": None,
             "base": 4444,
             "kilos_incluidos": None,
             "kilo_adicional": 0,
@@ -166,12 +169,12 @@ def test_el_coordinador_lee_y_no_crea(
     assert _guardado(sesion_lucg, cuenta_directo)[0] == 0
     creada = _crear(api, cabeceras, cuenta_directo).json()
 
-    lista = api.get(_ruta(cuenta_directo), headers=cabeceras("coordinador"))
+    panel = api.get(_ruta(cuenta_directo), headers=cabeceras("coordinador"))
     una = api.get(f"/api/v1/tarifas/{creada['id']}", headers=cabeceras("coordinador"))
 
-    assert (lista.status_code, una.status_code) == (200, 200), lista.text
-    assert lista.json() == [creada]
-    assert una.json() == creada
+    assert (panel.status_code, una.status_code) == (200, 200), panel.text
+    assert panel.json()["vigente"] == creada
+    assert {k: una.json()[k] for k in creada} == creada
 
 
 @pytest.mark.parametrize("rol", ["bodega", "repartidor"])
@@ -193,16 +196,20 @@ def test_cuenta_o_tarifa_inexistente_404(api: TestClient, cabeceras: Cabeceras) 
     assert (una.status_code, una.json()["title"]) == (404, "TARIFA_CUENTA_NO_ENCONTRADA"), una.text
 
 
-@pytest.mark.parametrize("dias", [0, 30])
-def test_una_segunda_tarifa_se_rechaza_por_traslape(
-    api: TestClient, cabeceras: Cabeceras, sesion_lucg: Session, cuenta_directo: uuid.UUID, dias: int
+def test_la_segunda_tarifa_empieza_desde_manana(
+    api: TestClient, cabeceras: Cabeceras, sesion_lucg: Session, cuenta_directo: uuid.UUID
 ) -> None:
+    manana = _hoy() + timedelta(days=1)
     assert _crear(api, cabeceras, cuenta_directo).status_code == 201
 
-    r = _crear(api, cabeceras, cuenta_directo, desde=_hoy() + timedelta(days=dias))
-
-    assert (r.status_code, r.json()["title"]) == (409, "TARIFA_TRASLAPADA"), r.text
+    hoy = _crear(api, cabeceras, cuenta_directo)
+    assert (hoy.status_code, hoy.json()["title"]) == (422, "TARIFA_RETROACTIVA"), hoy.text
+    assert hoy.json()["extra"]["fecha_minima"] == manana.isoformat()
     assert _guardado(sesion_lucg, cuenta_directo) == (1, 1, 2, 1)
+
+    segunda = _crear(api, cabeceras, cuenta_directo, desde=manana)
+    assert (segunda.status_code, segunda.json()["estado"]) == (201, "PROGRAMADA"), segunda.text
+    assert _guardado(sesion_lucg, cuenta_directo) == (2, 2, 4, 2)
 
 
 def test_una_tarifa_no_empieza_en_el_pasado(
@@ -226,7 +233,8 @@ def test_una_tarifa_cerrada_sin_excepciones(
 
     r = api.get(_ruta(cuenta_directo), headers=cabeceras("coordinador"))
 
-    assert [(t["estado"], t["excepciones"]) for t in r.json()] == [("CERRADA", [])], r.text
+    assert [(t["estado"], t["excepciones"]) for t in r.json()["historial"]] == [("CERRADA", 0)], r.text
+    assert r.json()["vigente"] is None
 
 
 def test_alta_sin_excepciones(api: TestClient, cabeceras: Cabeceras, cuenta_directo: uuid.UUID) -> None:

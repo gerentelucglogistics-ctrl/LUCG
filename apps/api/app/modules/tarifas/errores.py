@@ -27,15 +27,23 @@ class TarifaTraslapada(ErrorDominio):
 
 
 class TarifaRetroactiva(ErrorDominio):
-    """Una tarifa nueva no empieza antes de hoy (D-08). 422."""
+    """La tarifa empezaría antes de la fecha mínima de su cadena (D-08); la fecha y su razón van en `extra`.
+    422."""
 
-    def __init__(self, fecha_minima: date) -> None:
+    def __init__(self, fecha_minima: date, razon: str) -> None:
         super().__init__(
             "TARIFA_RETROACTIVA",
-            "La tarifa no puede empezar en el pasado",
+            "La tarifa no puede empezar antes de la fecha mínima",
             status=422,
-            extra={"campo": "vigente_desde", "fecha_minima": fecha_minima.isoformat()},
+            extra={"campo": "vigente_desde", "fecha_minima": fecha_minima.isoformat(), "razon": razon},
         )
+
+
+class TarifaNoEditable(ErrorDominio):
+    """Solo se edita una tarifa programada; una vigente o cerrada se corrige (D-09). 409."""
+
+    def __init__(self) -> None:
+        super().__init__("TARIFA_NO_EDITABLE", "Solo se edita una tarifa que aún no empieza", status=409)
 
 
 class TarifaDestinoInvalido(ErrorDominio):
