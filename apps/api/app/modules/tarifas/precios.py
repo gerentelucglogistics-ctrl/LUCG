@@ -16,11 +16,11 @@ No importa `envios.servicio`: `envios` llama a este módulo.
 
 import time
 import uuid
-from collections.abc import Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import asdict, dataclass, replace
 from datetime import date
 from decimal import Decimal
-from typing import Final, Literal
+from typing import Any, Final, Literal
 
 from sqlalchemy import RowMapping, text
 from sqlalchemy.orm import Session
@@ -147,16 +147,20 @@ _INSERTAR_FILA = text(
     " values (:e, :c, 'PRECIO_AL_LLEGAR')"
     " returning (select c.tipo = 'ALIADO' from app.cuentas c where c.id = :c)"
 )
-_LEER = text(
+_CREADO_EL: Final = "(e.creado_en at time zone 'America/Bogota')::date"
+_GUARDADO: Final = (
     "select e.municipio_codigo as municipio, e.zona_id as zona, e.peso_kg as peso,"  # noqa: S608 (constantes)
     " (select count(*) from app.bultos b where b.envio_id = e.id) as bultos,"
-    " (e.creado_en at time zone 'America/Bogota')::date as creado_el,"
+    f" {_CREADO_EL} as creado_el,"
     f" p.envio_id, p.cuenta_id, c.tipo = 'ALIADO' as de_aliado, {CONGELADO} as congelado,"
     " p.situacion_precio, p.fecha_aceptacion, p.fecha_provisional, p.tarifa_id, p.valores_id,"
     " p.devolucion, p.total, p.peso_kg as peso_del_precio, p.asignada_a_mano"
+)
+_DEL_ENVIO: Final = (
     " from app.envios e join app.precios_envio p on p.envio_id = e.id"
     " join app.cuentas c on c.id = e.cuenta_id where e.id = :e"
 )
+_LEER = text(_GUARDADO + _DEL_ENVIO)
 #: Una fila por destino de la tarifa `t` con sus valores actuales, para `tarifa_de`: el `select` y sus `join`.
 SELECT_DESTINOS: Final = (
     "select t.id as tarifa_id, r.id as revision_id, v.id, v.municipio_codigo, v.zona_id, v.base,"
@@ -179,6 +183,16 @@ _TARIFA_DEL_DIA = text(
     "   join app.cuentas c on c.id = :c"
     f"   where {LE_SIRVE} and t.vigente_desde <= :d and (t.vigente_hasta is null or t.vigente_hasta >= :d)"
     f"   order by t.cuenta_id is null limit 1) t{DE_SU_REVISION}"
+)
+# `_LEER` con los destinos de la tarifa vigente el día que decide, el mismo de `_aceptar`: una ida menos por
+# envío. Nunca lleva el candado dentro (ADR-040 §8, regla a).
+_LEER_CON_TARIFA = text(
+    f"{_GUARDADO}, (select json_agg(d) from ({SELECT_DESTINOS} from"  # noqa: S608 (constantes)
+    "   (select t.id, t.revision_actual from app.tarifas_cuenta t cross join (select"
+    f"     case when c.tipo = 'ALIADO' then cast(:aceptado as date) else {_CREADO_EL} end as dia) x"
+    f"    where {LE_SIRVE} and t.vigente_desde <= x.dia"
+    "      and (t.vigente_hasta is null or t.vigente_hasta >= x.dia)"
+    f"    order by t.cuenta_id is null limit 1) t{DE_SU_REVISION}) d) as destinos{_DEL_ENVIO}"
 )
 # El historial guarda la fila anterior y la nueva, sin los ids que ya son columnas. `antes` es nulo si el
 # envío estaba en PRECIO_AL_LLEGAR: no había nada decidido. Sin causa no hay entrada.
@@ -211,6 +225,14 @@ def tarifa_del_dia(s: Session, cuenta_id: uuid.UUID, dia: date) -> TarifaLeida |
 
 def tarifa_de(filas: Sequence[RowMapping]) -> TarifaLeida | None:
     """La tarifa de las filas de `SELECT_DESTINOS`; None si no hay ninguna."""
+    return _tarifa(filas)
+
+
+#: Los ids de `SELECT_DESTINOS`, que en JSON llegan como texto.
+_IDS: Final = ("tarifa_id", "revision_id", "id", "zona_id")
+
+
+def _tarifa(filas: Sequence[Mapping[Any, Any]]) -> TarifaLeida | None:
     if not filas:
         return None
     destinos = [
@@ -275,6 +297,18 @@ def leer(s: Session, envio_id: uuid.UUID) -> PrecioGuardado | None:
     return None if f is None else PrecioGuardado(**f)
 
 
+def _leer_con_tarifa(
+    s: Session, envio_id: uuid.UUID, aceptado: date | None
+) -> tuple[PrecioGuardado, TarifaLeida | None] | None:
+    """`leer` y la tarifa del día que decide, en una sola sentencia posterior a la del candado."""
+    fila = s.execute(_LEER_CON_TARIFA, {"e": envio_id, "aceptado": aceptado}).mappings().one_or_none()
+    if fila is None:
+        return None
+    f = dict(fila)
+    destinos = f.pop("destinos") or []
+    return PrecioGuardado(**f), _tarifa([d | {k: d[k] and uuid.UUID(d[k]) for k in _IDS} for d in destinos])
+
+
 def nacer(s: Session, envio_id: uuid.UUID, cuenta_id: uuid.UUID) -> bool:
     """La fila de precio, en PRECIO_AL_LLEGAR; responde si la cuenta es un aliado."""
     de_aliado: bool = s.execute(_INSERTAR_FILA, {"e": envio_id, "c": cuenta_id}).scalar_one()
@@ -294,6 +328,25 @@ def aceptar(
     Son los dos únicos casos en que la tarifa se busca por fecha (ADR-040 §6). Una cuenta que no es aliado usa
     siempre el día de creación de la guía. Una tarifa asignada a mano o un envío congelado no cambian.
     """
+    return _aceptar(
+        s,
+        f,
+        lambda dia: tarifa_del_dia(s, f.cuenta_id, dia),
+        aceptado=aceptado,
+        provisional=provisional,
+        actor_id=actor_id,
+    )
+
+
+def _aceptar(
+    s: Session,
+    f: PrecioGuardado,
+    tarifa_del: Callable[[date], TarifaLeida | None],
+    *,
+    aceptado: date | None,
+    provisional: bool,
+    actor_id: uuid.UUID | None,
+) -> bool:
     if not f.de_aliado:
         aceptado, provisional = f.creado_el, False
     if aceptado is None or f.congelado:
@@ -305,8 +358,7 @@ def aceptar(
         causa = "LLEGADA"
     else:
         return False
-    tarifa = tarifa_del_dia(s, f.cuenta_id, aceptado)
-    precio = _precio(tarifa, f, aceptado=aceptado, provisional=provisional)
+    precio = _precio(tarifa_del(aceptado), f, aceptado=aceptado, provisional=provisional)
     guardar(s, f.envio_id, precio, causa=causa, actor_id=actor_id)
     return True
 
@@ -385,8 +437,10 @@ def al_registrar(
     elif not zona_cambio and not (abierto and aceptado is not None):
         return
     compartir(s)
-    f = leer(s, envio_id)
-    if f is None:
+    leido = _leer_con_tarifa(s, envio_id, aceptado)
+    if leido is None:
         return
-    if not aceptar(s, f, aceptado=aceptado, provisional=provisional, actor_id=actor_id) and zona_cambio:
+    f, tarifa = leido
+    dado = _aceptar(s, f, lambda _: tarifa, aceptado=aceptado, provisional=provisional, actor_id=actor_id)
+    if not dado and zona_cambio:
         _recalcular(s, f, causa="DESTINO", actor_id=actor_id)
