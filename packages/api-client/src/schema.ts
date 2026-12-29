@@ -130,8 +130,8 @@ export interface paths {
          *     custodia, y sin la clave `_servidor` del payload (los campos van en null; mismo esquema). La devolución
          *     (tarjeta, marca y acciones) solo llega a quien tiene `devoluciones.ver`; quién la recibió y su
          *     observación, solo a quien tiene `devoluciones.confirmar`. Trae el semáforo del plazo (`nivel` a la hora
-         *     `calculado_en`) o, ya entregado, si fue a tiempo; el número de PQR sin cerrar solo con `pqr.ver` y el
-         *     valor declarado solo con `pqr.gestionar`.
+         *     `calculado_en`) o, ya entregado, si fue a tiempo; el número de PQR sin cerrar solo con `pqr.ver`, el
+         *     valor declarado solo con `pqr.gestionar` y el precio solo con `tarifas.ver`.
          */
         get: operations["detalle_api_v1_envios__envio_id__get"];
         put?: never;
@@ -333,6 +333,47 @@ export interface paths {
          * @description Registra la cláusula de transmisión internacional del aliado (D-21, DP-09); otra cuenta es 422.
          */
         put: operations["fijar_clausula_transmision_api_v1_cuentas__cuenta_id__clausula_transmision_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/cuentas/{cuenta_id}/tarifas": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Listar Tarifas
+         * @description Tarifas de la cuenta con su estado (VIGENTE, PROGRAMADA o CERRADA), la más reciente primero.
+         */
+        get: operations["listar_tarifas_api_v1_cuentas__cuenta_id__tarifas_get"];
+        put?: never;
+        /**
+         * Crear Tarifa Cuenta
+         * @description Primera tarifa de la cuenta, desde hoy o desde una fecha futura.
+         */
+        post: operations["crear_tarifa_cuenta_api_v1_cuentas__cuenta_id__tarifas_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tarifas/{tarifa_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Obtener Tarifa */
+        get: operations["obtener_tarifa_api_v1_tarifas__tarifa_id__get"];
+        put?: never;
         post?: never;
         delete?: never;
         options?: never;
@@ -6244,6 +6285,16 @@ export interface components {
              */
             leyenda: string;
         };
+        /**
+         * DestinoPrecioOut
+         * @description El destino de la tarifa que se aplicó, por nombre; los dos nulos: todos los destinos.
+         */
+        DestinoPrecioOut: {
+            /** Municipio */
+            municipio: string | null;
+            /** Zona */
+            zona: string | null;
+        };
         /** DetalleDiaOut */
         DetalleDiaOut: {
             /**
@@ -6809,6 +6860,7 @@ export interface components {
             pqr_sin_cerrar?: number | null;
             /** Valor Declarado */
             valor_declarado?: string | null;
+            precio?: components["schemas"]["PrecioEnvioOut"] | null;
             /** Estado Nombre */
             readonly estado_nombre: string;
             /**
@@ -7074,6 +7126,49 @@ export interface components {
              * Format: date-time
              */
             subida_en: string;
+        };
+        /**
+         * ExcepcionTarifaIn
+         * @description Reemplaza los cinco valores en un municipio o en una de sus zonas.
+         */
+        ExcepcionTarifaIn: {
+            /** Base */
+            base: number;
+            /** Kilos Incluidos */
+            kilos_incluidos?: number | null;
+            /**
+             * Kilo Adicional
+             * @default 0
+             */
+            kilo_adicional: number;
+            /**
+             * Bulto Adicional
+             * @default 0
+             */
+            bulto_adicional: number;
+            /** Devolucion */
+            devolucion?: number | null;
+            /** Municipio Codigo */
+            municipio_codigo: string;
+            /** Zona Id */
+            zona_id?: string | null;
+        };
+        /** ExcepcionTarifaOut */
+        ExcepcionTarifaOut: {
+            /** Base */
+            base: number;
+            /** Kilos Incluidos */
+            kilos_incluidos: number | null;
+            /** Kilo Adicional */
+            kilo_adicional: number;
+            /** Bulto Adicional */
+            bulto_adicional: number;
+            /** Devolucion */
+            devolucion: number | null;
+            /** Municipio Codigo */
+            municipio_codigo: string;
+            /** Zona Id */
+            zona_id: string | null;
         };
         /**
          * FaltanteIn
@@ -8212,6 +8307,20 @@ export interface components {
             total_legalizado: string;
             /** En Poder Restante */
             en_poder_restante: string;
+        };
+        /** LineaPrecioOut */
+        LineaPrecioOut: {
+            /**
+             * Concepto
+             * @enum {string}
+             */
+            concepto: "BASE" | "KILO_ADICIONAL" | "BULTO_ADICIONAL";
+            /** Cantidad */
+            cantidad: number;
+            /** Unitario */
+            unitario: number;
+            /** Subtotal */
+            subtotal: number;
         };
         /**
          * ListaFacturablesOut
@@ -9607,6 +9716,32 @@ export interface components {
             acciones_permitidas: ("NOTA" | "RESPONSABLE" | "CORREGIR" | "RESPONDER" | "REABRIR" | "SINIESTRO")[];
             /** Movimientos */
             movimientos: components["schemas"]["MovimientoPqrOut"][];
+        };
+        /**
+         * PrecioEnvioOut
+         * @description Precio guardado de un envío, antes de impuestos (D-07, D-17). Solo para quien tiene `tarifas.ver`.
+         */
+        PrecioEnvioOut: {
+            /**
+             * Situacion
+             * @enum {string}
+             */
+            situacion: "PRECIO_AL_LLEGAR" | "CON_PRECIO" | "SIN_TARIFA";
+            /** Motivo */
+            motivo: "SIN_DESTINO" | null;
+            /** Total */
+            total: number | null;
+            /** Lineas */
+            lineas: components["schemas"]["LineaPrecioOut"][];
+            /** Kilos Incluidos */
+            kilos_incluidos: number | null;
+            tarifa: components["schemas"]["TarifaDelPrecioOut"] | null;
+            /** Aceptado El */
+            aceptado_el: string | null;
+            /** Provisional */
+            provisional: boolean;
+            /** Sin Peso */
+            sin_peso: boolean;
         };
         /**
          * PropuestaDevolucionOut
@@ -11107,6 +11242,68 @@ export interface components {
             /** Motivo */
             motivo?: string | null;
         };
+        /** TarifaCuentaIn */
+        TarifaCuentaIn: {
+            /**
+             * Vigente Desde
+             * Format: date
+             */
+            vigente_desde: string;
+            valores: components["schemas"]["ValoresTarifaIn"];
+            /**
+             * Excepciones
+             * @default []
+             */
+            excepciones: components["schemas"]["ExcepcionTarifaIn"][];
+        };
+        /**
+         * TarifaCuentaOut
+         * @description Una tarifa con los valores de su revisión actual.
+         */
+        TarifaCuentaOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Cuenta Id */
+            cuenta_id: string | null;
+            /** Servicio */
+            servicio: string;
+            /**
+             * Vigente Desde
+             * Format: date
+             */
+            vigente_desde: string;
+            /** Vigente Hasta */
+            vigente_hasta: string | null;
+            /**
+             * Estado
+             * @enum {string}
+             */
+            estado: "VIGENTE" | "PROGRAMADA" | "CERRADA";
+            /** Revision Actual */
+            revision_actual: number;
+            valores: components["schemas"]["ValoresTarifaOut"];
+            /** Excepciones */
+            excepciones: components["schemas"]["ExcepcionTarifaOut"][];
+        };
+        /** TarifaDelPrecioOut */
+        TarifaDelPrecioOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** General */
+            general: boolean;
+            /**
+             * Vigente Desde
+             * Format: date
+             */
+            vigente_desde: string;
+            destino: components["schemas"]["DestinoPrecioOut"] | null;
+        };
         /** TarifaIn */
         TarifaIn: {
             /** Valor */
@@ -11527,6 +11724,41 @@ export interface components {
             total?: string | null;
             /** Situacion */
             situacion?: string | null;
+        };
+        /**
+         * ValoresTarifaIn
+         * @description Precio de un destino. En devolución y adicionales, 0 es «no se cobra».
+         */
+        ValoresTarifaIn: {
+            /** Base */
+            base: number;
+            /** Kilos Incluidos */
+            kilos_incluidos?: number | null;
+            /**
+             * Kilo Adicional
+             * @default 0
+             */
+            kilo_adicional: number;
+            /**
+             * Bulto Adicional
+             * @default 0
+             */
+            bulto_adicional: number;
+            /** Devolucion */
+            devolucion?: number | null;
+        };
+        /** ValoresTarifaOut */
+        ValoresTarifaOut: {
+            /** Base */
+            base: number;
+            /** Kilos Incluidos */
+            kilos_incluidos: number | null;
+            /** Kilo Adicional */
+            kilo_adicional: number;
+            /** Bulto Adicional */
+            bulto_adicional: number;
+            /** Devolucion */
+            devolucion: number | null;
         };
         /**
          * VehiculoCambiosIn
@@ -12469,6 +12701,110 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CuentaFichaOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    listar_tarifas_api_v1_cuentas__cuenta_id__tarifas_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                cuenta_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TarifaCuentaOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    crear_tarifa_cuenta_api_v1_cuentas__cuenta_id__tarifas_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+                "Idempotency-Key"?: string | null;
+            };
+            path: {
+                cuenta_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TarifaCuentaIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TarifaCuentaOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    obtener_tarifa_api_v1_tarifas__tarifa_id__get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                tarifa_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TarifaCuentaOut"];
                 };
             };
             /** @description Validation Error */

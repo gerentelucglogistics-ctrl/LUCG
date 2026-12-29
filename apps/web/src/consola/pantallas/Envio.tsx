@@ -29,6 +29,7 @@ import { useEnLinea } from "../lib/useEnLinea";
 import { useParamsUrl } from "../lib/useParamsUrl";
 import { DialogoCorregirZona, DialogoDesbloquear, DialogoRetener } from "./DialogosBodega";
 import { BotonesDevolucion, DialogosDecisionDevolucion, type DecisionDevolucion } from "./DialogosDevolucion";
+import { TarjetaPrecio } from "./TarjetaPrecio";
 
 const ENLACE_VOLVER =
   "inline-flex min-h-tactil items-center gap-2 text-sm font-bold text-navy-900 underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-foco";
@@ -649,6 +650,8 @@ export function DetalleEnvio() {
               <Dato etiqueta={TEXTOS_PLAZO.etiqueta} valor={<PlazoEntrega envio={e} />} className="sm:col-span-2" />
             </dl>
           </Tarjeta>
+          {/* La API manda `precio` en null sin `tarifas.ver` (D-16 de 5.1). */}
+          {e.precio ? <TarjetaPrecio precio={e.precio} /> : null}
           <Tarjeta className="flex flex-col gap-2">
             <h2 className="text-xl font-bold text-navy-900">Referencias</h2>
             {e.referencias.length === 0 ? (

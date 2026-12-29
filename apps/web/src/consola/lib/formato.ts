@@ -13,6 +13,7 @@ const FECHA_HORA = new Intl.DateTimeFormat("es-CO", {
   hourCycle: "h23",
 });
 const PESOS = new Intl.NumberFormat("es-CO", { maximumFractionDigits: 0 });
+const KILOS = new Intl.NumberFormat("es-CO", { maximumFractionDigits: 3 });
 
 function partes(f: Intl.DateTimeFormat, iso: string): Record<string, string> {
   return Object.fromEntries(f.formatToParts(new Date(iso)).map((p) => [p.type, p.value]));
@@ -27,6 +28,11 @@ export function fechaHora(iso: string): string {
 /** `$ 1.234.567`: separador de miles es-CO, sin decimales. */
 export function pesos(valor: number | string): string {
   return `$ ${PESOS.format(Number(valor))}`;
+}
+
+/** `4.5` → `4,5 kg`: coma decimal, hasta 3 decimales y sin ceros al final. */
+export function kilos(valor: number | string): string {
+  return `${KILOS.format(Number(valor))} kg`;
 }
 
 const MESES = [
