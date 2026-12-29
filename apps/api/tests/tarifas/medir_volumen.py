@@ -1,11 +1,11 @@
-"""Cuánto tarda importar llegadas IMILE nuevas y corregir una tarifa, con datos sintéticos que se revierten.
+"""Cuánto tarda importar llegadas IMILE, corregir una tarifa y confirmar un mes, con datos que se revierten.
 
 Contra la base local, con el candado de pytest (no lo recoge pytest):
 
     lockf -k -t 3000 /tmp/lucg-pytest.lock uv run python -m tests.tarifas.medir_volumen importacion \
         --filas 600 --repetir 3 [--precio con-tarifa]
     lockf -k -t 3000 /tmp/lucg-pytest.lock uv run python -m tests.tarifas.medir_volumen correccion \
-        --envios 2000 --repetir 3
+        --envios 2000 --repetir 3        # o `confirmacion`, con las mismas opciones
 
 `importacion`: cada repetición crea, como `lucg_api`, una cuenta IMILE con contrato y una importación, y
 procesa las filas con `_procesar_fila`, la función por fila del worker, sobre una transacción que se revierte.
@@ -20,6 +20,11 @@ desde hoy con una excepción por municipio activo, y las llegadas son de hoy y n
 `correccion`: cada repetición siembra por conjuntos los envíos aceptados hoy, les da precio con el alta real
 de la tarifa y mide por separado `ver_efecto` y `corregir`, que vuelve a calcular el efecto. Es el peor caso:
 la corrección cambia el cobro de todos. Lo sembrado no está en las estadísticas de la base y no hay COMMIT.
+
+`confirmacion`: registra una vez, con `registrar_evento`, la llegada y la entrega de cada envío, y confirma
+ese mes en cada repetición sobre un savepoint que se revierte, con el mes siguiente como `ahora`. Mide el
+total y cuánto pasa desde que se toma el candado compartido de las tarifas, que en la API dura hasta el
+COMMIT.
 """
 
 import argparse
@@ -45,11 +50,16 @@ from app.modules.conectores.imile import columnas as c
 from app.modules.conectores.imile import payloads, servicio
 from app.modules.conectores.imile.lectura import FilaLeida
 from app.modules.conectores.imile.normalizacion import Catalogos
+from app.modules.envios.estados import ActorTipo, TipoEvento
 from app.modules.envios.plazos import BOGOTA
+from app.modules.envios.servicio import registrar_evento
+from app.modules.liquidacion.calculo import periodo_de, periodo_siguiente
 from app.modules.liquidacion.repartidores import hoy_bogota
+from app.modules.reportes import confirmacion
 from app.modules.tarifas import correccion, precios, vigencia
 from app.modules.tarifas.esquemas import TarifaCuentaIn
 from app.modules.tarifas.esquemas_correccion import EfectoCorreccionIn
+from tests.envios.conftest import UBICACION, datos_envio, nuevo_evento
 from tests.fabricas import CONTEXTO_COORDINADOR, crear_cuenta_imile, crear_usuario
 
 #: Solo la base local, con el rol de la API.
@@ -299,9 +309,90 @@ def medir_correccion(n: int, repetir: int) -> None:
     _imprimir(f"corrección de {n} envíos, aplicar", [a for _, a in tiempos])
 
 
+def _sembrar_entregados(s: Session, cuenta: uuid.UUID, n: int) -> None:
+    """`n` envíos llegados y entregados ahora, repartidos entre los municipios activos y con peso."""
+    marca = uuid.uuid4().hex[:6].upper()
+    municipios = [e["municipio_codigo"] for e in _valores(s)["excepciones"]]
+    for i in range(n):
+        datos = {"municipio_codigo": municipios[i % len(municipios)], "peso_kg": 1 + i % 12}
+        llegada = registrar_evento(
+            s,
+            nuevo_evento(TipoEvento.IMILE_LLEGADA, ActorTipo.CONECTOR, ubicacion_id=UBICACION),
+            envio_nuevo=datos_envio(cuenta, f"VOL{marca}{i:07d}", **datos),
+        )
+        entrega = nuevo_evento(TipoEvento.IMILE_ENTREGA, ActorTipo.CONECTOR, envio_id=llegada.envio_id)
+        registrar_evento(s, entrega)
+
+
+@contextmanager
+def _anotar_candado() -> Iterator[list[float]]:
+    """La hora en que se tomó cada candado compartido de las tarifas."""
+    original, tomado = precios.compartir, []
+
+    def compartir(s: Session) -> None:
+        original(s)
+        tomado.append(time.perf_counter())
+
+    precios.compartir = compartir
+    try:
+        yield tomado
+    finally:
+        precios.compartir = original
+
+
+def _confirmar_una_vez(
+    s: Session, cuenta: uuid.UUID, actor: uuid.UUID, n: int, periodo: str
+) -> tuple[float, float]:
+    """Segundos de confirmar el mes y, de ellos, los que tiene el candado compartido; revierte la lista."""
+    anio, mes = (int(x) for x in periodo_siguiente(periodo).split("-"))
+    ahora = datetime(anio, mes, 2, tzinfo=BOGOTA)
+    vista = confirmacion.obtener_lista(s, cuenta, periodo, ahora=ahora)
+    assert (len(vista.contenido.facturables), vista.puede_confirmar) == (n, True)
+    punto = s.begin_nested()
+    try:
+        with _anotar_candado() as tomado:
+            antes = time.perf_counter()
+            confirmacion.confirmar_lista(
+                s, cuenta, periodo, huella_vista=vista.huella, actor_id=actor, ahora=ahora
+            )
+            fin = time.perf_counter()
+    finally:
+        punto.rollback()
+    return fin - antes, fin - tomado[0]
+
+
+def medir_confirmacion(n: int, repetir: int) -> None:
+    motor = create_engine(URL)
+    try:
+        with motor.connect() as con:
+            print(f"# antes: VOL={_estado(con)[0]}", flush=True)
+            transaccion = con.begin()
+            try:
+                con.execute(text("select app.set_contexto(:t, :o, :r)"), CONTEXTO_COORDINADOR)
+                with Session(bind=con, join_transaction_mode="create_savepoint") as s:
+                    cuenta = crear_cuenta_imile(s, "Medición de la confirmación")
+                    _, actor = _crear_tarifa(s, cuenta)
+                    periodo = periodo_de(hoy_bogota())
+                    _sembrar_entregados(s, cuenta, n)
+                    s.commit()
+                    tiempos = []
+                    for i in range(1, repetir + 1):
+                        tiempos.append(_confirmar_una_vez(s, cuenta, actor, n, periodo))
+                        total, candado = tiempos[-1]
+                        tiempo = f"total {total:.2f} s, con el candado {candado:.2f} s"
+                        print(f"  {i}/{repetir}: {tiempo} carga={os.getloadavg()[0]:.1f}", flush=True)
+            finally:
+                transaccion.rollback()
+            print(f"# después: VOL={_estado(con)[0]}", flush=True)
+    finally:
+        motor.dispose()
+    _imprimir(f"confirmación de {n} envíos, total", [t for t, _ in tiempos])
+    _imprimir(f"confirmación de {n} envíos, con el candado", [c for _, c in tiempos])
+
+
 def main() -> None:
     p = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
-    p.add_argument("modo", choices=("importacion", "correccion"))
+    p.add_argument("modo", choices=("importacion", "correccion", "confirmacion"))
     p.add_argument("--filas", type=int, default=600)
     p.add_argument("--envios", type=int, default=2000)
     p.add_argument("--repetir", type=int, default=3)
@@ -310,8 +401,10 @@ def main() -> None:
     print(f"# carga de la máquina al empezar: {os.getloadavg()[0]:.1f}", flush=True)
     if a.modo == "importacion":
         medir_importacion(a.filas, a.repetir, a.precio)
-    else:
+    elif a.modo == "correccion":
         medir_correccion(a.envios, a.repetir)
+    else:
+        medir_confirmacion(a.envios, a.repetir)
     print(f"# carga de la máquina al terminar: {os.getloadavg()[0]:.1f}", flush=True)
 
 

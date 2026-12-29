@@ -109,3 +109,31 @@ select (select count(*) from app.referencias_externas where valor like 'VOL%') a
        (select count(*) from app.tarifas_cuenta t join app.cuentas c on c.id = t.cuenta_id
          where c.nombre like 'Medición de la %') as tarifas;
 ```
+
+### Confirmación de un mes grande (plan 11, solo como medida)
+
+Pedida en `deferred-items.md`. Tomada el 2026-12-29 entre las 17:23 y las 17:39 (Bogotá), mediana de 3 repeticiones. Un mes con todos los
+envíos entregados y con precio, de un bulto y con dos eventos cada uno. No tiene umbral ni cambia nada de la aplicación.
+
+- Confirmación 2000 envíos: total 0.61 s, con el candado compartido 0.36 s (rangos 0.61-0.64 y 0.34-0.38 s)
+- Confirmación 6000 envíos: total 1.92 s, con el candado compartido 1.10 s (rangos 1.87-2.09 y 1.10-1.23 s)
+
+- El candado se retiene durante el segundo cálculo y la escritura, algo más de la mitad del total. No incluye el COMMIT ni la red.
+- Un alta o corrección de tarifa espera 3 s como máximo (`ESPERA_MAXIMA_S`) antes de responder TARIFAS_OCUPADAS. Con 6.000 envíos no se
+  llega. **Por extrapolación, sin medir,** a unos 0,18 ms por envío se llegaría cerca de los 16.000 en un mes; en una máquina más lenta o con
+  más eventos por envío, antes.
+
+**Condiciones:** sin otro ejecutor activo en las dos tandas; el vigilante no vio ninguna suite ni compilación. Carga al empezar y al
+terminar: 2,8 y 2,5 (2.000), 4,3 y 2,8 (6.000).
+
+**Tandas descartadas**, porque entró otra tarea de otro proyecto: 17:23, 2.000 envíos, total 0.65 s; 17:24, 6.000, total 2.67 s con la
+carga en 8,1; 17:39, 20.000, cortada antes de medir. Un segundo intento con
+20.000 se abandonó sin recoger su resultado: pide una ventana quieta de varios minutos.
+
+**Cómo se repite** (desde `apps/api`):
+
+```
+lockf -k -t 3000 /tmp/lucg-pytest.lock uv run python -m tests.tarifas.medir_volumen confirmacion --envios 6000 --repetir 3
+```
+
+**Limpieza:** la consulta de arriba volvió a dar 0 en las cuatro columnas.
