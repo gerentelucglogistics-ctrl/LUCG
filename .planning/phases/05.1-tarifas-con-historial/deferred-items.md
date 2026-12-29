@@ -53,3 +53,19 @@
 - **Plan 20:** una entrada DESTINO o CORRECCION del historial puede cambiar solo la devolución, y el UI-SPEC no tiene texto para eso.
 - **Limpieza no aplicada:** pasar la escritura del peso de `bodega/peso.py` a `envios/servicio.py`, para que `app.envios` y `app.pesos_envio`
   tengan un solo escritor; y mover los ayudantes de `test_recorrido.py` y `test_precios.py` a `tests/fabricas_tarifas.py`.
+
+## Vistos en la ola 6 (planes 12 y 13)
+
+- **Ya se puede desplegar el plan 10:** confirmar escribe `valor` en cada renglón. La consola, en cambio, no está lista hasta el plan 21.
+- **Plan 21, antes de desplegar:** la API deja confirmar un mes con solo devoluciones cobradas, pero la pantalla todavía dice «0 envíos», «Se
+  informan, no suman» y «No hay envíos facturables para confirmar». Hay que cambiar el diálogo, la tarjeta «Devueltos» y el mensaje de
+  `totales.envios === 0`.
+- **Plan 15:** los textos de ENVIOS_SIN_TARIFA, ENVIOS_SIN_PESO y los motivos nuevos del precio pasan a ese plan (ya está en su texto).
+- **Asignación en lote:** un envío SIN_DESTINO con otra tarifa anotada no entra y sigue en la lista. `asignables` sí lo cuenta, así que «Asignar
+  tarifa a los {n}» puede decir más que el efecto. Planes 20 y 22: el diálogo muestra `envios` del efecto, no `asignables`.
+- **Decisión de cobro pendiente:** al asignar tarifa a un envío ya devuelto por completo, el efecto suma su precio de entrega y no la
+  devolución, que es lo que se cobra. El efecto de una corrección sí cuenta la devolución.
+- **Decisión pendiente:** un envío devuelto por completo y sin peso sale en «Precios por resolver», aunque el peso no cambie lo que se cobra.
+- **Plan 11:** medir también la confirmación de un mes grande. Durante el segundo cálculo retiene el candado compartido, y un alta o corrección
+  de tarifa puede responder TARIFAS_OCUPADAS.
+- **Plan 16:** probar dos asignaciones a la vez y la confirmación contra un lote del teléfono en orden inverso.

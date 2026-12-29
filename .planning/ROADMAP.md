@@ -1206,8 +1206,8 @@ Plans:
 - [x] 05.1-10-PLAN.md — (ola 5) facturables con valores: contenido versión 2, lista de envíos y Excel
 
 **Wave 6** *(blocked on Wave 5 completion)*
-- [ ] 05.1-12-PLAN.md — (ola 6) precios por resolver y asignación de tarifa, uno o en lote
-- [ ] 05.1-13-PLAN.md — (ola 6) confirmar facturables con valores, avisos y cobro único
+- [x] 05.1-12-PLAN.md — (ola 6) precios por resolver y asignación de tarifa, uno o en lote
+- [x] 05.1-13-PLAN.md — (ola 6) confirmar facturables con valores, avisos y cobro único
 
 **Wave 7** *(blocked on Wave 6 completion)*
 - [ ] 05.1-11-PLAN.md — (ola 7) medición de la importación y de una corrección grande; decisión S-8; sola en su ola
