@@ -51,7 +51,7 @@ class ListaOcupada(ErrorDominio):
 
 
 class ListaSinFacturables(ErrorDominio):
-    """El mes no tiene envíos facturables que confirmar. 409."""
+    """El mes no tiene entregas ni devoluciones que cobrar. 409."""
 
     def __init__(self) -> None:
         super().__init__("LISTA_SIN_FACTURABLES", "No hay envíos facturables para confirmar")

@@ -675,6 +675,21 @@ def test_una_devolucion_cobrada_que_se_deshace_se_avisa(
     assert _renglones(s, cuenta).keys() == {envio, otro}
 
 
+def test_una_devolucion_cobrada_que_se_deshace_y_se_repite_no_se_avisa_ni_se_cobra_otra_vez(
+    sesion_lucg: Session, actores: Actores, cuenta: uuid.UUID
+) -> None:
+    s = sesion_lucg
+    tarifa_hoy(s, cuenta, base=8000, devolucion=4000)
+    envio = _devuelto(s, actores, cuenta, _en(11, 9))
+    _confirmar_lista(s, actores, cuenta, NOV, _en(12, 2))
+    _corregir(s, actores, envio, E.RECIBIDO_BODEGA, _en(12, 3))
+    _corregir(s, actores, envio, E.DEVUELTO_REMITENTE, _en(12, 5))
+
+    assert _leer(s, cuenta, NOV, _en(12, 6)).corregidos_despues == ()
+    diciembre = calcular_lista(s, cuenta, DIC)
+    assert (diciembre.por_revisar, diciembre.devueltos) == ([], [])
+
+
 def test_una_entrega_deshecha_antes_de_cobrar_la_devolucion_no_se_avisa(
     sesion_lucg: Session, actores: Actores, cuenta: uuid.UUID
 ) -> None:

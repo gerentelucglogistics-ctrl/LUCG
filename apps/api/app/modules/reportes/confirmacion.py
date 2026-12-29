@@ -37,7 +37,13 @@ from app.modules.reportes.errores import (
     ListaOcupada,
     ListaSinFacturables,
 )
-from app.modules.reportes.facturables import Panorama, lista_de, panorama
+from app.modules.reportes.facturables import (
+    Panorama,
+    corregidos_de,
+    lista_de,
+    meses_por_cobrar,
+    panorama,
+)
 from app.modules.tarifas import precios
 
 _CONECTOR = "IMILE"
@@ -81,6 +87,8 @@ CodigoVerificacion = Literal[
     "IMPORTACIONES_SIN_TERMINAR",
     "CONFLICTOS_ABIERTOS",
     "ENVIOS_POR_REVISAR",
+    "ENVIOS_SIN_TARIFA",
+    "ENVIOS_SIN_PESO",
 ]
 
 
@@ -115,12 +123,14 @@ def _item(
     return ItemVerificacion(codigo, conteo == 0, bloquea, conteo, periodo)
 
 
-def verificar(s: Session, panorama: Panorama, periodo: str, ahora: datetime) -> tuple[ItemVerificacion, ...]:
-    """Los ítems de un mes sin confirmar, en orden fijo. IMPORTACIONES_SIN_TERMINAR solo sale si la cuenta usa
-    conector; un mes anterior sin facturables no bloquea (no se confirma)."""
-    cuenta = panorama.cuenta.id
+def verificar(
+    s: Session, p: Panorama, lista: ContenidoConValores, ahora: datetime
+) -> tuple[ItemVerificacion, ...]:
+    """Los ítems de la lista de un mes sin confirmar, en orden fijo. IMPORTACIONES_SIN_TERMINAR solo sale si
+    la cuenta usa conector; un mes anterior sin nada que cobrar no bloquea (no se confirma)."""
+    cuenta, periodo = lista.cuenta.id, lista.periodo
     parametros = {"cuenta": cuenta}
-    anteriores = sorted(m for m in panorama.facturables if m < periodo)
+    anteriores = [m for m in meses_por_cobrar(p) if m < periodo]
     items = [
         _item("MES_NO_TERMINADO", int(not mes_terminado(periodo, ahora)), bloquea=True),
         _item(
@@ -133,10 +143,12 @@ def verificar(s: Session, panorama: Panorama, periodo: str, ahora: datetime) -> 
     if usa_conector(s, cuenta, _CONECTOR):
         conteo = s.execute(_IMPORTACIONES, parametros).scalar_one()
         items.append(_item("IMPORTACIONES_SIN_TERMINAR", conteo, bloquea=True))
-    por_revisar = {f.envio_id for f in panorama.por_revisar.get(periodo, [])}
+    por_revisar = {f.envio_id for f in lista.por_revisar}
     items += [
         _item("CONFLICTOS_ABIERTOS", s.execute(_CONFLICTOS, parametros).scalar_one(), bloquea=False),
         _item("ENVIOS_POR_REVISAR", len(por_revisar), bloquea=False),
+        _item("ENVIOS_SIN_TARIFA", lista.totales.sin_tarifa, bloquea=False),
+        _item("ENVIOS_SIN_PESO", lista.totales.sin_peso, bloquea=False),
     ]
     return tuple(items)
 
@@ -154,7 +166,6 @@ def _congelada(s: Session, cuenta_id: uuid.UUID, periodo: str, fila: RowMapping)
             tags={"periodo": periodo},
         )
         raise IntegridadReporte()
-    corregidos = panorama(s, cuenta_id).corregidos
     return ListaLeida(
         estado="CONFIRMADA",
         contenido=leer_contenido(fila["contenido"]),
@@ -163,7 +174,7 @@ def _congelada(s: Session, cuenta_id: uuid.UUID, periodo: str, fila: RowMapping)
         confirmada_por_nombre=fila["confirmada_por_nombre"],
         items=(),
         puede_confirmar=False,
-        corregidos_despues=tuple(f for f in corregidos if f.periodo_listado == periodo),
+        corregidos_despues=corregidos_de(s, cuenta_id, periodo),
     )
 
 
@@ -175,7 +186,7 @@ def obtener_lista(s: Session, cuenta_id: uuid.UUID, periodo: str, *, ahora: date
         return _congelada(s, cuenta_id, periodo, fila)
     p = panorama(s, cuenta_id)
     contenido = lista_de(p, periodo)
-    items = verificar(s, p, periodo, ahora)
+    items = verificar(s, p, contenido, ahora)
     return ListaLeida(
         estado="BORRADOR",
         contenido=contenido,
@@ -183,7 +194,7 @@ def obtener_lista(s: Session, cuenta_id: uuid.UUID, periodo: str, *, ahora: date
         confirmada_en=None,
         confirmada_por_nombre=None,
         items=items,
-        puede_confirmar=not _bloqueos(items) and contenido.totales.envios > 0,
+        puede_confirmar=not _bloqueos(items) and periodo in meses_por_cobrar(p),
         corregidos_despues=(),
     )
 
@@ -235,10 +246,11 @@ def confirmar_lista(
     huella.
 
     Orden (ADR-040 §8): candado de la cuenta → ¿ya confirmada? → calcular → envíos de la lista (LISTA_OCUPADA)
-    → candado compartido de las tarifas → volver a calcular → verificación previa (LISTA_BLOQUEADA) → vacía
-    (LISTA_SIN_FACTURABLES) → lista y renglones → auditoría. Los dos cálculos tienen que dar la huella vista
-    (LISTA_CAMBIO): por eso el segundo no puede traer un envío sin bloquear, y lo que se guarda es lo que se
-    revisó. Con los envíos tomados solo se espera a quien escribe una tarifa, que nunca bloquea envíos.
+    → candado compartido de las tarifas → volver a calcular → verificación previa (LISTA_BLOQUEADA) → nada
+    que cobrar (LISTA_SIN_FACTURABLES) → lista y renglones → auditoría. Los dos cálculos tienen que dar la
+    huella vista (LISTA_CAMBIO): por eso el segundo no puede traer un envío sin bloquear, y lo que se guarda
+    es lo que se revisó. Con los envíos tomados solo se espera a quien escribe una tarifa, que nunca bloquea
+    envíos.
 
     La transacción debe ir en READ COMMITTED, para ver lo que confirmó quien tenía el candado. No hace commit.
 
@@ -254,9 +266,9 @@ def confirmar_lista(
     _bloquear_envios(s, [f.envio_id for f in lista.facturables] + [f.envio_id for f in lista.devueltos])
     precios.compartir(s)
     p, lista, contenido = _lo_revisado(s, cuenta_id, periodo, huella_vista)
-    if bloqueos := _bloqueos(verificar(s, p, periodo, ahora)):
+    if bloqueos := _bloqueos(verificar(s, p, lista, ahora)):
         raise ListaBloqueada(bloqueos)
-    if not lista.facturables:
+    if periodo not in meses_por_cobrar(p):
         raise ListaSinFacturables()
 
     # Las dos restricciones dicen lo mismo: el envío ya salió en otra lista.
