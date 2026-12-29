@@ -23,29 +23,29 @@ function Renglon({ concepto, valor, className = "" }: { concepto: string; valor:
  * (regla 5). Un total nulo es «sin precio» y sale «—»; 0 es un precio. Quien la usa la pinta solo si la API mandó `precio`.
  */
 export function TarjetaPrecio({ precio: p }: { precio: PrecioEnvio }) {
-  const conPrecio = p.total !== null;
-  const alLlegar = p.situacion === "PRECIO_AL_LLEGAR";
+  const { total, situacion } = p;
+  const conPrecio = total !== null;
   return (
     <Tarjeta className="flex flex-col gap-4">
       <h2 className="font-display text-xl font-bold text-navy-900">{T.titulo}</h2>
       <div className="flex flex-col gap-1">
         <div className="flex flex-wrap items-center gap-3">
           <p data-testid="valor-precio" className="text-2xl font-bold text-navy-900 tabular-nums">
-            {p.total === null ? T.sinValor : pesos(p.total)}
+            {conPrecio ? pesos(total) : T.sinValor}
           </p>
           {conPrecio && p.sin_peso ? <InsigniaMarca texto={T.sinPeso} /> : null}
-          {!conPrecio && !alLlegar ? <InsigniaMarca texto={T.sinTarifa} /> : null}
+          {situacion === "SIN_TARIFA" ? <InsigniaMarca texto={T.sinTarifa} /> : null}
         </div>
         {conPrecio ? <p className="text-sm text-muted">{T.antesDeImpuestos}</p> : null}
-        {alLlegar ? <p className="text-base text-ink">{T.alLlegar}</p> : null}
+        {situacion === "PRECIO_AL_LLEGAR" ? <p className="text-base text-ink">{T.alLlegar}</p> : null}
         {p.motivo ? <p className="text-sm text-muted">{MOTIVO_SIN_TARIFA[p.motivo]}</p> : null}
       </div>
-      {p.total !== null ? (
+      {conPrecio ? (
         <dl data-testid="desglose-precio" className="flex flex-col gap-2 text-base text-ink tabular-nums">
           {p.lineas.map((l) => (
             <Renglon key={l.concepto} concepto={textoLinea(l, p.kilos_incluidos)} valor={l.subtotal} />
           ))}
-          <Renglon concepto={T.total} valor={p.total} className="border-t border-line pt-2 font-bold" />
+          <Renglon concepto={T.total} valor={total} className="border-t border-line pt-2 font-bold" />
         </dl>
       ) : null}
       {p.tarifa ? (
