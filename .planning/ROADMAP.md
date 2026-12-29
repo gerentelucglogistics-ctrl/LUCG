@@ -1189,7 +1189,7 @@ Plans:
 - [x] 05.1-03-PLAN.md — (ola 1) fórmula del precio y muestra fija de una lista anterior
 
 **Wave 2** *(blocked on Wave 1 completion)*
-- [ ] 05.1-26-PLAN.md — (ola 2) medida base de la importación, candados y primera tarifa de una cuenta; sola en su ola
+- [x] 05.1-26-PLAN.md — (ola 2) medida base de la importación, candados y primera tarifa de una cuenta; sola en su ola
 
 **Wave 3** *(blocked on Wave 2 completion)*
 *Orquestador: `gsd-executor` en `opus` antes de lanzar esta ola.*

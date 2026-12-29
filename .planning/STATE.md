@@ -3,18 +3,18 @@ gsd_state_version: "1.0"
 milestone: v1.0
 current_phase: "5.1"
 current_phase_name: Tarifas con historial
-current_plan: 26
+current_plan: 4
 status: executing
-stopped_at: "Fase 5.1: ola 1 de 16 completa (planes 01, 02 y 03); siguiente /gsd:execute-phase 5.1 --wave 2"
+stopped_at: "Fase 5.1: olas 1 y 2 de 16 completas (planes 01, 02, 03 y 26); siguiente: gsd-executor en opus y /gsd:execute-phase 5.1 --wave 3"
 last_updated: "2026-12-28T20:56:32.574Z"
 last_activity: 2026-12-28
-last_activity_desc: "Fase 5.1: ola 1 completa, 3 de 26 planes"
+last_activity_desc: "Fase 5.1: ola 2 completa, 4 de 26 planes"
 state_head: 46336b7a5bc295b707169d1a5b8c1630e521e6ce
 progress:
   total_phases: 40
   completed_phases: 28
   total_plans: 477
-  completed_plans: 454
+  completed_plans: 455
   percent: 70
 milestone_name: milestone
 ---
@@ -26,8 +26,8 @@ milestone_name: milestone
 **Fase 4.4 (Inventario inicial, capacitación y operación en paralelo) completada en dev y promovida el 2026-12-28**
 (ADR-038 y ADR-039): 30 planes en 17 olas, con las migraciones 0032 (cruce) y 0033 (rol de copias); ciclos en los PR #134 y #135;
 promoción en el #136 (merge `eb70e80`). Prod: run 52258765671, en espera de la aprobación de jaras97 (leído el
-2026-12-28). Sigue la 5.1: planeada el 2026-12-28, 26 planes en 16 olas; ola 1 ejecutada en local
-(migración 0034, ADR-040 y fórmula del precio). Las olas se lanzan con `--wave`
+2026-12-28). Sigue la 5.1: planeada el 2026-12-28, 26 planes en 16 olas; olas 1 y 2 ejecutadas en local
+(migración 0034, ADR-040, fórmula del precio, medida base de la importación y primera tarifa de una cuenta). Las olas se lanzan con `--wave`
 por el cambio de modelo del ejecutor (ROADMAP, Phase 5.1).
 
 - **H4 no está cumplido.** Pide diez días reales sin diferencias por explicar, y LUCG no tiene fecha de arranque (D-01, D-20).
@@ -744,22 +744,22 @@ See: .planning/PROJECT.md (updated 2026-11-26)
 ## Current Position
 
 Phase: 5.1 (Tarifas con historial) — EXECUTING
-Plan: 3 of 26 completos (01, 02 y 03); sigue el 26, solo en la ola 2
+Plan: 4 of 26 completos (01, 02, 03 y 26); sigue el 04, solo en la ola 3
 **Current Phase:** 5.1
 **Current Phase Name:** Tarifas con historial
-**Current Plan:** 26
+**Current Plan:** 4
 **Total Plans in Phase:** 26
 **Status:** Executing Phase 5.1
-**Last Activity:** 2026-12-28 — Fase 5.1, ola 1 completa
-**Last Activity Description:** Fase 5.1: ola 1 completa, 3 de 26 planes
+**Last Activity:** 2026-12-28 — Fase 5.1, ola 2 completa
+**Last Activity Description:** Fase 5.1: ola 2 completa, 4 de 26 planes
 
 Progress: [███████░░░] 70% (28 de 40 fases completas)
 
 ## Session Continuity
 
 **Last session:** 2026-12-28T19:17:43.282Z
-**Stopped at:** Fase 5.1: ola 1 de 16 completa (planes 01, 02 y 03); siguiente /gsd:execute-phase 5.1 --wave 2
-**Resume File:** .planning/phases/05.1-tarifas-con-historial/05.1-26-PLAN.md
+**Stopped at:** Fase 5.1: olas 1 y 2 de 16 completas (planes 01, 02, 03 y 26); siguiente: `gsd-executor` en opus y /gsd:execute-phase 5.1 --wave 3
+**Resume File:** .planning/phases/05.1-tarifas-con-historial/05.1-04-PLAN.md
 
 ## Performance Metrics
 
