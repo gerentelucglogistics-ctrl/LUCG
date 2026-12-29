@@ -37,6 +37,7 @@ from contextlib import contextmanager, nullcontext
 from datetime import datetime, timedelta
 from datetime import time as hora_del_dia
 from typing import Any, Literal, get_args
+from unittest.mock import patch
 
 from sqlalchemy import Connection, create_engine, text
 from sqlalchemy.orm import Session
@@ -117,13 +118,15 @@ def _crear_tarifa(s: Session, cuenta: uuid.UUID) -> tuple[uuid.UUID, uuid.UUID]:
 
 
 @contextmanager
-def _sin_precio() -> Iterator[None]:
-    original = precios.al_registrar
-    precios.al_registrar = lambda *_, **__: None  # type: ignore[assignment]
+def _sesion_revertida(con: Connection) -> Iterator[Session]:
+    """Una sesión con el contexto del coordinador; revierte todo al salir."""
+    transaccion = con.begin()
     try:
-        yield
+        con.execute(text("select app.set_contexto(:t, :o, :r)"), CONTEXTO_COORDINADOR)
+        with Session(bind=con, join_transaction_mode="create_savepoint") as s:
+            yield s
     finally:
-        precios.al_registrar = original
+        transaccion.rollback()
 
 
 def _filas(n: int, *, de_hoy: bool) -> list[FilaLeida]:
@@ -186,39 +189,34 @@ def _contexto(s: Session, cuenta: uuid.UUID) -> servicio._Contexto:
 
 def _una_vez(con: Connection, filas: list[FilaLeida], modo: Modo) -> float:
     """Segundos de procesar `filas` como envíos nuevos; revierte todo."""
-    transaccion = con.begin()
-    try:
-        con.execute(text("select app.set_contexto(:t, :o, :r)"), CONTEXTO_COORDINADOR)
-        with Session(bind=con, join_transaction_mode="create_savepoint") as s:
-            cuenta = crear_cuenta_imile(s, "Medición de la importación")
-            if modo == "con-tarifa":
-                _crear_tarifa(s, cuenta)
-            ctx = _contexto(s, cuenta)
-            s.commit()
-            with _sin_precio() if modo == "sin-precio" else nullcontext():
-                antes = time.perf_counter()
-                for fila in filas:
-                    servicio._procesar_fila(s, ctx, fila)
-                segundos = time.perf_counter() - antes
-            fijar_contexto(s, None)
-            resultados = s.execute(
-                text(
-                    "select resultado, count(*) from app.importacion_filas"
-                    " where importacion_id = :i group by 1"
-                ),
-                {"i": ctx.importacion_id},
-            ).all()
-            # Una fila que falla es mucho más rápida que una que crea el envío: la cifra no valdría.
-            assert dict(resultados) == {"creada": len(filas)}, f"filas sin crear envío: {resultados}"
-            situaciones = s.execute(text(_PRECIOS), {"i": ctx.importacion_id}).all()
-            esperado = {
-                "con-tarifa": {"CON_PRECIO": len(filas)},
-                "sin-tarifa": {"SIN_TARIFA": len(filas)},
-                "sin-precio": {},
-            }[modo]
-            assert dict(situaciones) == esperado, f"precios: {situaciones}"
-    finally:
-        transaccion.rollback()
+    with _sesion_revertida(con) as s:
+        cuenta = crear_cuenta_imile(s, "Medición de la importación")
+        if modo == "con-tarifa":
+            _crear_tarifa(s, cuenta)
+        ctx = _contexto(s, cuenta)
+        s.commit()
+        apagado = patch.object(precios, "al_registrar", lambda *_, **__: None)
+        with apagado if modo == "sin-precio" else nullcontext():
+            antes = time.perf_counter()
+            for fila in filas:
+                servicio._procesar_fila(s, ctx, fila)
+            segundos = time.perf_counter() - antes
+        fijar_contexto(s, None)
+        resultados = s.execute(
+            text(
+                "select resultado, count(*) from app.importacion_filas where importacion_id = :i group by 1"
+            ),
+            {"i": ctx.importacion_id},
+        ).all()
+        # Una fila que falla es mucho más rápida que una que crea el envío: la cifra no valdría.
+        assert dict(resultados) == {"creada": len(filas)}, f"filas sin crear envío: {resultados}"
+        situaciones = s.execute(text(_PRECIOS), {"i": ctx.importacion_id}).all()
+        esperado = {
+            "con-tarifa": {"CON_PRECIO": len(filas)},
+            "sin-tarifa": {"SIN_TARIFA": len(filas)},
+            "sin-precio": {},
+        }[modo]
+        assert dict(situaciones) == esperado, f"precios: {situaciones}"
     return segundos
 
 
@@ -255,39 +253,34 @@ def _comprobar_lo_aplazado(s: Session) -> None:
 
 def _corregir_una_vez(con: Connection, n: int) -> tuple[float, float]:
     """Segundos de ver el efecto y de aplicar una corrección que cambia `n` envíos; revierte todo."""
-    transaccion = con.begin()
-    try:
-        con.execute(text("select app.set_contexto(:t, :o, :r)"), CONTEXTO_COORDINADOR)
-        with Session(bind=con, join_transaction_mode="create_savepoint") as s:
-            hoy = hoy_bogota()
-            cuenta = crear_cuenta_imile(s, "Medición de la corrección")
-            s.execute(text(_SEMBRAR), {"c": cuenta, "n": n, "hoy": hoy})
-            tarifa, actor = _crear_tarifa(s, cuenta)
-            _comprobar_lo_aplazado(s)
-            s.commit()
-            nuevos = EfectoCorreccionIn.model_validate(_valores(s, subida=1000))
+    with _sesion_revertida(con) as s:
+        hoy = hoy_bogota()
+        cuenta = crear_cuenta_imile(s, "Medición de la corrección")
+        s.execute(text(_SEMBRAR), {"c": cuenta, "n": n, "hoy": hoy})
+        tarifa, actor = _crear_tarifa(s, cuenta)
+        _comprobar_lo_aplazado(s)
+        s.commit()
+        nuevos = EfectoCorreccionIn.model_validate(_valores(s, subida=1000))
 
-            antes = time.perf_counter()
-            efecto = correccion.ver_efecto(s, tarifa, nuevos, hoy=hoy)
-            ver = time.perf_counter() - antes
-            assert (efecto.envios, efecto.total_despues - efecto.total_antes) == (n, 1000 * n), efecto.envios
+        antes = time.perf_counter()
+        efecto = correccion.ver_efecto(s, tarifa, nuevos, hoy=hoy)
+        ver = time.perf_counter() - antes
+        assert (efecto.envios, efecto.total_despues - efecto.total_antes) == (n, 1000 * n), efecto.envios
 
-            antes = time.perf_counter()
-            correccion.corregir(
-                s,
-                tarifa,
-                nuevos,
-                motivo="Medición de una corrección grande",
-                huella_vista=efecto.huella,
-                revision_vista=1,
-                hoy=hoy,
-                actor_id=actor,
-            )
-            _comprobar_lo_aplazado(s)
-            aplicar = time.perf_counter() - antes
-            assert s.execute(text(_CORREGIDOS), {"c": cuenta}).scalar_one() == n
-    finally:
-        transaccion.rollback()
+        antes = time.perf_counter()
+        correccion.corregir(
+            s,
+            tarifa,
+            nuevos,
+            motivo="Medición de una corrección grande",
+            huella_vista=efecto.huella,
+            revision_vista=1,
+            hoy=hoy,
+            actor_id=actor,
+        )
+        _comprobar_lo_aplazado(s)
+        aplicar = time.perf_counter() - antes
+        assert s.execute(text(_CORREGIDOS), {"c": cuenta}).scalar_one() == n
     return ver, aplicar
 
 
@@ -333,11 +326,8 @@ def _anotar_candado() -> Iterator[list[float]]:
         original(s)
         tomado.append(time.perf_counter())
 
-    precios.compartir = compartir
-    try:
+    with patch.object(precios, "compartir", compartir):
         yield tomado
-    finally:
-        precios.compartir = original
 
 
 def _confirmar_una_vez(
@@ -366,23 +356,18 @@ def medir_confirmacion(n: int, repetir: int) -> None:
     try:
         with motor.connect() as con:
             print(f"# antes: VOL={_estado(con)[0]}", flush=True)
-            transaccion = con.begin()
-            try:
-                con.execute(text("select app.set_contexto(:t, :o, :r)"), CONTEXTO_COORDINADOR)
-                with Session(bind=con, join_transaction_mode="create_savepoint") as s:
-                    cuenta = crear_cuenta_imile(s, "Medición de la confirmación")
-                    _, actor = _crear_tarifa(s, cuenta)
-                    periodo = periodo_de(hoy_bogota())
-                    _sembrar_entregados(s, cuenta, n)
-                    s.commit()
-                    tiempos = []
-                    for i in range(1, repetir + 1):
-                        tiempos.append(_confirmar_una_vez(s, cuenta, actor, n, periodo))
-                        total, candado = tiempos[-1]
-                        tiempo = f"total {total:.2f} s, con el candado {candado:.2f} s"
-                        print(f"  {i}/{repetir}: {tiempo} carga={os.getloadavg()[0]:.1f}", flush=True)
-            finally:
-                transaccion.rollback()
+            with _sesion_revertida(con) as s:
+                cuenta = crear_cuenta_imile(s, "Medición de la confirmación")
+                _, actor = _crear_tarifa(s, cuenta)
+                periodo = periodo_de(hoy_bogota())
+                _sembrar_entregados(s, cuenta, n)
+                s.commit()
+                tiempos = []
+                for i in range(1, repetir + 1):
+                    tiempos.append(_confirmar_una_vez(s, cuenta, actor, n, periodo))
+                    total, candado = tiempos[-1]
+                    tiempo = f"total {total:.2f} s, con el candado {candado:.2f} s"
+                    print(f"  {i}/{repetir}: {tiempo} carga={os.getloadavg()[0]:.1f}", flush=True)
             print(f"# después: VOL={_estado(con)[0]}", flush=True)
     finally:
         motor.dispose()

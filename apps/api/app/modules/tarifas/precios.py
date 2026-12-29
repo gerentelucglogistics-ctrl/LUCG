@@ -16,13 +16,13 @@ No importa `envios.servicio`: `envios` llama a este módulo.
 
 import time
 import uuid
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import asdict, dataclass, replace
 from datetime import date
 from decimal import Decimal
 from typing import Any, Final, Literal
 
-from sqlalchemy import RowMapping, text
+from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app.modules.cuentas.errores import CuentaNoEncontrada
@@ -166,6 +166,8 @@ SELECT_DESTINOS: Final = (
     "select t.id as tarifa_id, r.id as revision_id, v.id, v.municipio_codigo, v.zona_id, v.base,"
     " v.kilos_incluidos, v.kilo_adicional, v.bulto_adicional, v.devolucion"
 )
+#: Los ids de `SELECT_DESTINOS`, que en JSON llegan como texto.
+_IDS: Final = ("tarifa_id", "revision_id", "id", "zona_id")
 DE_SU_REVISION: Final = (
     " join app.tarifa_revisiones r on r.tarifa_id = t.id and r.numero = t.revision_actual"
     " join app.tarifa_valores v on v.revision_id = r.id"
@@ -177,22 +179,28 @@ LE_SIRVE: Final = (
     f"(t.servicio = '{ULTIMA_MILLA}'"
     " and (t.cuenta_id = c.id or (t.cuenta_id is null and c.tipo <> 'ALIADO')))"
 )
-# La vigente ese día: primero la propia.
+
+
+def _vigente(dia: str) -> str:
+    """El filtro SQL que deja, de las que le sirven a la cuenta, la vigente ese día: primero la propia."""
+    return (
+        f" where {LE_SIRVE} and t.vigente_desde <= {dia}"
+        f" and (t.vigente_hasta is null or t.vigente_hasta >= {dia})"
+        " order by t.cuenta_id is null limit 1"
+    )
+
+
 _TARIFA_DEL_DIA = text(
     f"{SELECT_DESTINOS} from (select t.id, t.revision_actual from app.tarifas_cuenta t"  # noqa: S608 (constantes)
-    "   join app.cuentas c on c.id = :c"
-    f"   where {LE_SIRVE} and t.vigente_desde <= :d and (t.vigente_hasta is null or t.vigente_hasta >= :d)"
-    f"   order by t.cuenta_id is null limit 1) t{DE_SU_REVISION}"
+    f"   join app.cuentas c on c.id = :c{_vigente(':d')}) t{DE_SU_REVISION}"
 )
-# `_LEER` con los destinos de la tarifa vigente el día que decide, el mismo de `_aceptar`: una ida menos por
+# `_LEER` con los destinos de la tarifa vigente el día que decide, el mismo de `_decidir`: una ida menos por
 # envío. Nunca lleva el candado dentro (ADR-040 §8, regla a).
 _LEER_CON_TARIFA = text(
     f"{_GUARDADO}, (select json_agg(d) from ({SELECT_DESTINOS} from"  # noqa: S608 (constantes)
     "   (select t.id, t.revision_actual from app.tarifas_cuenta t cross join (select"
     f"     case when c.tipo = 'ALIADO' then cast(:aceptado as date) else {_CREADO_EL} end as dia) x"
-    f"    where {LE_SIRVE} and t.vigente_desde <= x.dia"
-    "      and (t.vigente_hasta is null or t.vigente_hasta >= x.dia)"
-    f"    order by t.cuenta_id is null limit 1) t{DE_SU_REVISION}) d) as destinos{_DEL_ENVIO}"
+    f"   {_vigente('x.dia')}) t{DE_SU_REVISION}) d) as destinos{_DEL_ENVIO}"
 )
 # El historial guarda la fila anterior y la nueva, sin los ids que ya son columnas. `antes` es nulo si el
 # envío estaba en PRECIO_AL_LLEGAR: no había nada decidido. Sin causa no hay entrada.
@@ -223,16 +231,8 @@ def tarifa_del_dia(s: Session, cuenta_id: uuid.UUID, dia: date) -> TarifaLeida |
     return tarifa_de(s.execute(_TARIFA_DEL_DIA, {"c": cuenta_id, "d": dia}).mappings().all())
 
 
-def tarifa_de(filas: Sequence[RowMapping]) -> TarifaLeida | None:
+def tarifa_de(filas: Sequence[Mapping[Any, Any]]) -> TarifaLeida | None:
     """La tarifa de las filas de `SELECT_DESTINOS`; None si no hay ninguna."""
-    return _tarifa(filas)
-
-
-#: Los ids de `SELECT_DESTINOS`, que en JSON llegan como texto.
-_IDS: Final = ("tarifa_id", "revision_id", "id", "zona_id")
-
-
-def _tarifa(filas: Sequence[Mapping[Any, Any]]) -> TarifaLeida | None:
     if not filas:
         return None
     destinos = [
@@ -306,7 +306,7 @@ def _leer_con_tarifa(
         return None
     f = dict(fila)
     destinos = f.pop("destinos") or []
-    return PrecioGuardado(**f), _tarifa([d | {k: d[k] and uuid.UUID(d[k]) for k in _IDS} for d in destinos])
+    return PrecioGuardado(**f), tarifa_de([d | {k: d[k] and uuid.UUID(d[k]) for k in _IDS} for d in destinos])
 
 
 def nacer(s: Session, envio_id: uuid.UUID, cuenta_id: uuid.UUID) -> bool:
@@ -328,39 +328,40 @@ def aceptar(
     Son los dos únicos casos en que la tarifa se busca por fecha (ADR-040 §6). Una cuenta que no es aliado usa
     siempre el día de creación de la guía. Una tarifa asignada a mano o un envío congelado no cambian.
     """
-    return _aceptar(
-        s,
-        f,
-        lambda dia: tarifa_del_dia(s, f.cuenta_id, dia),
-        aceptado=aceptado,
-        provisional=provisional,
-        actor_id=actor_id,
-    )
+    decision = _decidir(f, aceptado=aceptado, provisional=provisional)
+    if decision is None:
+        return False
+    _dar(s, f, decision, tarifa_del_dia(s, f.cuenta_id, decision.dia), actor_id=actor_id)
+    return True
 
 
-def _aceptar(
-    s: Session,
-    f: PrecioGuardado,
-    tarifa_del: Callable[[date], TarifaLeida | None],
-    *,
-    aceptado: date | None,
-    provisional: bool,
-    actor_id: uuid.UUID | None,
-) -> bool:
+@dataclass(frozen=True)
+class _Decision:
+    """El día con que se busca la tarifa y por qué se da el precio."""
+
+    causa: Causa
+    dia: date
+    provisional: bool
+
+
+def _decidir(f: PrecioGuardado, *, aceptado: date | None, provisional: bool) -> _Decision | None:
+    """Si toca dar precio y con qué día; `_LEER_CON_TARIFA` elige el mismo día en SQL."""
     if not f.de_aliado:
         aceptado, provisional = f.creado_el, False
     if aceptado is None or f.congelado:
-        return False
-    causa: Causa
+        return None
     if f.situacion_precio == "PRECIO_AL_LLEGAR":
-        causa = "INICIAL"
-    elif f.fecha_provisional and not provisional and not f.asignada_a_mano:
-        causa = "LLEGADA"
-    else:
-        return False
-    precio = _precio(tarifa_del(aceptado), f, aceptado=aceptado, provisional=provisional)
-    guardar(s, f.envio_id, precio, causa=causa, actor_id=actor_id)
-    return True
+        return _Decision("INICIAL", aceptado, provisional)
+    if f.fecha_provisional and not provisional and not f.asignada_a_mano:
+        return _Decision("LLEGADA", aceptado, provisional)
+    return None
+
+
+def _dar(
+    s: Session, f: PrecioGuardado, d: _Decision, tarifa: TarifaLeida | None, *, actor_id: uuid.UUID | None
+) -> None:
+    precio = _precio(tarifa, f, aceptado=d.dia, provisional=d.provisional)
+    guardar(s, f.envio_id, precio, causa=d.causa, actor_id=actor_id)
 
 
 def _recalcular(s: Session, f: PrecioGuardado, *, causa: Causa, actor_id: uuid.UUID | None) -> int | None:
@@ -441,6 +442,8 @@ def al_registrar(
     if leido is None:
         return
     f, tarifa = leido
-    dado = _aceptar(s, f, lambda _: tarifa, aceptado=aceptado, provisional=provisional, actor_id=actor_id)
-    if not dado and zona_cambio:
+    decision = _decidir(f, aceptado=aceptado, provisional=provisional)
+    if decision is not None:
+        _dar(s, f, decision, tarifa, actor_id=actor_id)
+    elif zona_cambio:
         _recalcular(s, f, causa="DESTINO", actor_id=actor_id)
