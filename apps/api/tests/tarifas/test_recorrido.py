@@ -6,7 +6,7 @@ Montos ficticios.
 import uuid
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
-from datetime import date, datetime, timedelta
+from datetime import timedelta
 from decimal import Decimal
 from typing import Any
 
@@ -17,11 +17,11 @@ from sqlalchemy.orm import Session
 
 from app.modules.envios.esquemas import EventoNuevo, EventoRegistrado
 from app.modules.envios.estados import ActorTipo, TipoEvento
-from app.modules.envios.plazos import BOGOTA
 from app.modules.envios.servicio import registrar_evento
+from app.modules.liquidacion.repartidores import hoy_bogota
 from app.modules.tarifas import precios
 from tests.bodega.conftest import Cabeceras
-from tests.envios.conftest import UBICACION, Actores, datos_envio, nuevo_evento
+from tests.envios.conftest import UBICACION, Actores, datos_envio, de_usuario, nuevo_evento
 from tests.fabricas import crear_tarifa_cuenta
 from tests.fabricas_bodega import APARTADO
 
@@ -35,12 +35,8 @@ VALORES = {
 }
 
 
-def _hoy() -> date:
-    return datetime.now(BOGOTA).date()
-
-
-def _creacion(actores: Actores, tipo: TipoEvento = TipoEvento.ENVIO_CREADO) -> EventoNuevo:
-    return nuevo_evento(tipo, ActorTipo.USUARIO, actor_id=actores["coordinador"])
+def _creacion(actores: Actores) -> EventoNuevo:
+    return nuevo_evento(TipoEvento.ENVIO_CREADO, ActorTipo.USUARIO, actor_id=actores["coordinador"])
 
 
 def _crear(
@@ -103,7 +99,7 @@ def test_de_la_tarifa_al_precio_del_envio(
     tarifa = api.post(
         f"/api/v1/cuentas/{cuenta_directo}/tarifas",
         headers=cabeceras("superadministrador"),
-        json={"vigente_desde": _hoy().isoformat(), "valores": VALORES},
+        json={"vigente_desde": hoy_bogota().isoformat(), "valores": VALORES},
     )
     assert tarifa.status_code == 201, tarifa.text
     creado = api.post(
@@ -132,10 +128,10 @@ def test_de_la_tarifa_al_precio_del_envio(
         "tarifa": {
             "id": tarifa.json()["id"],
             "general": False,
-            "vigente_desde": _hoy().isoformat(),
+            "vigente_desde": hoy_bogota().isoformat(),
             "destino": {"municipio": None, "zona": None},
         },
-        "aceptado_el": _hoy().isoformat(),
+        "aceptado_el": hoy_bogota().isoformat(),
         "provisional": False,
         "sin_peso": True,
     }
@@ -149,7 +145,7 @@ def test_el_desglose_suma_el_total_y_nombra_el_destino(
     cuenta_directo: uuid.UUID,
 ) -> None:
     turbo = VALORES | {"municipio_codigo": TURBO, "base": 9000}
-    crear_tarifa_cuenta(sesion_lucg, cuenta_directo, _hoy(), VALORES, [turbo])
+    crear_tarifa_cuenta(sesion_lucg, cuenta_directo, hoy_bogota(), VALORES, [turbo])
     r = _crear(sesion_lucg, actores, cuenta_directo, bultos=2, peso_kg=Decimal("7.2"), municipio_codigo=TURBO)
     sesion_lucg.commit()
 
@@ -173,7 +169,7 @@ def test_solo_quien_tiene_tarifas_ver_recibe_el_precio(
     actores: Actores,
     cuenta_directo: uuid.UUID,
 ) -> None:
-    crear_tarifa_cuenta(sesion_lucg, cuenta_directo, _hoy(), VALORES)
+    crear_tarifa_cuenta(sesion_lucg, cuenta_directo, hoy_bogota(), VALORES)
     envio = _crear(sesion_lucg, actores, cuenta_directo).envio_id
     de_la_cuenta = cabeceras_lectura(["administrador"], org_tipo="cuenta", org_id=cuenta_directo)
     sesion_lucg.commit()
@@ -197,7 +193,7 @@ def test_sin_tarifa_el_envio_se_crea_igual(
     assert r.envio_creado
     fila = _fila(sesion_lucg, r.envio_id)
     assert (fila["situacion_precio"], fila["total"], fila["tarifa_id"]) == ("SIN_TARIFA", None, None)
-    assert fila["fecha_aceptacion"] == _hoy()
+    assert fila["fecha_aceptacion"] == hoy_bogota()
     precio = _precio(api, cabeceras("coordinador"), r.envio_id)
     assert (precio["situacion"], precio["motivo"], precio["total"]) == ("SIN_TARIFA", None, None)
     assert (precio["lineas"], precio["tarifa"], precio["sin_peso"]) == ([], None, False)
@@ -209,7 +205,7 @@ def test_sin_tarifa_el_envio_se_crea_igual(
 def test_guarda_desglose_servicio_peso_e_historial(
     sesion_lucg: Session, actores: Actores, cuenta_directo: uuid.UUID
 ) -> None:
-    tarifa = crear_tarifa_cuenta(sesion_lucg, cuenta_directo, _hoy(), VALORES)
+    tarifa = crear_tarifa_cuenta(sesion_lucg, cuenta_directo, hoy_bogota(), VALORES)
 
     envio = _crear(sesion_lucg, actores, cuenta_directo, bultos=3, peso_kg=Decimal("5.001")).envio_id
 
@@ -217,7 +213,7 @@ def test_guarda_desglose_servicio_peso_e_historial(
     esperado = VALORES | {
         "situacion_precio": "CON_PRECIO",
         "motivo": None,
-        "fecha_aceptacion": _hoy(),
+        "fecha_aceptacion": hoy_bogota(),
         "fecha_provisional": False,
         "tarifa_id": tarifa,
         "kilos_adicionales": 1,
@@ -262,7 +258,7 @@ def test_sin_peso_no_hay_historial_de_peso(
 
 
 def test_un_aliado_espera_su_llegada(sesion_lucg: Session, actores: Actores, cuenta_imile: uuid.UUID) -> None:
-    crear_tarifa_cuenta(sesion_lucg, cuenta_imile, _hoy(), VALORES)
+    crear_tarifa_cuenta(sesion_lucg, cuenta_imile, hoy_bogota(), VALORES)
 
     envio = _crear(sesion_lucg, actores, cuenta_imile).envio_id
 
@@ -275,7 +271,7 @@ def test_sin_municipio_y_con_excepciones_falta_el_destino(
     sesion_lucg: Session, actores: Actores, cuenta_directo: uuid.UUID
 ) -> None:
     excepcion = VALORES | {"municipio_codigo": TURBO}
-    tarifa = crear_tarifa_cuenta(sesion_lucg, cuenta_directo, _hoy(), VALORES, [excepcion])
+    tarifa = crear_tarifa_cuenta(sesion_lucg, cuenta_directo, hoy_bogota(), VALORES, [excepcion])
 
     envio = _crear(sesion_lucg, actores, cuenta_directo, municipio_codigo=None).envio_id
 
@@ -302,9 +298,9 @@ def test_la_general_solo_si_no_hay_propia_ese_dia(
     propia_desde: int | None,
     total: int,
 ) -> None:
-    crear_tarifa_cuenta(sesion_lucg, None, _hoy(), {"base": 5000})
+    crear_tarifa_cuenta(sesion_lucg, None, hoy_bogota(), {"base": 5000})
     if propia_desde is not None:
-        crear_tarifa_cuenta(sesion_lucg, cuenta_directo, _hoy() + timedelta(days=propia_desde), VALORES)
+        crear_tarifa_cuenta(sesion_lucg, cuenta_directo, hoy_bogota() + timedelta(days=propia_desde), VALORES)
 
     envio = _crear(sesion_lucg, actores, cuenta_directo).envio_id
 
@@ -314,9 +310,9 @@ def test_la_general_solo_si_no_hay_propia_ese_dia(
 def test_la_vigencia_incluye_sus_dos_extremos(
     sesion_lucg: Session, actores: Actores, cuenta_directo: uuid.UUID
 ) -> None:
-    ayer = _hoy() - timedelta(days=1)
+    ayer = hoy_bogota() - timedelta(days=1)
     crear_tarifa_cuenta(sesion_lucg, cuenta_directo, ayer, {"base": 1000}, vigente_hasta=ayer)
-    crear_tarifa_cuenta(sesion_lucg, cuenta_directo, _hoy(), VALORES, vigente_hasta=_hoy())
+    crear_tarifa_cuenta(sesion_lucg, cuenta_directo, hoy_bogota(), VALORES, vigente_hasta=hoy_bogota())
 
     envio = _crear(sesion_lucg, actores, cuenta_directo).envio_id
 
@@ -333,15 +329,14 @@ def test_si_el_registro_falla_no_queda_nada(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Falla después de guardar el precio: el envío, el evento y el precio se van juntos (D-07)."""
-    crear_tarifa_cuenta(sesion_lucg, cuenta_directo, _hoy(), VALORES)
-    guardar = getattr(precios, "guardar", None)
+    crear_tarifa_cuenta(sesion_lucg, cuenta_directo, hoy_bogota(), VALORES)
+    guardar = precios.guardar
 
     def _guardar_y_fallar(*args: Any, **kwargs: Any) -> None:
-        assert guardar is not None
         guardar(*args, **kwargs)
         raise RuntimeError("falla de prueba")
 
-    monkeypatch.setattr(precios, "guardar", _guardar_y_fallar, raising=False)
+    monkeypatch.setattr(precios, "guardar", _guardar_y_fallar)
 
     with pytest.raises(RuntimeError, match="falla de prueba"):
         _crear(sesion_lucg, actores, cuenta_directo)
@@ -354,7 +349,7 @@ def test_si_el_registro_falla_no_queda_nada(
 def test_reenviar_el_evento_no_agrega_historial(
     sesion_lucg: Session, actores: Actores, cuenta_directo: uuid.UUID
 ) -> None:
-    crear_tarifa_cuenta(sesion_lucg, cuenta_directo, _hoy(), VALORES)
+    crear_tarifa_cuenta(sesion_lucg, cuenta_directo, hoy_bogota(), VALORES)
     ev, nuevo = _creacion(actores), datos_envio(cuenta_directo, f"GUIA{uuid.uuid4().hex[:10].upper()}")
 
     primero = registrar_evento(sesion_lucg, ev, envio_nuevo=nuevo)
@@ -370,7 +365,7 @@ def test_el_candado_termina_antes_de_leer_la_tarifa(
     conexion: Connection, sesion_lucg: Session, actores: Actores, cuenta_directo: uuid.UUID
 ) -> None:
     """En READ COMMITTED una sentencia toma su foto antes de esperar: unirlas daría la revisión anterior."""
-    crear_tarifa_cuenta(sesion_lucg, cuenta_directo, _hoy(), VALORES)
+    crear_tarifa_cuenta(sesion_lucg, cuenta_directo, hoy_bogota(), VALORES)
 
     with _sentencias(conexion) as anotadas:
         _crear(sesion_lucg, actores, cuenta_directo)
@@ -385,16 +380,10 @@ def test_el_candado_termina_antes_de_leer_la_tarifa(
 def test_un_evento_sin_efecto_en_el_precio_no_consulta_ni_bloquea(
     conexion: Connection, sesion_lucg: Session, actores: Actores, cuenta_directo: uuid.UUID
 ) -> None:
-    crear_tarifa_cuenta(sesion_lucg, cuenta_directo, _hoy(), VALORES)
+    crear_tarifa_cuenta(sesion_lucg, cuenta_directo, hoy_bogota(), VALORES)
     envio = _crear(sesion_lucg, actores, cuenta_directo).envio_id
     antes = _fila(sesion_lucg, envio)
-    recepcion = nuevo_evento(
-        TipoEvento.RECEPCION_ESCANEO,
-        ActorTipo.USUARIO,
-        actor_id=actores["bodega"],
-        envio_id=envio,
-        ubicacion_id=UBICACION,
-    )
+    recepcion = de_usuario(actores, TipoEvento.RECEPCION_ESCANEO, envio_id=envio, ubicacion_id=UBICACION)
 
     with _sentencias(conexion) as anotadas:
         registrar_evento(sesion_lucg, recepcion)

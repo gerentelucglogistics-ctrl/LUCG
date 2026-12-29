@@ -101,11 +101,7 @@ def _lineas(f: RowMapping) -> list[LineaPrecioOut]:
     sumandos = lineas(
         f["base"], f["kilos_adicionales"], f["kilo_adicional"], f["bultos_adicionales"], f["bulto_adicional"]
     )
-    return [
-        LineaPrecioOut(concepto=x.concepto, cantidad=x.cantidad, unitario=x.unitario, subtotal=x.subtotal)
-        for x in sumandos
-        if x.subtotal
-    ]
+    return [LineaPrecioOut.model_validate(x, from_attributes=True) for x in sumandos if x.subtotal]
 
 
 def precio_de_envio(s: Session, envio_id: uuid.UUID) -> PrecioEnvioOut | None:

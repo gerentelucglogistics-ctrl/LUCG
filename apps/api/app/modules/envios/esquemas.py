@@ -139,7 +139,6 @@ class DatosEnvioNuevo(BaseModel):
     bultos: list[str] = Field(min_length=1)
     municipio_codigo: str | None = None
     direccion: str | None = None
-    servicio: str | None = None
     destinatario: dict[str, Any] = Field(default_factory=dict)
     # D-04 de 2.4: quien envía (la cuenta OCASIONAL lo exige en la captura); vacío si no aplica.
     remitente: dict[str, Any] = Field(default_factory=dict)

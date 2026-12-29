@@ -14,7 +14,7 @@ No importa `envios.servicio`: `envios` llama a este módulo.
 import time
 import uuid
 from collections.abc import Sequence
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from datetime import date
 from decimal import Decimal
 from typing import Final, Literal
@@ -177,29 +177,17 @@ def tarifa_del_dia(s: Session, cuenta_id: uuid.UUID, dia: date) -> TarifaLeida |
 
 
 def _precio(tarifa: TarifaLeida | None, d: DatosPrecio, *, aceptado: date, provisional: bool) -> Precio:
+    precio = Precio("SIN_TARIFA", aceptado, provisional, d.bultos, d.peso)
     if tarifa is None:
-        return Precio("SIN_TARIFA", aceptado, provisional, d.bultos, d.peso)
+        return precio
+    precio = replace(precio, tarifa_id=tarifa.id, revision_id=tarifa.revision_id)
     destino = elegir_destino(tarifa.destinos, d.municipio, d.zona)
     if destino is None:  # D-22: queda anotada la tarifa que asignará el coordinador
-        return Precio(
-            "SIN_TARIFA",
-            aceptado,
-            provisional,
-            d.bultos,
-            d.peso,
-            motivo="SIN_DESTINO",
-            tarifa_id=tarifa.id,
-            revision_id=tarifa.revision_id,
-        )
+        return replace(precio, motivo="SIN_DESTINO")
     desglose = calcular(destino.valores, d.peso, d.bultos)
-    return Precio(
-        "CON_PRECIO",
-        aceptado,
-        provisional,
-        d.bultos,
-        d.peso,
-        tarifa_id=tarifa.id,
-        revision_id=tarifa.revision_id,
+    return replace(
+        precio,
+        situacion_precio="CON_PRECIO",
         valores_id=destino.id,
         **asdict(destino.valores),
         kilos_adicionales=desglose.kilos_adicionales,

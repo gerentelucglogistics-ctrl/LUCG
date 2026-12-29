@@ -1109,7 +1109,7 @@ def exigir_cuenta_activa(s: Session, cuenta_id: uuid.UUID) -> None:
 def _crear_envio(s: Session, d: DatosEnvioNuevo, actor_id: uuid.UUID | None) -> uuid.UUID:
     """INSERT con la proyección por defecto (el trigger de D-02 lo exige); el primer evento la fija.
 
-    Sin servicio es última milla (D-04 de 5.1). El peso, si viene, abre su historial como DECLARADO."""
+    Siempre es última milla (D-04 de 5.1). El peso, si viene, abre su historial como DECLARADO."""
     envio_id = uuid.UUID(
         str(
             s.execute(
@@ -1125,7 +1125,7 @@ def _crear_envio(s: Session, d: DatosEnvioNuevo, actor_id: uuid.UUID | None) -> 
                     "rem": serializar_json(d.remitente),
                     "dir": d.direccion,
                     "mun": d.municipio_codigo,
-                    "serv": d.servicio or precios.ULTIMA_MILLA,
+                    "serv": precios.ULTIMA_MILLA,
                     "monto": d.monto_recaudo,
                     "valor": d.valor_declarado,
                     "peso": d.peso_kg,
