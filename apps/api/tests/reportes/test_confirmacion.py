@@ -6,7 +6,7 @@ registran en 2040 con los ayudantes de `test_facturables` y `ahora` va siempre i
 
 import json
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Iterator, Sequence
 from datetime import datetime
 from decimal import Decimal
 from typing import Any
@@ -17,8 +17,9 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app.modules.envios.estados import EstadoOperativo
+from app.modules.envios.pasos import Historia
 from app.modules.recepcion.contenido import huella
-from app.modules.reportes import confirmacion
+from app.modules.reportes import confirmacion, facturables
 from app.modules.reportes.confirmacion import (
     ItemVerificacion,
     ListaLeida,
@@ -26,16 +27,18 @@ from app.modules.reportes.confirmacion import (
     obtener_lista,
     verificar,
 )
+from app.modules.reportes.contenido_facturables import CodigoRevision
 from app.modules.reportes.errores import (
     IntegridadReporte,
     ListaBloqueada,
     ListaCambio,
     ListaSinFacturables,
 )
-from app.modules.reportes.facturables import calcular_lista, panorama
+from app.modules.reportes.facturables import calcular_lista, lista_de, panorama
 from app.modules.tarifas import precios
 from tests.envios.conftest import Actores
 from tests.fabricas import _sembrar_conflicto, crear_cuenta
+from tests.fabricas_devoluciones import sembrar_lote
 from tests.reportes.conftest import tarifa_hoy
 from tests.reportes.test_facturables import (
     DIC,
@@ -45,8 +48,11 @@ from tests.reportes.test_facturables import (
     _corregir,
     _devuelto,
     _en,
+    _entrega_imile,
     _entregado,
     _evento_crudo,
+    _llegada,
+    _recibir_devolucion,
 )
 
 E = EstadoOperativo
@@ -56,6 +62,8 @@ ORDEN = [
     "IMPORTACIONES_SIN_TERMINAR",
     "CONFLICTOS_ABIERTOS",
     "ENVIOS_POR_REVISAR",
+    "ENVIOS_SIN_TARIFA",
+    "ENVIOS_SIN_PESO",
 ]
 
 
@@ -70,7 +78,12 @@ def cuenta_conector(sesion_lucg: Session) -> uuid.UUID:
 
 
 def _items(s: Session, cuenta: uuid.UUID, periodo: str, ahora: datetime) -> dict[str, ItemVerificacion]:
-    return {i.codigo: i for i in verificar(s, panorama(s, cuenta), periodo, ahora)}
+    return {i.codigo: i for i in _verificar(s, cuenta, periodo, ahora)}
+
+
+def _verificar(s: Session, cuenta: uuid.UUID, periodo: str, ahora: datetime) -> tuple[ItemVerificacion, ...]:
+    p = panorama(s, cuenta)
+    return verificar(s, p, lista_de(p, periodo), ahora)
 
 
 def _leer(s: Session, cuenta: uuid.UUID, periodo: str, ahora: datetime) -> ListaLeida:
@@ -94,11 +107,11 @@ def test_los_items_salen_en_orden_fijo_y_solo_bloquean_los_tres_primeros(
     sesion_lucg: Session, cuenta_conector: uuid.UUID
 ) -> None:
     s = sesion_lucg
-    items = verificar(s, panorama(s, cuenta_conector), NOV, _en(12, 2))
+    items = _verificar(s, cuenta_conector, NOV, _en(12, 2))
 
     assert [i.codigo for i in items] == ORDEN
-    assert [i.bloquea for i in items] == [True, True, True, False, False]
-    assert [(i.cumplido, i.conteo, i.periodo) for i in items] == [(True, 0, None)] * 5
+    assert [i.bloquea for i in items] == [True] * 3 + [False] * 4
+    assert [(i.cumplido, i.conteo, i.periodo) for i in items] == [(True, 0, None)] * 7
 
 
 def test_sin_conector_no_hay_item_de_importaciones(sesion_lucg: Session) -> None:
@@ -165,7 +178,7 @@ def test_importaciones_y_conflictos_de_otra_cuenta_no_cuentan(
     _importacion(s, otra, "PENDIENTE")
     _sembrar_conflicto(s, otra, actores["coordinador"])
 
-    assert all(i.cumplido for i in verificar(s, panorama(s, cuenta_conector), NOV, _en(12, 2)))
+    assert all(i.cumplido for i in _verificar(s, cuenta_conector, NOV, _en(12, 2)))
 
     _entregado(s, cuenta_conector, _en(11, 5))
     _importacion(s, cuenta_conector, "PENDIENTE")
@@ -197,9 +210,9 @@ def test_el_borrador_trae_la_verificacion_y_si_se_puede_confirmar(
     assert (leida.estado, leida.puede_confirmar) == ("BORRADOR", True)
     assert (leida.confirmada_en, leida.confirmada_por_nombre, leida.corregidos_despues) == (None, None, ())
     assert leida.huella == huella(leida.contenido.model_dump(mode="json"))
-    assert leida.items == verificar(s, panorama(s, cuenta), NOV, _en(12, 2))
-    por_revisar = leida.items[-1]
-    assert (por_revisar.codigo, por_revisar.cumplido, por_revisar.conteo) == ("ENVIOS_POR_REVISAR", False, 1)
+    assert leida.items == _verificar(s, cuenta, NOV, _en(12, 2))
+    por_revisar = {i.codigo: i for i in leida.items}["ENVIOS_POR_REVISAR"]
+    assert (por_revisar.cumplido, por_revisar.conteo) == (False, 1)
     assert not _leer(s, cuenta, NOV, _en(11, 20)).puede_confirmar
 
 
@@ -580,3 +593,129 @@ def test_tras_confirmar_un_cambio_de_peso_no_mueve_el_precio(
     total = s.execute(text("select total from app.precios_envio where envio_id = :e"), {"e": envio})
     assert total.scalar_one() == 9400
     assert _renglones(s, cuenta)[envio] == ("FACTURABLE", 9400, True)
+
+
+def test_sin_tarifa_y_sin_peso_avisan_y_no_impiden_confirmar(
+    sesion_lucg: Session, actores: Actores, cuenta: uuid.UUID
+) -> None:
+    s = sesion_lucg
+    _entregado(s, cuenta, _en(11, 4))
+    _devuelto(s, actores, cuenta, _en(11, 8))
+    tarifa_hoy(s, cuenta, base=8000, kilo_adicional=700, kilos_incluidos=5)
+    _entregado(s, cuenta, _en(11, 5))
+    _entregado(s, cuenta, _en(12, 5))  # la de otro mes no cuenta
+    leida = _leer(s, cuenta, NOV, _en(12, 2))
+    avisos = {
+        i.codigo: (i.cumplido, i.bloquea, i.conteo) for i in leida.items if i.codigo.startswith("ENVIOS_SIN")
+    }
+
+    assert avisos == {"ENVIOS_SIN_TARIFA": (False, False, 2), "ENVIOS_SIN_PESO": (False, False, 1)}
+    assert leida.puede_confirmar
+    with pytest.raises(ListaBloqueada) as e:
+        _confirmar_lista(s, actores, cuenta, NOV, _en(11, 20))
+    assert e.value.extra == {"bloqueos": [{"codigo": "MES_NO_TERMINADO", "conteo": 1}]}
+    _confirmar_lista(s, actores, cuenta, NOV, _en(12, 2), leida.huella)
+    assert _filas(s, cuenta) == (1, 3)
+
+
+def test_un_mes_con_solo_una_devolucion_cobrada_se_confirma_y_bloquea_al_siguiente(
+    sesion_lucg: Session, actores: Actores, cuenta: uuid.UUID
+) -> None:
+    s = sesion_lucg
+    tarifa_hoy(s, cuenta, base=8000, devolucion=4000)
+    devuelto = _devuelto(s, actores, cuenta, _en(11, 9))
+    entregado = _entregado(s, cuenta, _en(12, 5))
+    ahora = _en(1, 2, anio=2041)
+
+    with pytest.raises(ListaBloqueada) as e:
+        _confirmar_lista(s, actores, cuenta, DIC, ahora)
+    assert e.value.extra == {"bloqueos": [{"codigo": "MES_ANTERIOR_SIN_CONFIRMAR", "conteo": 1}]}
+    assert _items(s, cuenta, DIC, ahora)["MES_ANTERIOR_SIN_CONFIRMAR"].periodo == NOV
+
+    leida = _leer(s, cuenta, NOV, ahora)
+    assert (leida.puede_confirmar, leida.contenido.totales.envios) == (True, 0)
+    _confirmar_lista(s, actores, cuenta, NOV, ahora, leida.huella)
+    _confirmar_lista(s, actores, cuenta, DIC, ahora)
+
+    assert _renglones(s, cuenta) == {
+        devuelto: ("DEVUELTO", 4000, True),
+        entregado: ("FACTURABLE", 8000, True),
+    }
+
+
+# --- lo confirmado que se corrige después -----------------------------------------------------------------
+
+
+def test_una_devolucion_cobrada_que_se_deshace_se_avisa(
+    sesion_lucg: Session, actores: Actores, cuenta: uuid.UUID
+) -> None:
+    s = sesion_lucg
+    tarifa_hoy(s, cuenta, base=8000, devolucion=4000)
+    envio = _devuelto(s, actores, cuenta, _en(11, 9))
+    otro = _devuelto(s, actores, cuenta, _en(11, 10))
+    _confirmar_lista(s, actores, cuenta, NOV, _en(12, 2))
+    recibo = _leer(s, cuenta, NOV, _en(12, 3)).contenido.devueltos[0].hecho_en
+    _corregir(s, actores, envio, E.RECIBIDO_BODEGA, _en(12, 3))
+
+    (fila,) = _leer(s, cuenta, NOV, _en(12, 4)).corregidos_despues
+    assert (fila.envio_id, fila.motivo, fila.periodo_listado) == (
+        envio,
+        CodigoRevision.CORREGIDO_TRAS_CONFIRMAR,
+        NOV,
+    )
+    assert (fila.hecho_en, fila.corregido_en) == (recibo, _en(12, 3))
+    assert calcular_lista(s, cuenta, DIC).por_revisar == [fila]
+
+    # Entregado después, el aviso es el otro: ya se cobró como devolución.
+    _corregir(s, actores, envio, E.ENTREGADO, _en(12, 5))
+    assert _leer(s, cuenta, NOV, _en(12, 6)).corregidos_despues == ()
+    assert [f.motivo for f in calcular_lista(s, cuenta, DIC).por_revisar] == [
+        CodigoRevision.YA_COBRADO_EN_OTRA_LISTA
+    ]
+    assert _renglones(s, cuenta).keys() == {envio, otro}
+
+
+def test_una_entrega_deshecha_antes_de_cobrar_la_devolucion_no_se_avisa(
+    sesion_lucg: Session, actores: Actores, cuenta: uuid.UUID
+) -> None:
+    """Tiene una CORRECCION, pero lo que se cobró sigue en pie."""
+    s = sesion_lucg
+    tarifa_hoy(s, cuenta, base=8000, devolucion=4000)
+    envio, (bulto,) = _llegada(s, cuenta)
+    _entrega_imile(s, envio, _en(11, 5))
+    _corregir(s, actores, envio, E.RECIBIDO_BODEGA, _en(11, 6))
+    sembrar_lote(s, cuenta, [bulto], "CON_SALIDA", actor=actores["coordinador"])
+    _recibir_devolucion(s, actores, envio, bulto, _en(11, 9), _en(11, 9))
+    _confirmar_lista(s, actores, cuenta, NOV, _en(12, 2))
+
+    assert _renglones(s, cuenta) == {envio: ("DEVUELTO", 4000, True)}
+    assert _leer(s, cuenta, NOV, _en(12, 3)).corregidos_despues == ()
+    assert calcular_lista(s, cuenta, DIC).por_revisar == []
+
+
+def test_leer_un_mes_confirmado_no_repasa_lo_pendiente(
+    sesion_lucg: Session, actores: Actores, cuenta: uuid.UUID, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    s = sesion_lucg
+    deshecho = _entregado(s, cuenta, _en(11, 5))
+    _entregado(s, cuenta, _en(11, 6))
+    _confirmar_lista(s, actores, cuenta, NOV, _en(12, 2))
+    _corregir(s, actores, deshecho, E.RECIBIDO_BODEGA, _en(12, 3))
+    de_diciembre = _entregado(s, cuenta, _en(12, 5))
+    _confirmar_lista(s, actores, cuenta, DIC, _en(1, 2, anio=2041))
+    _corregir(s, actores, de_diciembre, E.RECIBIDO_BODEGA, _en(1, 3, anio=2041))
+    _entregado(s, cuenta, _en(1, 5, anio=2041))
+    leidos: list[uuid.UUID] = []
+    real = facturables.leer_historias
+
+    def anotar(sesion: Session, ids: Sequence[uuid.UUID]) -> Iterator[Historia]:
+        leidos.extend(ids)
+        return real(sesion, ids)
+
+    monkeypatch.setattr(facturables, "leer_historias", anotar)
+
+    corregidos = _leer(s, cuenta, NOV, _en(1, 6, anio=2041)).corregidos_despues
+
+    assert leidos == [deshecho]
+    assert corregidos == tuple(f for f in panorama(s, cuenta).corregidos if f.periodo_listado == NOV)
+    assert [f.envio_id for f in corregidos] == [deshecho]

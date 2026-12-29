@@ -212,6 +212,8 @@ def test_detalle_del_borrador(
         "MES_ANTERIOR_SIN_CONFIRMAR",
         "CONFLICTOS_ABIERTOS",
         "ENVIOS_POR_REVISAR",
+        "ENVIOS_SIN_TARIFA",
+        "ENVIOS_SIN_PESO",
     ]
     assert set(r["verificacion"][0]) == {"codigo", "cumplido", "bloquea", "conteo", "periodo"}
     assert (r["puede_confirmar"], r["confirmacion"], r["corregidos_despues"]) == (True, None, [])
