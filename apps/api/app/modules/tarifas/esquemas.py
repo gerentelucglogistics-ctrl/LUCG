@@ -27,6 +27,9 @@ RazonFechaMinima = Literal["PRIMERA", "SIGUIENTE", "CON_PROGRAMADA"]
 #: solo usa CON_TARIFA y SIN_GENERAL.
 SituacionTarifa = Literal["CON_TARIFA", "ALIADO_SIN_TARIFA", "USA_GENERAL", "SIN_GENERAL"]
 AccionTarifa = Literal["EDITAR", "CORREGIR"]
+#: Por qué un envío no tiene precio: se aceptó antes de la primera tarifa que le sirve, no hay ninguna (la del
+#: aliado o la general) o a la tarifa le falta el destino (D-05, D-12, D-22).
+MotivoSinTarifa = Literal["ANTERIOR_A_LA_TARIFA", "CUENTA_SIN_TARIFA", "SIN_TARIFA_GENERAL", "SIN_DESTINO"]
 TipoRevision = Literal["CREADA", "EDITADA", "CORREGIDA"]
 CampoTarifa = Literal["BASE", "KILOS_INCLUIDOS", "KILO_ADICIONAL", "BULTO_ADICIONAL", "DEVOLUCION"]
 

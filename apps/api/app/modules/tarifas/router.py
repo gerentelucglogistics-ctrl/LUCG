@@ -13,8 +13,10 @@ from sqlalchemy.orm import Session
 from app.core.auth import Principal, requiere_permiso
 from app.core.db import SesionDep
 from app.core.idempotency import ClaveIdempotencia, idempotente_sin_datos
+from app.core.paginacion import Limite, Posicion
+from app.core.permisos import permisos_de
 from app.modules.envios.plazos import BOGOTA
-from app.modules.tarifas import consulta, correccion, precios, vigencia
+from app.modules.tarifas import consulta, correccion, por_resolver, precios, vigencia
 from app.modules.tarifas.esquemas import (
     DestinoTarifaOut,
     PanelTarifasOut,
@@ -23,6 +25,7 @@ from app.modules.tarifas.esquemas import (
     TarifaDetalleOut,
     TarifaEdicionIn,
 )
+from app.modules.tarifas.esquemas_asignacion import AvisoPrecio, PaginaPorResolver
 from app.modules.tarifas.esquemas_correccion import (
     CorreccionTarifaIn,
     EfectoCorreccionIn,
@@ -97,7 +100,7 @@ def crear_tarifa_cuenta(
     return _crear(p, s, clave, cuenta_id, datos)
 
 
-# `general` y `destinos` se declaran antes de cualquier ruta con `{tarifa_id}`.
+# Las rutas literales (`general`, `destinos`, `por-resolver`) van antes de cualquiera con `{tarifa_id}`.
 @router.get("/tarifas/general", response_model=PanelTarifasOut)
 def tarifa_general(s: SesionDep) -> PanelTarifasOut:
     """La tarifa de las cuentas que no son aliados y no tienen la suya (D-05)."""
@@ -116,6 +119,27 @@ def crear_tarifa_general(
 def destinos_de_tarifa(s: SesionDep) -> list[DestinoTarifaOut]:
     """Destinos que pueden tener excepción: cada municipio y las zonas del que tenga varias (D-03)."""
     return consulta.destinos(s)
+
+
+@router.get("/tarifas/por-resolver", response_model=PaginaPorResolver)
+def precios_por_resolver(
+    p: PrincipalVeDep,
+    s: SesionDep,
+    cuenta_id: uuid.UUID | None = None,
+    aviso: AvisoPrecio | None = None,
+    posicion: Posicion = 0,
+    limite: Limite = 50,
+) -> PaginaPorResolver:
+    """Envíos sin tarifa o sin peso que todavía pueden cambiar de precio, con su motivo (D-11, D-12)."""
+    return por_resolver.listar(
+        s,
+        cuenta_id=cuenta_id,
+        aviso=aviso,
+        posicion=posicion,
+        limite=limite,
+        permisos=permisos_de(p.roles),
+        hoy=_hoy(),
+    )
 
 
 @router.get("/tarifas/{tarifa_id}", response_model=TarifaDetalleOut)
