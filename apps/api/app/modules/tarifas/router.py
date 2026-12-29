@@ -7,13 +7,14 @@ from datetime import UTC, date, datetime
 from typing import Annotated
 
 from fastapi import APIRouter, Depends
+from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from app.core.auth import Principal, requiere_permiso
 from app.core.db import SesionDep
 from app.core.idempotency import ClaveIdempotencia, idempotente_sin_datos
 from app.modules.envios.plazos import BOGOTA
-from app.modules.tarifas import consulta, precios, vigencia
+from app.modules.tarifas import consulta, correccion, precios, vigencia
 from app.modules.tarifas.esquemas import (
     DestinoTarifaOut,
     PanelTarifasOut,
@@ -21,6 +22,11 @@ from app.modules.tarifas.esquemas import (
     TarifaCuentaOut,
     TarifaDetalleOut,
     TarifaEdicionIn,
+)
+from app.modules.tarifas.esquemas_correccion import (
+    CorreccionTarifaIn,
+    EfectoCorreccionIn,
+    EfectoCorreccionOut,
 )
 
 PrincipalVeDep = Annotated[Principal, Depends(requiere_permiso("tarifas.ver"))]
@@ -43,11 +49,11 @@ def _escribir(
     s: Session,
     clave: str,
     destino: Mapping[str, str | None],
-    datos: TarifaCuentaIn,
+    datos: BaseModel,
     ejecutar: Callable[[], uuid.UUID],
 ) -> TarifaCuentaOut:
-    """Alta o edición idempotente. Quien llama ya tomó el candado exclusivo, antes de buscar la clave: un
-    reenvío simultáneo espera ahí y ya encuentra lo que escribió el primero."""
+    """Alta, edición o corrección idempotente. Quien llama ya tomó el candado exclusivo, antes de buscar la
+    clave: un reenvío simultáneo espera ahí y ya encuentra lo que escribió el primero."""
 
     def _obtener(tarifa_id: uuid.UUID) -> TarifaCuentaOut:
         return consulta.obtener(s, tarifa_id, hoy=_hoy())
@@ -135,6 +141,48 @@ def editar_tarifa_programada(
             s,
             tarifa_id,
             datos,
+            revision_vista=datos.revision_vista,
+            hoy=_hoy(),
+            actor_id=uuid.UUID(p.user_id),
+        ),
+    )
+
+
+@router.post(
+    "/tarifas/{tarifa_id}/correccion/efecto",
+    response_model=EfectoCorreccionOut,
+    dependencies=[Depends(requiere_permiso("tarifas.editar"))],
+)
+def efecto_de_la_correccion(
+    tarifa_id: uuid.UUID, datos: EfectoCorreccionIn, s: SesionDep
+) -> EfectoCorreccionOut:
+    """Qué cambiaría al corregir la tarifa con esos valores (D-09). No escribe: no lleva `Idempotency-Key`."""
+    return correccion.ver_efecto(s, tarifa_id, datos, hoy=_hoy())
+
+
+@router.post("/tarifas/{tarifa_id}/correccion", response_model=TarifaCuentaOut)
+def corregir_tarifa_cuenta(
+    tarifa_id: uuid.UUID,
+    datos: CorreccionTarifaIn,
+    p: PrincipalEditaDep,
+    s: SesionDep,
+    clave: ClaveIdempotencia,
+) -> TarifaCuentaOut:
+    """Corrige una tarifa que ya empezó y recalcula sus envíos, en una transacción. 409 sin cambiar nada si
+    otra persona la cambió después de `revision_vista` o si el efecto ya no es el de `huella`."""
+    vigencia.excluir_de(s, tarifa_id)
+    return _escribir(
+        p,
+        s,
+        clave,
+        {"correccion_de": str(tarifa_id)},
+        datos,
+        lambda: correccion.corregir(
+            s,
+            tarifa_id,
+            datos,
+            motivo=datos.motivo,
+            huella_vista=datos.huella,
             revision_vista=datos.revision_vista,
             hoy=_hoy(),
             actor_id=uuid.UUID(p.user_id),
