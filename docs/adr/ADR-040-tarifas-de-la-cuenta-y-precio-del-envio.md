@@ -116,7 +116,7 @@ tarifas del repartidor.
 |---|---|
 | Evento o corrección de peso | envío `for update` → `tarifas_cuenta` compartido → fila de precio |
 | Alta, corrección y asignación | `tarifas_cuenta` exclusivo con `try` → filas de precio |
-| Confirmar facturables | candado `facturables:{cuenta}` → envíos `for key share nowait`, por id → `tarifas_cuenta` compartido → calcular → insertar |
+| Confirmar facturables | candado `facturables:{cuenta}` → cuenta y usuario `for key share` → calcular → envíos `for key share nowait`, por id → `tarifas_cuenta` compartido → volver a calcular → insertar |
 
 - El exclusivo **no hace cola**: se intenta unas pocas veces y, si no se obtiene, 409 `TARIFAS_OCUPADAS` sin cambiar nada.
   Un exclusivo en cola cerraría ciclos con las operaciones que registran eventos de varios envíos.

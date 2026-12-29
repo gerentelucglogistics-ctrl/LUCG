@@ -49,8 +49,11 @@ _TARIFA = text(
     "select r.id as revision_id, v.id, v.municipio_codigo, v.zona_id, v.base, v.kilos_incluidos,"
     f" v.kilo_adicional, v.bulto_adicional, v.devolucion{_DE_SU_REVISION} and t.id = :t"
 )
+# En un lote, uno SIN_DESTINO solo entra con la tarifa que ya tiene anotada: la decidió su fecha (ADR-040 §2 y
+# §6). Con otra, hay que asignársela a él.
 _ENVIOS = text(
-    f"{lotes.SELECT_FILA}{FILTRO} and (cast(:envio as uuid) is null or p.envio_id = :envio)"
+    f"{lotes.SELECT_FILA}{FILTRO} and case when cast(:envio as uuid) is null"
+    " then coalesce(p.tarifa_id = :tarifa, true) else p.envio_id = :envio end"
     " order by p.envio_id"
 ).bindparams(aviso="SIN_TARIFA")
 
@@ -107,9 +110,10 @@ def _tarifa(
     return filas[0]["revision_id"], destinos
 
 
-def _filas(s: Session, cuenta_id: uuid.UUID, alcance: AlcanceIn) -> list[lotes.Fila]:
+def _filas(s: Session, cuenta_id: uuid.UUID, alcance: AlcanceIn, tarifa_id: uuid.UUID) -> list[lotes.Fila]:
     envio_id = alcance.envio_id if isinstance(alcance, AlcanceEnvioIn) else None
-    filas = [lotes.Fila(**f) for f in s.execute(_ENVIOS, {"cuenta": cuenta_id, "envio": envio_id}).mappings()]
+    parametros = {"cuenta": cuenta_id, "envio": envio_id, "tarifa": tarifa_id}
+    filas = [lotes.Fila(**f) for f in s.execute(_ENVIOS, parametros).mappings()]
     if envio_id is not None and not filas:
         if s.execute(_SITUACION, {"e": envio_id}).scalar_one_or_none() == "CON_PRECIO":
             raise EnvioConPrecio()
@@ -131,7 +135,7 @@ def _calcular_filas(filas: list[lotes.Fila], destinos: list[Destino]) -> list[lo
 
 def _calcular(s: Session, alcance: AlcanceIn, tarifa_id: uuid.UUID, hoy: date) -> _Calculo:
     cuenta_id = _cuenta_de(s, alcance)
-    filas = _filas(s, cuenta_id, alcance)
+    filas = _filas(s, cuenta_id, alcance, tarifa_id)
     revision_id, destinos = _tarifa(s, cuenta_id, tarifa_id, hoy)
     cambios = _calcular_filas(filas, destinos)
     vista = huella({"revision": revision_id, "envios": [[c.fila.envio_id, c.total] for c in cambios]})

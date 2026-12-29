@@ -240,6 +240,23 @@ def test_sin_destino_aplica_los_valores_de_todos_los_destinos(caso: Caso) -> Non
         assert (fila["total"], fila["asignada_a_mano"]) == (8500, True)
 
 
+def test_el_lote_no_cambia_la_tarifa_anotada_de_un_sin_destino(caso: Caso) -> None:
+    """Ya tiene la de su fecha (ADR-040 §2 y §6): el lote solo lo toma con esa misma."""
+    anterior = caso.envio()
+    ayer = hoy_bogota() - timedelta(days=1)
+    cerrada = crear_tarifa_cuenta(caso.s, caso.cuenta, ayer, VALORES | {"base": 5000}, vigente_hasta=ayer)
+    vigente = caso.tarifa(A_TURBO)
+    sin_destino = caso.envio(municipio_codigo=None)
+
+    assert caso.efecto(caso.todos, vigente).envios == 2
+    assert caso.asignar(caso.todos, cerrada).envios == 1
+
+    assert precio_guardado(caso.s, anterior)["tarifa_id"] == cerrada
+    fila = precio_guardado(caso.s, sin_destino)
+    assert (fila["motivo"], fila["tarifa_id"]) == ("SIN_DESTINO", vigente)
+    assert caso.asignar(caso.todos, vigente).envios == 1
+
+
 def test_uno_que_no_admite_asignacion_409(caso: Caso, aliado: Caso) -> None:
     """Un aliado que no ha llegado, un anulado y uno que ya salió en una lista confirmada."""
     anulado, cobrado = caso.envio(), caso.envio()

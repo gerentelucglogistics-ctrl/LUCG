@@ -675,6 +675,29 @@ def test_una_devolucion_cobrada_que_se_deshace_se_avisa(
     assert _renglones(s, cuenta).keys() == {envio, otro}
 
 
+def test_una_devolucion_cobrada_que_se_deshace_por_otro_bulto_se_avisa(
+    sesion_lucg: Session, actores: Actores, cuenta: uuid.UUID
+) -> None:
+    """Un bulto devuelto y otro siniestrado se cobran como devolución; el siniestrado aparece."""
+    s = sesion_lucg
+    tarifa_hoy(s, cuenta, base=8000, devolucion=4000)
+    envio, (devuelto, perdido) = _llegada(s, cuenta, bultos=2)
+    _corregir(s, actores, envio, E.SINIESTRADO, _en(11, 7), bulto=perdido)
+    sembrar_lote(s, cuenta, [devuelto], "CON_SALIDA", actor=actores["coordinador"])
+    _recibir_devolucion(s, actores, envio, devuelto, _en(11, 9), _en(11, 9))
+    _confirmar_lista(s, actores, cuenta, NOV, _en(12, 2))
+    assert _renglones(s, cuenta) == {envio: ("DEVUELTO", 4000, True)}
+    _corregir(s, actores, envio, E.RECIBIDO_BODEGA, _en(12, 3), bulto=perdido)
+
+    (fila,) = _leer(s, cuenta, NOV, _en(12, 4)).corregidos_despues
+    assert (fila.envio_id, fila.motivo, fila.corregido_en) == (
+        envio,
+        CodigoRevision.CORREGIDO_TRAS_CONFIRMAR,
+        _en(12, 3),
+    )
+    assert calcular_lista(s, cuenta, DIC).por_revisar == [fila]
+
+
 def test_una_devolucion_cobrada_que_se_deshace_y_se_repite_no_se_avisa_ni_se_cobra_otra_vez(
     sesion_lucg: Session, actores: Actores, cuenta: uuid.UUID
 ) -> None:

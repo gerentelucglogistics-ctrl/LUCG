@@ -154,6 +154,10 @@ def _devueltos(estados: tuple[Any, ...]) -> int:
     return sum(b.estado is _DEVUELTO for b in estados)
 
 
+def _completo(estados: tuple[Any, ...]) -> bool:
+    return devuelto_completo([b.estado for b in estados])
+
+
 def _devolucion(ps: tuple[Paso, ...]) -> Paso | None:
     """El último paso que devolvió un bulto, si todos terminaron y alguno quedó devuelto."""
     final = ps[-1].despues.bultos
@@ -163,15 +167,17 @@ def _devolucion(ps: tuple[Paso, ...]) -> Paso | None:
 
 
 def _devolucion_deshecha(ps: tuple[Paso, ...]) -> Paso | None:
-    """La última CORRECCION que sacó un bulto de devuelto, si el envío ya no cuenta como devuelto."""
-    if devuelto_completo([b.estado for b in ps[-1].despues.bultos]):
+    """La CORRECCION con la que el envío dejó de contar como devuelto, si sigue así. Puede ser de otro bulto:
+    un siniestrado que aparece."""
+    if _completo(ps[-1].despues.bultos):
         return None
     return next(
         (
             p
             for p in reversed(ps)
             if p.evento.tipo is TipoEvento.CORRECCION
-            and _devueltos(p.despues.bultos) < _devueltos(p.antes.bultos)
+            and _completo(p.antes.bultos)
+            and not _completo(p.despues.bultos)
         ),
         None,
     )
@@ -273,7 +279,7 @@ class _Borrador:
         elif p:
             final = ps[-1].despues.bultos
             entregados = sum(b.estado is EstadoOperativo.ENTREGADO for b in final)
-            completo = devuelto_completo([b.estado for b in final])
+            completo = _completo(final)
             self.envios.append(_Envio(f, len(h.bultos), entregados, completo, facturable, devolucion))
 
 

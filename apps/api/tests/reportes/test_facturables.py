@@ -85,11 +85,19 @@ def _entregado(
     return envio
 
 
-def _corregir(s: Session, actores: Actores, envio: uuid.UUID, destino: E, cuando: datetime) -> None:
+def _corregir(
+    s: Session,
+    actores: Actores,
+    envio: uuid.UUID,
+    destino: E,
+    cuando: datetime,
+    bulto: uuid.UUID | None = None,
+) -> None:
     ev = de_usuario(
         actores,
         T.CORRECCION,
         envio_id=envio,
+        bulto_id=bulto,
         payload={"estado_destino": destino.value, "motivo": CENTINELAS[3]},
     )
     registrar_en(s, ev, hecho_en=cuando, registrado_en=cuando)
