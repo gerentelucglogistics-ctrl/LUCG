@@ -4,7 +4,7 @@ El día es el de Bogotá y lo entrega quien llama.
 """
 
 import uuid
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from datetime import date
 from typing import Any
 
@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 from app.core.auth import Principal
 from app.core.permisos import permisos_de
 from app.modules.cuentas.errores import CuentaNoEncontrada
-from app.modules.envios.estados import TERMINALES, EstadoOperativo
+from app.modules.envios.estados import EstadoOperativo, devuelto_completo
 from app.modules.tarifas.calculo import exceso, lineas
 from app.modules.tarifas.errores import TarifaCuentaNoEncontrada
 from app.modules.tarifas.esquemas import (
@@ -65,7 +65,7 @@ _HISTORIAL = text(
     " where t.cuenta_id is not distinct from cast(:c as uuid) order by t.vigente_desde desc"
 )
 #: Los de todas las revisiones; en cada una, primero el de todos los destinos.
-_VALORES = text(
+VALORES_DE_REVISION = text(
     "select r.numero, v.municipio_codigo, m.nombre as municipio, v.zona_id, z.nombre as zona, v.base,"
     " v.kilos_incluidos, v.kilo_adicional, v.bulto_adicional, v.devolucion"
     " from app.tarifa_revisiones r join app.tarifa_valores v on v.revision_id = r.id"
@@ -131,7 +131,9 @@ def _leer(s: Session, tarifa_id: uuid.UUID, hoy: date) -> dict[str, Any]:
     fila = s.execute(_UNA, {"t": tarifa_id}).mappings().one_or_none()
     if fila is None:  # no existe o la RLS no la deja ver
         raise TarifaCuentaNoEncontrada()
-    general, *excepciones = s.execute(_VALORES, {"t": tarifa_id, "n": fila["revision_actual"]}).mappings()
+    general, *excepciones = s.execute(
+        VALORES_DE_REVISION, {"t": tarifa_id, "n": fila["revision_actual"]}
+    ).mappings()
     return dict(fila) | {
         "estado": _estado(fila, hoy),
         "valores": dict(general),
@@ -183,14 +185,18 @@ def panel(s: Session, cuenta_id: uuid.UUID | None, *, hoy: date) -> PanelTarifas
 # --- detalle con sus revisiones -------------------------------------------------------------------------
 
 
-def _valores_cambiados(previo: RowMapping | None, nuevo: RowMapping | None) -> list[CambioValorOut]:
+def _valores_cambiados(
+    previo: Mapping[Any, Any] | None, nuevo: Mapping[Any, Any] | None
+) -> list[CambioValorOut]:
     """Los valores distintos; todos si el destino es nuevo o se quitó."""
     todos = previo is None or nuevo is None
     pares = [(campo, previo and previo[col], nuevo and nuevo[col]) for campo, col in _CAMPOS]
     return [CambioValorOut(campo=c, antes=a, despues=d) for c, a, d in pares if todos or a != d]
 
 
-def _comparar(antes: Sequence[RowMapping], despues: Sequence[RowMapping]) -> list[CambioDestinoOut]:
+def comparar_valores(
+    antes: Sequence[Mapping[Any, Any]], despues: Sequence[Mapping[Any, Any]]
+) -> list[CambioDestinoOut]:
     """Lo que cambió entre los valores de dos revisiones: todos los destinos y después por nombre."""
     previos, nuevos = (
         {(f["municipio_codigo"], f["zona_id"]): f for f in filas} for filas in (antes, despues)
@@ -213,7 +219,7 @@ def _comparar(antes: Sequence[RowMapping], despues: Sequence[RowMapping]) -> lis
 def _revisiones(s: Session, tarifa_id: uuid.UUID) -> list[RevisionTarifaOut]:
     filas = s.execute(_REVISIONES, {"t": tarifa_id}).mappings().all()
     valores: dict[int, list[RowMapping]] = {f["numero"]: [] for f in filas}
-    for v in s.execute(_VALORES, {"t": tarifa_id, "n": None}).mappings():
+    for v in s.execute(VALORES_DE_REVISION, {"t": tarifa_id, "n": None}).mappings():
         valores[v["numero"]].append(v)
     fechas: dict[int, CambioFechaOut] = {}
     if any(f["tipo"] == "EDITADA" for f in filas):
@@ -226,7 +232,7 @@ def _revisiones(s: Session, tarifa_id: uuid.UUID) -> list[RevisionTarifaOut]:
     previos: list[RowMapping] | None = None
     for f in filas:
         actuales = valores[f["numero"]]
-        cambios = [] if previos is None else _comparar(previos, actuales)
+        cambios = [] if previos is None else comparar_valores(previos, actuales)
         salidas.append(RevisionTarifaOut(**f, vigente_desde=fechas.get(f["numero"]), cambios=cambios))
         previos = actuales
     return salidas[::-1]
@@ -328,7 +334,7 @@ def _devolucion(f: RowMapping) -> DevolucionPrecioOut | None:
     if f["total"] is None or _DEVUELTO not in estados:
         return None
     parcial = _ENTREGADO in estados
-    if not parcial and any(x not in TERMINALES for x in estados):
+    if not parcial and not devuelto_completo(estados):
         return None
     if f["clase_en_lista"] is not None and (f["clase_en_lista"] == "FACTURABLE") is not parcial:
         return None

@@ -281,6 +281,16 @@ def agregar_estado(estados: Collection[EstadoOperativo]) -> EstadoOperativo:
     return fijo if fijo is not None else min(estados, key=POSICION.__getitem__)
 
 
+def devuelto_completo(estados: Collection[str | None]) -> bool:
+    """Todos los bultos terminaron, alguno volvió al remitente y ninguno se entregó: se cobra la devolución
+    y no la entrega (D-20 de 5.1). El estado agregado no lo dice: con otro bulto siniestrado es SINIESTRADO"""
+    return (
+        _E.DEVUELTO_REMITENTE in estados
+        and _E.ENTREGADO not in estados
+        and all(e in TERMINALES for e in estados)
+    )
+
+
 def indice_representante(estados: Sequence[EstadoOperativo]) -> int:
     """Índice del bulto representante en `estados`, ya ordenados por (codigo, id); el envío toma su custodia.
 

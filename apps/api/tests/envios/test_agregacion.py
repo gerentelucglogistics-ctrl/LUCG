@@ -21,6 +21,7 @@ from app.modules.envios.estados import (
     TERMINALES,
     EstadoOperativo,
     agregar_estado,
+    devuelto_completo,
     indice_representante,
     regla_agregacion,
 )
@@ -173,3 +174,21 @@ def test_lista_vacia() -> None:
         regla_agregacion([])
     with pytest.raises(ValueError):
         indice_representante([])
+
+
+@pytest.mark.parametrize(
+    ("estados", "esperado"),
+    [
+        ([E.DEVUELTO_REMITENTE], True),
+        ([E.DEVUELTO_REMITENTE, E.SINIESTRADO], True),
+        ([E.DEVUELTO_REMITENTE, E.ENTREGADO], False),
+        ([E.DEVUELTO_REMITENTE, E.SINIESTRADO, E.ENTREGADO], False),
+        ([E.DEVUELTO_REMITENTE, E.EN_RUTA], False),
+        ([E.SINIESTRADO], False),
+        ([], False),
+    ],
+)
+def test_devuelto_completo(estados: list[E], esperado: bool) -> None:
+    """También con los textos que llegan de la base."""
+    assert devuelto_completo(estados) is esperado
+    assert devuelto_completo([e.value for e in estados]) is esperado

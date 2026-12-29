@@ -10,7 +10,7 @@ se cobra. En los demás se actualizan los valores copiados de la tarifa, tambié
 """
 
 import uuid
-from dataclasses import astuple, dataclass
+from dataclasses import asdict, astuple, dataclass
 from datetime import date
 from typing import Any
 
@@ -18,7 +18,7 @@ from sqlalchemy import RowMapping, text
 from sqlalchemy.orm import Session
 
 from app.core.auditoria import auditar
-from app.modules.envios.estados import TERMINALES, EstadoOperativo
+from app.modules.envios.estados import devuelto_completo
 from app.modules.recepcion.contenido import huella
 from app.modules.tarifas import consulta, lotes, vigencia
 from app.modules.tarifas.calculo import Destino, Valores
@@ -26,25 +26,17 @@ from app.modules.tarifas.errores import EfectoCambio, SinCambios, TarifaCambio, 
 from app.modules.tarifas.esquemas_correccion import EfectoCorreccionIn, EfectoCorreccionOut
 from app.modules.tarifas.precios import CONGELADO
 
-# Los de la tarifa guardada en el precio, nunca los que le tocarían hoy. «Devuelto» sale de los bultos, como
-# en la lista de facturables: todos terminaron, alguno volvió y ninguno se entregó (D-20). El estado del envío
-# no basta: con otro bulto siniestrado queda SINIESTRADO.
+# Los de la tarifa guardada en el precio, nunca los que le tocarían hoy.
 _ENVIOS = text(
     f"{lotes.SELECT_FILA}, p.base, p.kilos_incluidos, p.kilo_adicional, p.bulto_adicional,"  # noqa: S608 (constantes)
-    " (select coalesce(bool_or(b.estado = 'DEVUELTO_REMITENTE')"
-    "   and bool_and(b.estado::text = any(:sin_entrega)), false)"
-    "   from app.bultos b where b.envio_id = e.id) as devuelto,"
+    " array(select b.estado::text from app.bultos b where b.envio_id = e.id) as estados,"
     f" e.estado_operativo = 'ANULADO' as anulado, {CONGELADO} as congelado"
     " from app.precios_envio p join app.envios e on e.id = p.envio_id"
     " where p.tarifa_id = :t order by p.envio_id"
-).bindparams(sin_entrega=[e.value for e in TERMINALES - {EstadoOperativo.ENTREGADO}])
-# Los valores nuevos con la forma de `consulta._VALORES`, para compararlos con los actuales.
-_NUEVOS = text(
+)
+_NOMBRES = text(
     "select x.*, m.nombre as municipio, z.nombre as zona"
-    " from unnest(cast(:municipios as text[]), cast(:zonas as uuid[]), cast(:bases as bigint[]),"
-    "   cast(:incluidos as int[]), cast(:kilos as bigint[]), cast(:bultos as bigint[]),"
-    "   cast(:devoluciones as bigint[])) as x(municipio_codigo, zona_id, base, kilos_incluidos,"
-    "   kilo_adicional, bulto_adicional, devolucion)"
+    " from unnest(cast(:municipios as text[]), cast(:zonas as uuid[])) as x(municipio_codigo, zona_id)"
     " left join app.municipios m on m.codigo = x.municipio_codigo left join app.zonas z on z.id = x.zona_id"
 )
 _AVANZAR = text("update app.tarifas_cuenta set revision_actual = :n where id = :t")
@@ -105,7 +97,7 @@ def _envio(f: RowMapping, cambio: lotes.Cambio) -> _Envio:
         previos = Valores(
             f["base"], f["kilos_incluidos"], f["kilo_adicional"], f["bulto_adicional"], f["devolucion"]
         )
-    return _Envio(cambio, previos, f["devuelto"], f["anulado"], f["congelado"])
+    return _Envio(cambio, previos, devuelto_completo(f["estados"]), f["anulado"], f["congelado"])
 
 
 def _envios(s: Session, tarifa_id: uuid.UUID, destinos: list[Destino]) -> list[_Envio]:
@@ -122,18 +114,14 @@ def _envios(s: Session, tarifa_id: uuid.UUID, destinos: list[Destino]) -> list[_
     return [_envio(f, c) for f, c in zip(filas, cambios, strict=True)]
 
 
-def _con_nombres(s: Session, destinos: list[Destino]) -> list[RowMapping]:
-    bases, incluidos, kilos, bultos, devoluciones = zip(*(astuple(d.valores) for d in destinos), strict=True)
+def _con_nombres(s: Session, destinos: list[Destino]) -> list[dict[str, Any]]:
+    """Los valores nuevos con las columnas de `consulta.VALORES_DE_REVISION`, para compararlos."""
     parametros = {
         "municipios": [d.municipio_codigo for d in destinos],
         "zonas": [d.zona_id for d in destinos],
-        "bases": list(bases),
-        "incluidos": list(incluidos),
-        "kilos": list(kilos),
-        "bultos": list(bultos),
-        "devoluciones": list(devoluciones),
     }
-    return list(s.execute(_NUEVOS, parametros).mappings())
+    nombres = {(f["municipio_codigo"], f["zona_id"]): f for f in s.execute(_NOMBRES, parametros).mappings()}
+    return [{**nombres[d.municipio_codigo, d.zona_id], **asdict(d.valores)} for d in destinos]
 
 
 def _huella(tarifa_id: uuid.UUID, revision: int, destinos: list[Destino], envios: list[_Envio]) -> str:
@@ -164,14 +152,14 @@ def _calcular(
     if revision_vista is not None and revision != revision_vista:
         raise TarifaCambio()
 
-    actuales = s.execute(consulta._VALORES, {"t": tarifa_id, "n": revision}).mappings().all()
+    actuales = s.execute(consulta.VALORES_DE_REVISION, {"t": tarifa_id, "n": revision}).mappings().all()
     ya_estaban = {(f["municipio_codigo"], f["zona_id"]) for f in actuales}
     # Un destino que se desactivó después de crear la tarifa no impide corregirla.
     vigencia.validar_destinos(
         s, [e for e in valores.excepciones if (e.municipio_codigo, e.zona_id) not in ya_estaban]
     )
     destinos = vigencia.destinos_de(valores.valores, valores.excepciones)
-    cambios = consulta._comparar(actuales, _con_nombres(s, destinos))
+    cambios = consulta.comparar_valores(actuales, _con_nombres(s, destinos))
     if not cambios:
         raise SinCambios()
 

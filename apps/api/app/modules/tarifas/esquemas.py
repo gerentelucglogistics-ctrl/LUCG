@@ -61,10 +61,11 @@ class ExcepcionTarifaIn(ValoresTarifaIn):
     zona_id: uuid.UUID | None = None
 
 
-class TarifaCuentaIn(BaseModel):
+class ValoresYExcepcionesIn(BaseModel):
+    """Todos los valores de una tarifa, al crearla o al corregirla."""
+
     model_config = ConfigDict(extra="forbid")
 
-    vigente_desde: Annotated[date, Field(le=date(2100, 12, 31))]
     #: El precio de todos los destinos, obligatorio.
     valores: ValoresTarifaIn
     excepciones: Annotated[list[ExcepcionTarifaIn], Field(max_length=MAX_EXCEPCIONES)] = []
@@ -75,6 +76,10 @@ class TarifaCuentaIn(BaseModel):
         if len(destinos) != len(self.excepciones):
             raise ValueError("hay dos excepciones para el mismo destino")
         return self
+
+
+class TarifaCuentaIn(ValoresYExcepcionesIn):
+    vigente_desde: Annotated[date, Field(le=date(2100, 12, 31))]
 
 
 class TarifaEdicionIn(TarifaCuentaIn):

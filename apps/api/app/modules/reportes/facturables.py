@@ -24,7 +24,7 @@ from sqlalchemy import RowMapping, text
 from sqlalchemy.orm import Session
 
 from app.modules.devoluciones.motivos import describir_motivo
-from app.modules.envios.estados import TERMINALES, EstadoOperativo
+from app.modules.envios.estados import TERMINALES, EstadoOperativo, devuelto_completo
 from app.modules.envios.intentos import politicas_de
 from app.modules.envios.pasos import (
     EventoHistoria,
@@ -55,7 +55,11 @@ from app.modules.tarifas.calculo import lineas
 _DEVUELTO = EstadoOperativo.DEVUELTO_REMITENTE
 
 _CUENTA = text("select id, nombre from app.cuentas where id = :cuenta")
-_LISTAS = text("select periodo, contenido from app.listas_facturables where cuenta_id = :cuenta")
+# Solo lo que se usa: el contenido entero de cada mes confirmado puede pesar varios MB.
+_LISTAS = text(
+    "select periodo, contenido -> 'totales' -> 'envios' as envios, contenido -> 'por_revisar' as por_revisar"
+    " from app.listas_facturables where cuenta_id = :cuenta"
+)
 # Candidatos: lo facturable o devuelto que no está en una lista, y lo ya listado como facturable que se
 # corrigió. Una lista solo congela hechos vigentes: si hoy uno está deshecho, al confirmar no se vio la
 # corrección. No se comparan las horas: una transacción simultánea pudo terminar después con una anterior.
@@ -137,6 +141,7 @@ class _Envio:
     fila: RowMapping
     bultos: int
     entregados: int
+    devuelto_completo: bool
     facturable: Paso | None
     devolucion: Paso | None
 
@@ -248,7 +253,8 @@ class _Borrador:
         elif p:
             final = ps[-1].despues.bultos
             entregados = sum(b.estado is EstadoOperativo.ENTREGADO for b in final)
-            self.envios.append(_Envio(f, len(h.bultos), entregados, facturable, devolucion))
+            completo = devuelto_completo([b.estado for b in final])
+            self.envios.append(_Envio(f, len(h.bultos), entregados, completo, facturable, devolucion))
 
 
 def _valor_facturable(precio: Mapping[str, Any]) -> dict[str, Any]:
@@ -292,10 +298,8 @@ def panorama(s: Session, cuenta_id: uuid.UUID) -> Panorama:
     confirmar. La cuenta debe existir y ser visible."""
     cuenta = CuentaReporte.model_validate(dict(s.execute(_CUENTA, {"cuenta": cuenta_id}).mappings().one()))
     listas = s.execute(_LISTAS, {"cuenta": cuenta_id}).mappings().all()
-    confirmados = {x["periodo"]: x["contenido"]["totales"]["envios"] for x in listas}
-    informados = {
-        (r["envio_id"], r["motivo"], r["evento_id"]) for x in listas for r in x["contenido"]["por_revisar"]
-    }
+    confirmados = {x["periodo"]: x["envios"] for x in listas}
+    informados = {(r["envio_id"], r["motivo"], r["evento_id"]) for x in listas for r in x["por_revisar"]}
     candidatos = {
         f["id"]: f
         for f in s.execute(
@@ -349,7 +353,7 @@ def panorama(s: Session, cuenta_id: uuid.UUID) -> Panorama:
                 DevueltoConValor(
                     **comun,
                     **_valor_devuelto(
-                        precio, con_entrega=e.entregados > 0 or e.fila["periodo_listado"] is not None
+                        precio, con_entrega=not e.devuelto_completo or e.fila["periodo_listado"] is not None
                     ),
                     hecho_en=e.devolucion.hecho_en,
                     de_periodo_anterior=mes_de(e.devolucion.hecho_en) < periodo,
