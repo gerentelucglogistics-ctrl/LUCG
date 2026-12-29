@@ -247,6 +247,7 @@ def test_dos_correcciones_a_la_vez(engine_lucg: Engine, monkeypatch: pytest.Monk
 
         def corregir(s: Session) -> None:
             s.execute(text("select app.set_contexto(:t, :o, :r)"), CONTEXTO_COORDINADOR)
+            s.execute(text("set local lock_timeout = '2s'"))  # sin el candado, falla en vez de colgarse
             correccion.corregir(
                 s,
                 tarifa,

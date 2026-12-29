@@ -6,6 +6,7 @@ son de Bogotá y los entrega quien llama. `cuenta_id` nulo es la tarifa general,
 """
 
 import uuid
+from collections.abc import Sequence
 from dataclasses import asdict
 from datetime import date, timedelta
 from typing import Literal
@@ -36,7 +37,6 @@ _DESTINOS_INVALIDOS = text(
     " or (e.zona is not null and not exists (select 1 from app.zonas z"
     "     where z.id = e.zona and z.municipio_codigo = e.municipio and z.activo))"
 )
-_CUENTA_DE = text("select cuenta_id from app.tarifas_cuenta where id = :t")
 _UNA = text(
     "select cuenta_id, vigente_desde, vigente_hasta, revision_actual from app.tarifas_cuenta where id = :t"
 )
@@ -54,8 +54,8 @@ _INSERTAR = text(
 _CERRAR = text("update app.tarifas_cuenta set vigente_hasta = :h where id = :t")
 _MOVER = text("update app.tarifas_cuenta set vigente_desde = :d, revision_actual = :n where id = :t")
 _INSERTAR_REVISION = text(
-    "insert into app.tarifa_revisiones (tarifa_id, cuenta_id, numero, tipo, creado_por)"
-    " values (:t, :c, :n, :tipo, :u) returning id"
+    "insert into app.tarifa_revisiones (tarifa_id, cuenta_id, numero, tipo, motivo, envios_cambiados,"
+    " creado_por) values (:t, :c, :n, :tipo, :motivo, :envios, :u) returning id"
 )
 _INSERTAR_VALORES = text(
     "insert into app.tarifa_valores (id, revision_id, cuenta_id, municipio_codigo, zona_id, base,"
@@ -64,7 +64,7 @@ _INSERTAR_VALORES = text(
 )
 
 
-def _validar_destinos(s: Session, excepciones: list[ExcepcionTarifaIn]) -> None:
+def validar_destinos(s: Session, excepciones: Sequence[ExcepcionTarifaIn]) -> None:
     if not excepciones:
         return
     parametros = {
@@ -121,7 +121,6 @@ def _cerrar(s: Session, tarifa: RowMapping, hasta: date, *, actor_id: uuid.UUID)
 
 
 def _destino(datos: ValoresTarifaIn) -> Destino:
-    """El destino con el id que tendrá su fila de `app.tarifa_valores`."""
     municipio, zona = (
         (datos.municipio_codigo, datos.zona_id) if isinstance(datos, ExcepcionTarifaIn) else (None, None)
     )
@@ -131,23 +130,35 @@ def _destino(datos: ValoresTarifaIn) -> Destino:
     return Destino(uuid.uuid4(), municipio, zona, valores)
 
 
-def _guardar_revision(
+def destinos_de(valores: ValoresTarifaIn, excepciones: Sequence[ExcepcionTarifaIn]) -> list[Destino]:
+    """Los destinos con el id que tendrá cada fila de `app.tarifa_valores`; primero, el de todos."""
+    return [_destino(d) for d in (valores, *excepciones)]
+
+
+def insertar_revision(
     s: Session,
     tarifa_id: uuid.UUID,
     cuenta_id: uuid.UUID | None,
-    datos: TarifaCuentaIn,
+    destinos: Sequence[Destino],
     *,
     numero: int,
-    tipo: Literal["CREADA", "EDITADA"],
-    hoy: date,
+    tipo: Literal["CREADA", "EDITADA", "CORREGIDA"],
+    motivo: str | None = None,
+    envios_cambiados: int = 0,
     actor_id: uuid.UUID,
-) -> None:
-    """La revisión con sus valores. Si la tarifa empieza a regir hoy, da precio a lo aceptado desde hoy.
-
-    Una programada no lo necesita al llegar su día: desde entonces cada envío la encuentra al registrarse."""
-    destinos = [_destino(d) for d in (datos.valores, *datos.excepciones)]
+) -> uuid.UUID:
+    """La revisión con sus valores. No avanza `revision_actual` de la tarifa ni toca precios."""
     revision_id: uuid.UUID = s.execute(
-        _INSERTAR_REVISION, {"t": tarifa_id, "c": cuenta_id, "n": numero, "tipo": tipo, "u": actor_id}
+        _INSERTAR_REVISION,
+        {
+            "t": tarifa_id,
+            "c": cuenta_id,
+            "n": numero,
+            "tipo": tipo,
+            "motivo": motivo,
+            "envios": envios_cambiados,
+            "u": actor_id,
+        },
     ).scalar_one()
     s.execute(
         _INSERTAR_VALORES,
@@ -163,6 +174,27 @@ def _guardar_revision(
             for d in destinos
         ],
     )
+    return revision_id
+
+
+def _guardar_revision(
+    s: Session,
+    tarifa_id: uuid.UUID,
+    cuenta_id: uuid.UUID | None,
+    datos: TarifaCuentaIn,
+    *,
+    numero: int,
+    tipo: Literal["CREADA", "EDITADA"],
+    hoy: date,
+    actor_id: uuid.UUID,
+) -> None:
+    """La revisión de un alta o una edición. Si la tarifa rige desde hoy, da precio a lo aceptado desde hoy.
+
+    Una programada no lo necesita al llegar su día: desde entonces cada envío la encuentra al registrarse."""
+    destinos = destinos_de(datos.valores, datos.excepciones)
+    revision_id = insertar_revision(
+        s, tarifa_id, cuenta_id, destinos, numero=numero, tipo=tipo, actor_id=actor_id
+    )
     if datos.vigente_desde == hoy:
         lotes.dar_precio(
             s, tarifa_id, cuenta_id, revision_id=revision_id, destinos=destinos, actor_id=actor_id
@@ -176,7 +208,7 @@ def crear(
     precios.excluir(s, cuenta_id)
     anterior = _anterior(s, cuenta_id, hoy=hoy)
     _exigir_fecha(datos.vigente_desde, anterior, hoy)
-    _validar_destinos(s, datos.excepciones)
+    validar_destinos(s, datos.excepciones)
 
     with savepoint(s, _SIN_TRASLAPE, TarifaTraslapada):
         if anterior is not None:
@@ -198,12 +230,17 @@ def crear(
     return tarifa_id
 
 
-def excluir_de(s: Session, tarifa_id: uuid.UUID) -> None:
-    """El candado exclusivo con la cuenta de la tarifa, que nunca cambia y por eso se lee antes."""
-    fila = s.execute(_CUENTA_DE, {"t": tarifa_id}).one_or_none()
+def leer(s: Session, tarifa_id: uuid.UUID) -> RowMapping:
+    """Cuenta, vigencia y revisión actual de la tarifa."""
+    fila = s.execute(_UNA, {"t": tarifa_id}).mappings().one_or_none()
     if fila is None:  # no existe o la RLS no la deja ver
         raise TarifaCuentaNoEncontrada()
-    precios.excluir(s, fila.cuenta_id)
+    return fila
+
+
+def excluir_de(s: Session, tarifa_id: uuid.UUID) -> None:
+    """El candado exclusivo con la cuenta de la tarifa, que nunca cambia y por eso se lee antes."""
+    precios.excluir(s, leer(s, tarifa_id)["cuenta_id"])
 
 
 def editar_programada(
@@ -222,7 +259,7 @@ def editar_programada(
     temprano, primero se acorta la anterior; más tarde, primero se mueve la programada.
     """
     excluir_de(s, tarifa_id)
-    actual = s.execute(_UNA, {"t": tarifa_id}).mappings().one()
+    actual = leer(s, tarifa_id)
     if actual["vigente_desde"] <= hoy:
         raise TarifaNoEditable()
     if actual["revision_actual"] != revision_vista:
@@ -232,7 +269,7 @@ def editar_programada(
     _exigir_fecha(desde, anterior, hoy)
     if actual["vigente_hasta"] is not None and desde > actual["vigente_hasta"]:
         raise TarifaTraslapada()  # pasaría por encima de su siguiente: primero se mueve esa
-    _validar_destinos(s, datos.excepciones)
+    validar_destinos(s, datos.excepciones)
 
     numero = actual["revision_actual"] + 1
     with savepoint(s, _SIN_TRASLAPE, TarifaTraslapada):

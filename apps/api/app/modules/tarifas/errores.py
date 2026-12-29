@@ -53,6 +53,29 @@ class TarifaCambio(ErrorDominio):
         super().__init__("TARIFA_CAMBIO", "Otra persona cambió esta tarifa", status=409)
 
 
+class TarifaProgramada(ErrorDominio):
+    """Solo se corrige una tarifa que ya empezó; una programada se edita. 409."""
+
+    def __init__(self) -> None:
+        super().__init__("TARIFA_PROGRAMADA", "Una tarifa que aún no empieza se edita", status=409)
+
+
+class SinCambios(ErrorDominio):
+    """La corrección trae los mismos valores y excepciones que ya tiene la tarifa. 422."""
+
+    def __init__(self) -> None:
+        super().__init__("SIN_CAMBIOS", "No cambiaste ningún valor", status=422)
+
+
+class EfectoCambio(ErrorDominio):
+    """El efecto ya no es el que se revisó: cambiaron los envíos o los valores. No se aplica nada. 409."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            "EFECTO_CAMBIO", "Los envíos cambiaron mientras revisabas y no se aplicó nada", status=409
+        )
+
+
 class TarifaDestinoInvalido(ErrorDominio):
     """Una excepción nombra un municipio o una zona inactivos o que no van juntos. 422."""
 
