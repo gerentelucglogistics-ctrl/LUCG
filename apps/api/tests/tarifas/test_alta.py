@@ -193,16 +193,20 @@ def test_cuenta_o_tarifa_inexistente_404(api: TestClient, cabeceras: Cabeceras) 
     assert (una.status_code, una.json()["title"]) == (404, "TARIFA_CUENTA_NO_ENCONTRADA"), una.text
 
 
-@pytest.mark.parametrize("dias", [0, 30])
-def test_una_segunda_tarifa_se_rechaza_por_traslape(
-    api: TestClient, cabeceras: Cabeceras, sesion_lucg: Session, cuenta_directo: uuid.UUID, dias: int
+def test_la_segunda_tarifa_empieza_desde_manana(
+    api: TestClient, cabeceras: Cabeceras, sesion_lucg: Session, cuenta_directo: uuid.UUID
 ) -> None:
+    manana = _hoy() + timedelta(days=1)
     assert _crear(api, cabeceras, cuenta_directo).status_code == 201
 
-    r = _crear(api, cabeceras, cuenta_directo, desde=_hoy() + timedelta(days=dias))
-
-    assert (r.status_code, r.json()["title"]) == (409, "TARIFA_TRASLAPADA"), r.text
+    hoy = _crear(api, cabeceras, cuenta_directo)
+    assert (hoy.status_code, hoy.json()["title"]) == (422, "TARIFA_RETROACTIVA"), hoy.text
+    assert hoy.json()["extra"]["fecha_minima"] == manana.isoformat()
     assert _guardado(sesion_lucg, cuenta_directo) == (1, 1, 2, 1)
+
+    segunda = _crear(api, cabeceras, cuenta_directo, desde=manana)
+    assert (segunda.status_code, segunda.json()["estado"]) == (201, "PROGRAMADA"), segunda.text
+    assert _guardado(sesion_lucg, cuenta_directo) == (2, 2, 4, 2)
 
 
 def test_una_tarifa_no_empieza_en_el_pasado(

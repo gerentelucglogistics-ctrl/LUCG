@@ -20,6 +20,8 @@ _Monto = Annotated[int, Field(strict=True, ge=0, le=_MAXIMO)]
 _Kilos = Annotated[int, Field(strict=True, ge=0, le=1_000)]
 
 EstadoTarifa = Literal["VIGENTE", "PROGRAMADA", "CERRADA"]
+#: Por qué la fecha mínima es esa: nada rige ni está programado, hay una vigente o hay una programada.
+RazonFechaMinima = Literal["PRIMERA", "SIGUIENTE", "CON_PROGRAMADA"]
 
 
 class ValoresTarifaIn(BaseModel):
@@ -79,6 +81,13 @@ class ValoresTarifaOut(BaseModel):
 class ExcepcionTarifaOut(ValoresTarifaOut):
     municipio_codigo: str
     zona_id: uuid.UUID | None
+
+
+class FechaMinimaOut(BaseModel):
+    """Desde qué día puede empezar una tarifa nueva o una programada que se edita (D-08)."""
+
+    fecha: date
+    razon: RazonFechaMinima
 
 
 class TarifaCuentaOut(BaseModel):

@@ -38,7 +38,7 @@ def listar_tarifas(cuenta_id: uuid.UUID, s: SesionDep) -> list[TarifaCuentaOut]:
 def crear_tarifa_cuenta(
     cuenta_id: uuid.UUID, datos: TarifaCuentaIn, p: PrincipalEditaDep, s: SesionDep, clave: ClaveIdempotencia
 ) -> TarifaCuentaOut:
-    """Primera tarifa de la cuenta, desde hoy o desde una fecha futura."""
+    """Tarifa nueva de la cuenta: la primera desde hoy y las siguientes desde mañana (D-08)."""
     # Antes de buscar la clave: un reenvío simultáneo espera aquí y ya encuentra la tarifa del primero.
     precios.excluir(s, cuenta_id)
     tarifa, _ = idempotente_sin_datos(
@@ -46,7 +46,11 @@ def crear_tarifa_cuenta(
         ambito=f"tarifas:{p.org_id or 'lucg'}",
         clave=clave,
         cuerpo={"cuenta_id": str(cuenta_id), **datos.model_dump(mode="json")},
-        ejecutar=lambda: vigencia.crear(s, cuenta_id, datos, hoy=_hoy(), actor_id=uuid.UUID(p.user_id)),
+        ejecutar=lambda: consulta.obtener(
+            s,
+            vigencia.crear(s, cuenta_id, datos, hoy=_hoy(), actor_id=uuid.UUID(p.user_id)),
+            hoy=_hoy(),
+        ),
         releer=lambda tarifa_id: consulta.obtener(s, tarifa_id, hoy=_hoy()),
     )
     return tarifa
