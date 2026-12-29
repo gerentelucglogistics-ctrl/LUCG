@@ -236,6 +236,9 @@ no cambian, se siguen leyendo como contenido versión 1 y conservan «sin montos
 - **§9, un solo cobro.** La base garantiza una sola fila cobrada por envío entre todas las listas. Lo ya cobrado como
   entrega sale después en «Devueltos» sin valor; lo ya cobrado como devolución que ahora sería entrega sale en «Por
   revisar» con el motivo `YA_COBRADO_EN_OTRA_LISTA`.
+- **§9, corregido después de confirmar.** El aviso vale también para una devolución cobrada que una CORRECCION deshace: sale
+  en la lista confirmada y en «Por revisar» de la siguiente, con el motivo `CORREGIDO_TRAS_CONFIRMAR`. Si el envío después
+  se entrega, el motivo es `YA_COBRADO_EN_OTRA_LISTA`.
 - **§9, mes solo con devoluciones cobradas.** Se confirma, y bloquea a los siguientes como cualquier otro: la
   confirmación, `MES_ANTERIOR_SIN_CONFIRMAR` y el mes inicial cuentan también las devoluciones con valor. Un mes sin nada
   que cobrar sigue sin confirmarse.

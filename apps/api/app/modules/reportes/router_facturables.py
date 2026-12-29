@@ -281,7 +281,7 @@ def confirmar(
     ahora: AhoraDep,
 ) -> ListaFacturablesOut:
     """Congela la lista del mes y la devuelve; si ya estaba confirmada, esa (404 CUENTA_NO_ENCONTRADA;
-    409 LISTA_CAMBIO, LISTA_BLOQUEADA con `extra.bloqueos` o LISTA_SIN_FACTURABLES).
+    409 LISTA_CAMBIO, LISTA_OCUPADA, LISTA_BLOQUEADA con `extra.bloqueos` o LISTA_SIN_FACTURABLES).
 
     Todo va en la transacción READ COMMITTED de `SesionDep`, que confirma antes de enviar la respuesta.
     """

@@ -41,7 +41,7 @@ class MesFacturablesOut(_DesdeObjeto):
 
 
 class MesesFacturablesOut(_DesdeObjeto):
-    #: El mes en que abre la pantalla.
+    #: El mes en que abre la pantalla: el más antiguo sin confirmar con entregas o devoluciones que cobrar.
     periodo_inicial: str
     meses: list[MesFacturablesOut]
 
