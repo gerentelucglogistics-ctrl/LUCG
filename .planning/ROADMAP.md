@@ -1196,9 +1196,9 @@ Plans:
 - [x] 05.1-04-PLAN.md — (ola 3) tajada trazadora: de la tarifa de una cuenta al precio visible en el envío
 
 **Wave 4** *(blocked on Wave 3 completion)*
-- [ ] 05.1-05-PLAN.md — (ola 4) precio de los aliados, llegada tardía, zona y tarea que completa lo que falte
-- [ ] 05.1-06-PLAN.md — (ola 4) cadena de vigencias, tarifa general y situación de la cuenta
-- [ ] 05.1-07-PLAN.md — (ola 4) peso en «Nuevo envío» y en la plantilla
+- [x] 05.1-05-PLAN.md — (ola 4) precio de los aliados, llegada tardía, zona y tarea que completa lo que falte
+- [x] 05.1-06-PLAN.md — (ola 4) cadena de vigencias, tarifa general y situación de la cuenta
+- [x] 05.1-07-PLAN.md — (ola 4) peso en «Nuevo envío» y en la plantilla
 
 **Wave 5** *(blocked on Wave 4 completion)*
 - [ ] 05.1-08-PLAN.md — (ola 5) corrección de una tarifa con efecto previo, motivo y huella

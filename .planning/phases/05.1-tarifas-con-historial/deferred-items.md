@@ -17,3 +17,16 @@
   `lib/componentes.tsx` para no repetir su marcado.
 - Plan 17: el texto genérico para códigos desconocidos debe cubrir también `LINEA` (`textosTarifas.ts`); hoy un `concepto` nuevo sin texto
   lanza un error al pintar la tarjeta.
+
+## Vistos en la ola 4 (planes 05, 06 y 07)
+
+- **Plan 08:** `TarifaCambio` (409 `TARIFA_CAMBIO`) ya existe en `errores.py`. `vigencia._guardar_revision` no recibe motivo ni
+  `envios_cambiados`: ampliarla o insertar la revisión aparte.
+- **Plan 09:** `precios._recalcular` no escribe si no cambian el destino ni el total: al corregir el peso hay que guardar también `peso_kg` y
+  `sin_peso`. `leer_peso` devuelve `None` si viene vacío; si corregir exige un peso, la ruta lo rechaza.
+- **Pantalla de edición de la programada:** el PATCH exige `revision_vista`, la `revision_actual` que se cargó en el formulario.
+- **Plan 21:** falta el texto de `PESO_INVALIDO` en `textosRecepcion.ts`.
+- `app.auditoria` solo tiene llave primaria: el detalle de una tarifa EDITADA la recorre completa (`consulta._FECHAS`). Índice propuesto, con
+  la próxima migración: `(objeto_id) where accion = 'TARIFA_EDITADA'`. Visto en el código, sin medir.
+- La conversión de una fila de `app.eventos` a `EventoAplicable` está en `tarifas/completar.py`, `inventario/reporte.py` y
+  `envios/cli_custodia.py`. Va en `envios/derivacion.py`, que no cambia en esta fase.
