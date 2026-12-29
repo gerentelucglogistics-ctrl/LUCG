@@ -6,13 +6,15 @@ nunca se borran eventos.
 
 import re
 import uuid
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal
 from typing import Any
 
 import pytest
 from pydantic import ValidationError
-from sqlalchemy import text
+from sqlalchemy import event, text
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
@@ -42,6 +44,7 @@ from app.modules.envios.estados import (
 )
 from app.modules.envios.plazos import BOGOTA, calcular_fecha_limite
 from app.modules.envios.servicio import registrar_evento
+from app.modules.tarifas import precios
 from tests.envios.conftest import (
     PAYLOAD_SINIESTRO,
     UBICACION,
@@ -50,6 +53,7 @@ from tests.envios.conftest import (
     comparar_con_derivacion,
     datos_envio,
     de_usuario,
+    entregar_bulto,
     envio_dos_bultos,
     eventos_aplicables,
     hoja_de,
@@ -1197,3 +1201,64 @@ def test_diferencias_error_sin_lista_y_ordenado() -> None:
     e = EventoIdReutilizado(evento_id, ["b", "a", "b"])
     assert e.diferencias == ["a", "b"]
     assert e.detalle == f"El evento {evento_id} ya fue registrado con otro contenido"  # sin claves ni valores
+
+
+# --- el gancho del precio (fase 5.1, ADR-040 §4) -----------------------------------------------------
+
+
+@contextmanager
+def _contar(s: Session) -> Iterator[list[str]]:
+    """Las sentencias que ejecuta la sesión."""
+    vistas: list[str] = []
+
+    def _anotar(conn: object, cursor: object, sql: str, *resto: object) -> None:
+        vistas.append(sql)
+
+    conexion = s.connection()
+    event.listen(conexion, "before_cursor_execute", _anotar)
+    try:
+        yield vistas
+    finally:
+        event.remove(conexion, "before_cursor_execute", _anotar)
+
+
+@pytest.mark.parametrize("caso", ["recepcion-directo", "conflicto-aliado", "entrega-aliado"])
+def test_un_evento_sin_efecto_en_el_precio_hace_las_mismas_consultas(
+    sesion_lucg: Session, actores: Actores, monkeypatch: pytest.MonkeyPatch, caso: str
+) -> None:
+    """Se cuenta el mismo evento con el gancho y sin él. La recepción fija la llegada y la entrega deja el
+    envío en un estado terminal: los dos casos que en otro envío sí darían precio."""
+    s = sesion_lucg
+    cuenta = crear_cuenta(s, tipo="DIRECTO" if caso == "recepcion-directo" else "ALIADO")
+
+    def consultas() -> int:
+        guia = _guia()
+        if caso == "recepcion-directo":
+            creado = registrar_evento(
+                s, de_usuario(actores, TipoEvento.ENVIO_CREADO), envio_nuevo=datos_envio(cuenta, guia)
+            )
+            ev = de_usuario(
+                actores, TipoEvento.RECEPCION_ESCANEO, envio_id=creado.envio_id, ubicacion_id=UBICACION
+            )
+            with _contar(s) as vistas:
+                registrar_evento(s, ev)
+            return len(vistas)
+        _, llegada = _llegada(s, cuenta, guia)
+        if caso == "conflicto-aliado":
+            with _contar(s) as vistas:
+                _llegada(s, cuenta, guia)
+            return len(vistas)
+        llevar_a_ruta(s, actores, llegada.envio_id)
+        with _contar(s) as vistas:
+            entregar_bulto(s, actores, llegada.envio_id)
+        return len(vistas)
+
+    con_gancho = consultas()
+    real = precios.al_registrar
+
+    def solo_al_crear(s: Session, *, creado: bool, **kw: Any) -> None:
+        if creado:
+            real(s, creado=creado, **kw)
+
+    monkeypatch.setattr(precios, "al_registrar", solo_al_crear)
+    assert con_gancho == consultas()
