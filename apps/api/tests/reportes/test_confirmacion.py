@@ -4,8 +4,11 @@ Todo corre en `sesion_lucg`, que se revierte: una lista confirmada de verdad no 
 registran en 2040 con los ayudantes de `test_facturables` y `ahora` va siempre inyectada.
 """
 
+import json
 import uuid
+from collections.abc import Callable
 from datetime import datetime
+from decimal import Decimal
 from typing import Any
 
 import pytest
@@ -15,6 +18,7 @@ from sqlalchemy.orm import Session
 
 from app.modules.envios.estados import EstadoOperativo
 from app.modules.recepcion.contenido import huella
+from app.modules.reportes import confirmacion
 from app.modules.reportes.confirmacion import (
     ItemVerificacion,
     ListaLeida,
@@ -29,8 +33,10 @@ from app.modules.reportes.errores import (
     ListaSinFacturables,
 )
 from app.modules.reportes.facturables import calcular_lista, panorama
+from app.modules.tarifas import precios
 from tests.envios.conftest import Actores
 from tests.fabricas import _sembrar_conflicto, crear_cuenta
+from tests.reportes.conftest import tarifa_hoy
 from tests.reportes.test_facturables import (
     DIC,
     ENE,
@@ -438,3 +444,139 @@ def test_lo_no_derivable_congelado_en_por_revisar_no_se_repite_sin_un_evento_nue
     assert calcular_lista(s, cuenta, DIC).por_revisar == []
     otro = _evento_crudo(s, envio, _en(12, 5))
     assert [f.evento_id for f in calcular_lista(s, cuenta, DIC).por_revisar] == [otro]
+
+
+# --- valores y cobro único (D-13 y D-15 de 5.1, ADR-040 §8) -------------------------------------------------
+
+
+def _renglones(s: Session, cuenta: uuid.UUID) -> dict[uuid.UUID, tuple[str, int | None, bool]]:
+    filas = s.execute(
+        text("select envio_id, clase, valor, cobrado from app.lista_facturable_envios where cuenta_id = :c"),
+        {"c": cuenta},
+    )
+    return {f.envio_id: (f.clase, f.valor, f.cobrado) for f in filas}
+
+
+def test_cada_renglon_guarda_el_valor_que_se_reviso(
+    sesion_lucg: Session, actores: Actores, cuenta: uuid.UUID
+) -> None:
+    s = sesion_lucg
+    sin_tarifa = _entregado(s, cuenta, _en(11, 4))
+    devuelto_sin_valor = _devuelto(s, actores, cuenta, _en(11, 8))
+    tarifa_hoy(s, cuenta, base=8000, bulto_adicional=1500, devolucion=4000)
+    entregado = _entregado(s, cuenta, _en(11, 5), bultos=2)
+    devuelto = _devuelto(s, actores, cuenta, _en(11, 9))
+
+    _confirmar_lista(s, actores, cuenta, NOV, _en(12, 2))
+
+    renglones = _renglones(s, cuenta)
+    assert renglones == {
+        sin_tarifa: ("FACTURABLE", None, True),
+        entregado: ("FACTURABLE", 9500, True),
+        devuelto_sin_valor: ("DEVUELTO", None, False),
+        devuelto: ("DEVUELTO", 4000, True),
+    }
+    congelada = _leer(s, cuenta, NOV, _en(12, 3)).contenido
+    assert {f.envio_id: f.valor for f in (*congelada.facturables, *congelada.devueltos)} == {
+        envio: valor for envio, (_, valor, _) in renglones.items()
+    }
+
+
+def _otra_entrega(s: Session, cuenta: uuid.UUID, _: uuid.UUID) -> None:
+    _entregado(s, cuenta, _en(11, 6))
+
+
+def _otro_precio(s: Session, _: uuid.UUID, envio: uuid.UUID) -> None:
+    s.execute(
+        text("update app.precios_envio set total = 8001, base = 8001 where envio_id = :e"), {"e": envio}
+    )
+
+
+@pytest.mark.parametrize("cambio", [_otro_precio, _otra_entrega], ids=["precio", "envio_nuevo"])
+def test_lo_que_cambia_antes_de_tener_los_candados_no_se_confirma(
+    sesion_lucg: Session,
+    actores: Actores,
+    cuenta: uuid.UUID,
+    monkeypatch: pytest.MonkeyPatch,
+    cambio: Callable[[Session, uuid.UUID, uuid.UUID], None],
+) -> None:
+    """El cambio ocurre después del primer cálculo: solo lo ve el que se hace con los candados tomados."""
+    s = sesion_lucg
+    tarifa_hoy(s, cuenta, base=8000)
+    envio = _entregado(s, cuenta, _en(11, 5))
+    vista = _leer(s, cuenta, NOV, _en(12, 2)).huella
+    compartir = precios.compartir
+
+    def cambiar_y_compartir(sesion: Session) -> None:
+        monkeypatch.setattr(precios, "compartir", compartir)
+        cambio(s, cuenta, envio)
+        compartir(sesion)
+
+    monkeypatch.setattr(precios, "compartir", cambiar_y_compartir)
+
+    with pytest.raises(ListaCambio):
+        _confirmar_lista(s, actores, cuenta, NOV, _en(12, 2), vista)
+
+    assert precios.compartir is compartir  # el cambio sí ocurrió
+    assert _filas(s, cuenta) == (0, 0)
+
+
+@pytest.mark.parametrize(("clase", "valor"), [("FACTURABLE", 8000), ("DEVUELTO", 4000)])
+def test_un_envio_cobrado_en_otra_lista_lo_rechaza_la_base(
+    sesion_lucg: Session,
+    actores: Actores,
+    cuenta: uuid.UUID,
+    monkeypatch: pytest.MonkeyPatch,
+    clase: str,
+    valor: int,
+) -> None:
+    """La red de la base, por si falla el código: el otro cobro aparece cuando ya no se vuelve a calcular."""
+    s = sesion_lucg
+    tarifa_hoy(s, cuenta, base=8000)
+    envio = _entregado(s, cuenta, _en(11, 5))
+    vista = _leer(s, cuenta, NOV, _en(12, 2)).huella
+    real = confirmacion.verificar
+
+    def cobrar_en_octubre(*args: Any) -> tuple[ItemVerificacion, ...]:
+        items = real(*args)
+        lista = s.execute(
+            text(
+                "insert into app.listas_facturables (cuenta_id, periodo, evento_facturable, contenido,"
+                " huella, confirmada_por) values (:c, '2040-10', 'ENTREGADO', cast(:j as jsonb), :h, :u)"
+                " returning id"
+            ),
+            {"c": cuenta, "j": json.dumps({}), "h": "0" * 64, "u": actores["coordinador"]},
+        ).scalar_one()
+        s.execute(
+            text(
+                "insert into app.lista_facturable_envios (lista_id, cuenta_id, envio_id, clase, hecho_en,"
+                " valor) values (:l, :c, :e, :k, now(), :v)"
+            ),
+            {"l": lista, "c": cuenta, "e": envio, "k": clase, "v": valor},
+        )
+        return items
+
+    monkeypatch.setattr(confirmacion, "verificar", cobrar_en_octubre)
+
+    with pytest.raises(ListaCambio):
+        _confirmar_lista(s, actores, cuenta, NOV, _en(12, 2), vista)
+
+    assert _filas(s, cuenta) == (1, 1)  # solo la de octubre
+    assert _renglones(s, cuenta) == {envio: (clase, valor, True)}
+
+
+def test_tras_confirmar_un_cambio_de_peso_no_mueve_el_precio(
+    sesion_lucg: Session, actores: Actores, cuenta: uuid.UUID
+) -> None:
+    s = sesion_lucg
+    tarifa_hoy(s, cuenta, base=8000, kilos_incluidos=5, kilo_adicional=700)
+    envio = _entregado(s, cuenta, _en(11, 5), peso_kg=Decimal("7"))
+    _confirmar_lista(s, actores, cuenta, NOV, _en(12, 2))
+
+    s.execute(text("update app.envios set peso_kg = 20 where id = :e"), {"e": envio})
+    r = precios.recalcular(s, envio, causa="PESO", actor_id=actores["coordinador"])
+
+    assert r == precios.Recalculo(antes=9400, despues=9400, congelado=True)
+    total = s.execute(text("select total from app.precios_envio where envio_id = :e"), {"e": envio})
+    assert total.scalar_one() == 9400
+    assert _renglones(s, cuenta)[envio] == ("FACTURABLE", 9400, True)

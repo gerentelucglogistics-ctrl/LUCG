@@ -1,10 +1,11 @@
-"""Confirmar a la vez no deja dos listas ni envíos repetidos (D-15 de 4.2, T-4.2-25).
+"""Confirmar a la vez no deja dos listas ni envíos repetidos (D-15 de 4.2, T-4.2-25), no espera un envío que
+otra transacción tiene y no congela un precio que cambió (ADR-040 §8, T-5.1-34 y T-5.1-35).
 
 Dos conexiones reales de `lucg_api` en hilos distintos sobre datos confirmados de verdad: una lista no se
 puede borrar, así que cada prueba usa una cuenta nueva (`cuenta_confirmada`). El cruce se fuerza mirando
 `pg_stat_activity`: la primera transacción no confirma hasta ver a la otra esperando un bloqueo, así que las
 dos se solapan siempre. Las entregas son CORRECCION a ENTREGADO y no IMILE_ENTREGA, para no dejar meses de
-liquidación; el coordinador queda INACTIVO al terminar.
+liquidación; los usuarios quedan INACTIVOS al terminar. La tarifa de la cuenta queda: no se puede borrar.
 """
 
 import threading
@@ -21,10 +22,13 @@ from sqlalchemy.orm import Session
 
 from app.core.db import SessionLocal
 from app.modules.envios.estados import ActorTipo, EstadoOperativo, TipoEvento
+from app.modules.reportes import confirmacion
 from app.modules.reportes.confirmacion import confirmar_lista, obtener_lista
+from app.modules.reportes.errores import ListaCambio, ListaOcupada
+from app.modules.tarifas import precios
 from tests.envios.conftest import nuevo_evento
 from tests.fabricas import CONTEXTO_COORDINADOR, crear_usuario
-from tests.reportes.conftest import registrar_en
+from tests.reportes.conftest import registrar_en, tarifa_hoy
 from tests.reportes.test_facturables import DIC, NOV, _en, _llegada
 
 AHORA = _en(1, 2, anio=2041)
@@ -46,7 +50,13 @@ def caso(cuenta_confirmada: Callable[..., uuid.UUID], engine_admin: Engine) -> I
         s.commit()
     yield Caso(cuenta, coordinador)
     with Session(engine_admin) as s:
-        s.execute(text("update app.usuarios set estado = 'INACTIVO' where id = :u"), {"u": coordinador})
+        s.execute(
+            text(
+                "update app.usuarios set estado = 'INACTIVO' where id = :u"
+                " or id in (select creado_por from app.tarifas_cuenta where cuenta_id = :c)"
+            ),
+            {"u": coordinador, "c": cuenta},
+        )
         s.commit()
 
 
@@ -165,3 +175,83 @@ def test_el_segundo_de_dos_meses_en_paralelo_ve_el_primero(caso: Caso, engine_ad
         segunda.result(timeout=10)
 
     assert _guardado(engine_admin, caso) == ([NOV, DIC], envios)
+
+
+def _bloquear(s: Session, envio: uuid.UUID) -> None:
+    """Como el evento de un teléfono en curso."""
+    s.execute(text("select id from app.envios where id = :e for update"), {"e": envio})
+
+
+def test_un_envio_en_uso_responde_ocupada_sin_esperar_ni_guardar(caso: Caso, engine_admin: Engine) -> None:
+    envios = _entregar(caso, _en(11, 5), _en(11, 6))
+    vista = _vista(caso, NOV)
+
+    with _sesion() as telefono:
+        _bloquear(telefono, envios[1])
+        with _sesion() as s:
+            inicio = time.monotonic()
+            with pytest.raises(ListaOcupada):
+                _confirmar(s, caso, NOV, vista)
+            assert time.monotonic() - inicio < 2
+            # Soltó el que alcanzó a tomar: el teléfono, que puede quererlo, no espera a nadie.
+            telefono.execute(
+                text("select id from app.envios where id = :e for update nowait"), {"e": envios[0]}
+            )
+            s.commit()
+
+    assert _guardado(engine_admin, caso) == ([], [])
+
+
+def test_si_el_envio_se_suelta_mientras_reintenta_confirma(
+    caso: Caso, engine_admin: Engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    envios = _entregar(caso, _en(11, 5))
+    vista = _vista(caso, NOV)
+    pausas: list[float] = []
+
+    with _sesion() as telefono, _sesion() as s:
+        _bloquear(telefono, envios[0])
+
+        def soltar(segundos: float) -> None:
+            pausas.append(segundos)
+            telefono.rollback()
+
+        monkeypatch.setattr(confirmacion, "_pausar", soltar)
+        _confirmar(s, caso, NOV, vista)
+        s.commit()
+
+    assert len(pausas) == 1
+    assert _guardado(engine_admin, caso) == ([NOV], envios)
+
+
+def test_un_precio_que_cambia_mientras_se_confirma_no_se_congela(caso: Caso, engine_admin: Engine) -> None:
+    """Quien corrige una tarifa tiene el exclusivo: confirmar lo espera y vuelve a calcular."""
+    with Session(engine_admin) as s:
+        tarifa_hoy(s, caso.cuenta, base=8000)
+        s.commit()
+    envios = _entregar(caso, _en(11, 5))
+    vista = _vista(caso, NOV)
+    listo = threading.Barrier(2)
+    pid: list[int] = []
+
+    def confirmar() -> uuid.UUID:
+        with _sesion() as s:
+            pid.append(s.execute(_PID).scalar_one())
+            listo.wait(timeout=10)
+            return _confirmar(s, caso, NOV, vista)
+
+    with _sesion() as correccion, ThreadPoolExecutor(max_workers=1) as hilos:
+        precios.excluir(correccion, caso.cuenta)
+        correccion.execute(
+            text("update app.precios_envio set total = 9000, base = 9000 where envio_id = :e"),
+            {"e": envios[0]},
+        )
+        confirmada = hilos.submit(confirmar)
+        listo.wait(timeout=10)
+        _esperar_bloqueo(engine_admin, pid[0], confirmada.done)
+        assert not confirmada.done()
+        correccion.commit()
+        with pytest.raises(ListaCambio):
+            confirmada.result(timeout=10)
+
+    assert _guardado(engine_admin, caso) == ([], [])
