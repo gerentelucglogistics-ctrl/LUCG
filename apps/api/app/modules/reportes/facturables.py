@@ -15,7 +15,7 @@ la de un mes. Solo lectura y bajo la RLS de la sesión: ni escribe eventos ni pa
 
 import uuid
 from collections import defaultdict
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from typing import Any, Literal
@@ -46,6 +46,7 @@ from app.modules.reportes.contenido_facturables import (
     FilaPorRevisar,
     MunicipioConValor,
     TotalesConValores,
+    sumar_valores,
     texto_kilos,
 )
 from app.modules.reportes.meses import mes_de, mes_del_hecho, mes_destino, ultimo_dia
@@ -365,12 +366,6 @@ def panorama(s: Session, cuenta_id: uuid.UUID) -> Panorama:
     )
 
 
-def _sumar(valores: Iterable[int | None]) -> int | None:
-    """La suma de los que hay; None si no hay ninguno: «sin valor» no es 0."""
-    con_valor = [v for v in valores if v is not None]
-    return sum(con_valor) if con_valor else None
-
-
 def lista_de(p: Panorama, periodo: str) -> ContenidoConValores:
     """La lista en borrador de un mes sin confirmar; las cifras se cuentan de las filas.
 
@@ -379,8 +374,8 @@ def lista_de(p: Panorama, periodo: str) -> ContenidoConValores:
     facturables = p.facturables.get(periodo, [])
     por_revisar = p.por_revisar.get(periodo, [])
     devueltos = p.devueltos.get(periodo, [])
-    entregas = _sumar(f.valor for f in facturables)
-    devoluciones = _sumar(f.valor for f in devueltos)
+    entregas = sumar_valores(f.valor for f in facturables)
+    devoluciones = sumar_valores(f.valor for f in devueltos)
     municipios: defaultdict[str, list[FacturableConValor]] = defaultdict(list)
     for f in facturables:
         municipios[f.municipio].append(f)
@@ -395,7 +390,7 @@ def lista_de(p: Panorama, periodo: str) -> ContenidoConValores:
             de_periodo_anterior=sum(f.de_periodo_anterior for f in facturables),
             por_revisar=len(por_revisar),
             devueltos=len(devueltos),
-            total=_sumar((entregas, devoluciones)),
+            total=sumar_valores((entregas, devoluciones)),
             total_entregas=entregas,
             total_devoluciones=devoluciones,
             devueltos_cobrados=sum(f.valor is not None for f in devueltos),
@@ -407,7 +402,7 @@ def lista_de(p: Panorama, periodo: str) -> ContenidoConValores:
                 municipio=nombre,
                 envios=len(filas),
                 bultos_entregados=sum(f.bultos_entregados for f in filas),
-                valor_entregas=_sumar(f.valor for f in filas),
+                valor_entregas=sumar_valores(f.valor for f in filas),
             )
             for nombre, filas in municipios.items()
         ],

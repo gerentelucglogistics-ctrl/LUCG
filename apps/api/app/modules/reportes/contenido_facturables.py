@@ -8,6 +8,7 @@ montos vale para la versión 1; las listas nuevas usan la 2 (`ContenidoConValore
 from __future__ import annotations
 
 import uuid
+from collections.abc import Iterable
 from decimal import Decimal
 from enum import StrEnum
 from typing import Annotated, Any, Literal
@@ -123,6 +124,12 @@ class ContenidoFacturables(_Cerrado):
 
 
 AvisoFacturable = Literal["SIN_TARIFA", "SIN_PESO"]
+
+
+def sumar_valores(valores: Iterable[int | None]) -> int | None:
+    """La suma de los que hay; None si no hay ninguno: «sin valor» no es 0."""
+    con_valor = [v for v in valores if v is not None]
+    return sum(con_valor) if con_valor else None
 
 
 def texto_kilos(kilos: Decimal | None) -> str | None:

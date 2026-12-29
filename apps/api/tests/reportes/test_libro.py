@@ -10,7 +10,7 @@ from openpyxl import Workbook, load_workbook
 
 from app.modules.envios.errores import ExportacionDemasiadoGrande
 from app.modules.envios.exportacion import MAX_FILAS_XLSX
-from app.modules.reportes.libro import Celda, Columna, agregar_hoja, hoja_datos, texto_limpio
+from app.modules.reportes.libro import PESOS, Celda, Columna, agregar_hoja, hoja_datos, texto_limpio
 
 COLUMNAS = (Columna("Guía LUCG", 16), Columna("Hecho (hora de Bogotá)", 22))
 
@@ -120,6 +120,17 @@ def test_mas_filas_que_el_tope_se_rechaza() -> None:
 
     with pytest.raises(ExportacionDemasiadoGrande):
         agregar_hoja(libro, "Detalle", [Columna("N", 8)], ([n] for n in range(MAX_FILAS_XLSX + 1)), "")
+
+
+def test_un_par_puede_llevar_el_formato_de_su_valor() -> None:
+    libro = Workbook(write_only=True)
+    hoja_datos(libro, "Datos", [("Total", 1234000, PESOS), ("Sin valor", None, PESOS), ("Envíos", 3)])
+
+    hoja = _releer(libro)["Datos"]
+
+    assert (hoja["B1"].value, hoja["B1"].data_type, hoja["B1"].number_format) == (1234000, "n", PESOS)
+    assert hoja["B2"].value is None
+    assert (hoja["B3"].value, hoja["B3"].number_format) == (3, "General")
 
 
 def test_la_hoja_de_datos_son_pares_sin_encabezado() -> None:
