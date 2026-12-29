@@ -1,18 +1,25 @@
-"""Cuánto tarda importar llegadas IMILE nuevas, con datos sintéticos que se revierten.
+"""Cuánto tarda importar llegadas IMILE nuevas y corregir una tarifa, con datos sintéticos que se revierten.
 
 Contra la base local, con el candado de pytest (no lo recoge pytest):
 
     lockf -k -t 3000 /tmp/lucg-pytest.lock uv run python -m tests.tarifas.medir_volumen importacion \
         --filas 600 --repetir 3 [--precio con-tarifa]
+    lockf -k -t 3000 /tmp/lucg-pytest.lock uv run python -m tests.tarifas.medir_volumen correccion \
+        --envios 2000 --repetir 3
 
-Cada repetición crea, como `lucg_api`, una cuenta IMILE con contrato y una importación, y procesa las filas
-con `_procesar_fila`, la función por fila del worker, sobre una transacción que se revierte. Solo se mide ese
+`importacion`: cada repetición crea, como `lucg_api`, una cuenta IMILE con contrato y una importación, y
+procesa las filas con `_procesar_fila`, la función por fila del worker, sobre una transacción que se revierte.
+Solo se mide ese
 ciclo (sin leer el Excel ni Storage) y se imprimen la mediana y el rango. Cada fila es un savepoint y no una
 transacción confirmada: las cifras sirven para comparar antes y después de un cambio, no como tiempo real de
 producción. Por defecto no crea tarifas y los envíos quedan SIN_TARIFA; con `con-tarifa`, la cuenta tiene una
 desde hoy con una excepción por municipio activo, y las llegadas son de hoy y no de ayer, porque como
 `lucg_api` una tarifa no puede ser retroactiva. Dice si la base ya tiene una general. Montos ficticios.
 `sin-precio` apaga el cálculo: es el control de la medida base.
+
+`correccion`: cada repetición siembra por conjuntos los envíos aceptados hoy, les da precio con el alta real
+de la tarifa y mide por separado `ver_efecto` y `corregir`, que vuelve a calcular el efecto. Es el peor caso:
+la corrección cambia el cobro de todos. Lo sembrado no está en las estadísticas de la base y no hay COMMIT.
 """
 
 import argparse
@@ -40,8 +47,9 @@ from app.modules.conectores.imile.lectura import FilaLeida
 from app.modules.conectores.imile.normalizacion import Catalogos
 from app.modules.envios.plazos import BOGOTA
 from app.modules.liquidacion.repartidores import hoy_bogota
-from app.modules.tarifas import precios, vigencia
+from app.modules.tarifas import correccion, precios, vigencia
 from app.modules.tarifas.esquemas import TarifaCuentaIn
+from app.modules.tarifas.esquemas_correccion import EfectoCorreccionIn
 from tests.fabricas import CONTEXTO_COORDINADOR, crear_cuenta_imile, crear_usuario
 
 #: Solo la base local, con el rol de la API.
@@ -55,6 +63,22 @@ _PRECIOS = (
     "select p.situacion_precio, count(*) from app.importacion_filas f"
     " join app.precios_envio p on p.envio_id = f.envio_id where f.importacion_id = :i group by 1"
 )
+#: Envíos de un bulto, repartidos entre los municipios activos y con peso de 1 a 12 kg, en GUIA_CREADA: la
+#: corrección no mira el estado salvo para lo anulado y lo devuelto. La fila de precio nace SIN_TARIFA y con
+#: la fecha de hoy; el precio se lo da `vigencia.crear`.
+_SEMBRAR = (
+    "with m as (select array_agg(codigo order by codigo) as codigos from app.municipios where activo),"
+    " e as (insert into app.envios (cuenta_id, municipio_codigo, servicio, peso_kg)"
+    "   select :c, m.codigos[1 + i % cardinality(m.codigos)], 'ULTIMA_MILLA', 1 + i % 12"
+    "   from m cross join generate_series(1, :n) i returning id, cuenta_id, guia_lucg, peso_kg),"
+    " b as (insert into app.bultos (envio_id, cuenta_id, codigo)"
+    "   select id, cuenta_id, 'VOL' || guia_lucg from e),"
+    " r as (insert into app.referencias_externas (envio_id, cuenta_id, tipo, valor)"
+    "   select id, cuenta_id, 'guia_imile', 'VOL' || guia_lucg from e)"
+    " insert into app.precios_envio (envio_id, cuenta_id, situacion_precio, fecha_aceptacion)"
+    " select id, cuenta_id, 'SIN_TARIFA', :hoy from e"
+)
+_CORREGIDOS = "select count(*) from app.precios_envio_historial where cuenta_id = :c and causa = 'CORRECCION'"
 #: `sin-precio` apaga `precios.al_registrar`: es el control para saber si la medida base, tomada otro día,
 #: sigue siendo comparable.
 Modo = Literal["con-tarifa", "sin-tarifa", "sin-precio"]
@@ -213,15 +237,81 @@ def medir_importacion(n: int, repetir: int, modo: Modo) -> None:
     _imprimir(f"importación de {n} filas, {modo}", tiempos)
 
 
+def _comprobar_lo_aplazado(s: Session) -> None:
+    """Corre ya lo que la base deja para el COMMIT, que aquí no llega."""
+    s.execute(text("set constraints all immediate"))
+    s.execute(text("set constraints all deferred"))
+
+
+def _corregir_una_vez(con: Connection, n: int) -> tuple[float, float]:
+    """Segundos de ver el efecto y de aplicar una corrección que cambia `n` envíos; revierte todo."""
+    transaccion = con.begin()
+    try:
+        con.execute(text("select app.set_contexto(:t, :o, :r)"), CONTEXTO_COORDINADOR)
+        with Session(bind=con, join_transaction_mode="create_savepoint") as s:
+            hoy = hoy_bogota()
+            cuenta = crear_cuenta_imile(s, "Medición de la corrección")
+            s.execute(text(_SEMBRAR), {"c": cuenta, "n": n, "hoy": hoy})
+            tarifa, actor = _crear_tarifa(s, cuenta)
+            _comprobar_lo_aplazado(s)
+            s.commit()
+            nuevos = EfectoCorreccionIn.model_validate(_valores(s, subida=1000))
+
+            antes = time.perf_counter()
+            efecto = correccion.ver_efecto(s, tarifa, nuevos, hoy=hoy)
+            ver = time.perf_counter() - antes
+            assert (efecto.envios, efecto.total_despues - efecto.total_antes) == (n, 1000 * n), efecto.envios
+
+            antes = time.perf_counter()
+            correccion.corregir(
+                s,
+                tarifa,
+                nuevos,
+                motivo="Medición de una corrección grande",
+                huella_vista=efecto.huella,
+                revision_vista=1,
+                hoy=hoy,
+                actor_id=actor,
+            )
+            _comprobar_lo_aplazado(s)
+            aplicar = time.perf_counter() - antes
+            assert s.execute(text(_CORREGIDOS), {"c": cuenta}).scalar_one() == n
+    finally:
+        transaccion.rollback()
+    return ver, aplicar
+
+
+def medir_correccion(n: int, repetir: int) -> None:
+    motor = create_engine(URL)
+    try:
+        with motor.connect() as con:
+            print(f"# antes: VOL={_estado(con)[0]}", flush=True)
+            tiempos = []
+            for i in range(1, repetir + 1):
+                tiempos.append(_corregir_una_vez(con, n))
+                ver, aplicar = tiempos[-1]
+                tiempo = f"efecto {ver:.2f} s, aplicar {aplicar:.2f} s"
+                print(f"  {i}/{repetir}: {tiempo} carga={os.getloadavg()[0]:.1f}", flush=True)
+            print(f"# después: VOL={_estado(con)[0]}", flush=True)
+    finally:
+        motor.dispose()
+    _imprimir(f"corrección de {n} envíos, efecto", [v for v, _ in tiempos])
+    _imprimir(f"corrección de {n} envíos, aplicar", [a for _, a in tiempos])
+
+
 def main() -> None:
     p = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
-    p.add_argument("modo", choices=("importacion",))
+    p.add_argument("modo", choices=("importacion", "correccion"))
     p.add_argument("--filas", type=int, default=600)
+    p.add_argument("--envios", type=int, default=2000)
     p.add_argument("--repetir", type=int, default=3)
     p.add_argument("--precio", choices=get_args(Modo), default="sin-tarifa")
     a = p.parse_args()
     print(f"# carga de la máquina al empezar: {os.getloadavg()[0]:.1f}", flush=True)
-    medir_importacion(a.filas, a.repetir, a.precio)
+    if a.modo == "importacion":
+        medir_importacion(a.filas, a.repetir, a.precio)
+    else:
+        medir_correccion(a.envios, a.repetir)
     print(f"# carga de la máquina al terminar: {os.getloadavg()[0]:.1f}", flush=True)
 
 
