@@ -3,11 +3,13 @@
 Montos ficticios.
 """
 
+import logging
 import uuid
 from datetime import timedelta
 from typing import Any
 
 import pytest
+from fastapi.testclient import TestClient
 from sqlalchemy import Engine, text
 from sqlalchemy.orm import Session
 
@@ -15,6 +17,7 @@ from app.modules.liquidacion.repartidores import hoy_bogota
 from app.modules.tarifas import correccion, precios, vigencia
 from app.modules.tarifas.esquemas import TarifaCuentaIn
 from app.modules.tarifas.esquemas_correccion import EfectoCorreccionIn, EfectoCorreccionOut
+from tests.bodega.conftest import Cabeceras
 from tests.envios.conftest import Actores
 from tests.fabricas import CONTEXTO_COORDINADOR, crear_cuenta, crear_tarifa_cuenta, crear_usuario
 from tests.fabricas_bodega import APARTADO, crear_zona
@@ -429,3 +432,134 @@ def test_solo_se_validan_los_destinos_que_se_agregan(caso: Caso) -> None:
     caso.corregir(_valores(3000, excepciones=(de_zona,)))
 
     assert caso.revision()["numero"] == 2
+
+
+# --- por la API ------------------------------------------------------------------------------------------
+
+
+def _ruta(caso: Caso, efecto: bool = False) -> str:
+    return f"/api/v1/tarifas/{caso.tarifa}/correccion{'/efecto' if efecto else ''}"
+
+
+def _cuerpo(base: int = 3000, **otros: Any) -> dict[str, Any]:
+    return {"valores": {"base": base}, "excepciones": []} | otros
+
+
+def test_ver_y_corregir_por_la_api(
+    api: TestClient, cabeceras: Cabeceras, caso: Caso, caplog: pytest.LogCaptureFixture
+) -> None:
+    envios = caso.con_tarifa().envios(3)
+    antes = caso.foto()
+    caso.s.commit()
+    caplog.set_level(logging.DEBUG, logger="app")
+
+    visto = api.post(
+        _ruta(caso, efecto=True), headers=cabeceras("superadministrador", clave=None), json=_cuerpo()
+    )
+    assert visto.status_code == 200, visto.text
+    efecto = visto.json()
+    assert (efecto["envios"], efecto["total_antes"], efecto["total_despues"]) == (3, 90_000, 9_000)
+    assert efecto["congelados"] == 0
+    assert caso.foto() == antes
+
+    cuerpo = _cuerpo(motivo=f"  {MOTIVO}  ", huella=efecto["huella"], revision_vista=1)
+    sin_clave = api.post(_ruta(caso), headers=cabeceras("superadministrador", clave=None), json=cuerpo)
+    assert sin_clave.status_code == 422, sin_clave.text
+    h = cabeceras("superadministrador")
+    primera = api.post(_ruta(caso), headers=h, json=cuerpo)
+    reenvio = api.post(_ruta(caso), headers=h, json=cuerpo)
+
+    assert (primera.status_code, reenvio.status_code) == (200, 200), primera.text + reenvio.text
+    assert reenvio.json() == primera.json()
+    assert (primera.json()["revision_actual"], primera.json()["valores"]["base"]) == (2, 3000)
+    assert (caso.revision()["numero"], caso.revision()["motivo"]) == (2, MOTIVO)
+    assert [_causas(caso.s, e) for e in envios] == [["INICIAL", "CORRECCION"]] * 3
+    assert MOTIVO not in caplog.text
+
+
+def test_por_la_api_un_efecto_viejo_no_aplica_nada(api: TestClient, cabeceras: Cabeceras, caso: Caso) -> None:
+    caso.con_tarifa().envios(1)
+    antes = caso.foto()
+    caso.s.commit()
+
+    r = api.post(
+        _ruta(caso),
+        headers=cabeceras("superadministrador"),
+        json=_cuerpo(motivo=MOTIVO, huella="0" * 64, revision_vista=1),
+    )
+
+    assert (r.status_code, r.json()["codigo"]) == (409, "EFECTO_CAMBIO")
+    assert MOTIVO not in r.text
+    assert caso.foto() == antes
+
+
+def test_el_motivo_lleva_al_menos_diez_caracteres(api: TestClient, cabeceras: Cabeceras, caso: Caso) -> None:
+    caso.con_tarifa()
+    caso.s.commit()
+
+    r = api.post(
+        _ruta(caso),
+        headers=cabeceras("superadministrador"),
+        json=_cuerpo(motivo="  nueve ch  ", huella="0" * 64, revision_vista=1),
+    )
+
+    assert r.status_code == 422
+    assert [e["loc"] for e in r.json()["detail"]] == [["body", "motivo"]]
+    assert "nueve" not in r.text
+
+
+@pytest.mark.parametrize("efecto", [True, False], ids=["efecto", "correccion"])
+def test_el_coordinador_no_corrige(api: TestClient, cabeceras: Cabeceras, caso: Caso, efecto: bool) -> None:
+    caso.con_tarifa()
+    caso.s.commit()
+    extra = {} if efecto else {"motivo": MOTIVO, "huella": "0" * 64, "revision_vista": 1}
+
+    r = api.post(_ruta(caso, efecto), headers=cabeceras("coordinador"), json=_cuerpo(**extra))
+
+    assert r.status_code == 403, r.text
+
+
+def test_dos_excepciones_para_el_mismo_destino_422(api: TestClient, cabeceras: Cabeceras, caso: Caso) -> None:
+    caso.con_tarifa()
+    caso.s.commit()
+
+    r = api.post(
+        _ruta(caso, efecto=True),
+        headers=cabeceras("superadministrador"),
+        json=_cuerpo(excepciones=[*A_TURBO, *A_TURBO]),
+    )
+
+    assert r.status_code == 422
+
+
+def test_con_diez_mil_envios_el_efecto_solo_trae_cifras(
+    api: TestClient, cabeceras: Cabeceras, caso: Caso
+) -> None:
+    caso.con_tarifa()
+    caso.s.execute(
+        text(
+            "with e as (insert into app.envios (cuenta_id, municipio_codigo)"
+            "   select :c, :m from generate_series(1, 10000) returning id)"
+            " insert into app.precios_envio (envio_id, cuenta_id, situacion_precio, fecha_aceptacion,"
+            "   tarifa_id, valores_id, base, kilo_adicional, bulto_adicional, total)"
+            " select e.id, :c, 'CON_PRECIO', :d, r.tarifa_id, v.id, v.base, 0, 0, v.base from e"
+            " cross join app.tarifa_revisiones r join app.tarifa_valores v on v.revision_id = r.id"
+            " where r.tarifa_id = :t"
+        ),
+        {"c": caso.cuenta, "m": APARTADO, "d": hoy_bogota(), "t": caso.tarifa},
+    )
+    caso.s.commit()
+
+    r = api.post(_ruta(caso, efecto=True), headers=cabeceras("superadministrador"), json=_cuerpo())
+
+    assert r.status_code == 200, r.text
+    assert (r.json()["envios"], r.json()["total_antes"]) == (10_000, 300_000_000)
+    assert r.json().keys() == {
+        "envios",
+        "total_antes",
+        "total_despues",
+        "congelados",
+        "cambios",
+        "huella",
+    }
+    assert len(r.content) < 1000
