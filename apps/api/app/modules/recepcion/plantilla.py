@@ -14,8 +14,10 @@ valor recibido (docs/legal/datos-personales.md).
 archivo y el formulario siguen las mismas reglas. Motivos: REFERENCIA_OBLIGATORIA, REFERENCIA_INVALIDA,
 REFERENCIA_REPETIDA, CODIGO_EN_OTRA_FILA, CODIGO_RESERVADO (referencia o código de bulto con forma de
 etiqueta LUCG, ADR-027), BULTOS_*, CODIGOS_*, CODIGO_BULTO_INVALIDO, {campo}_OBLIGATORIO/INVALIDO,
-TELEFONO_INVALIDO, VALOR_INVALIDO, RECAUDO_INVALIDO, OBSERVACIONES_INVALIDAS, REMITENTE_OBLIGATORIO,
-REMITENTE_INVALIDO y TELEFONO_REMITENTE_INVALIDO.
+TELEFONO_INVALIDO, VALOR_INVALIDO, RECAUDO_INVALIDO, OBSERVACIONES_INVALIDAS, PESO_INVALIDO,
+REMITENTE_OBLIGATORIO, REMITENTE_INVALIDO y TELEFONO_REMITENTE_INVALIDO.
+
+`peso_kg` (D-10 de 5.1) es opcional: un archivo de la plantilla anterior, sin la columna, entra igual.
 """
 
 import csv
@@ -32,6 +34,7 @@ from app.modules.conectores.imile.errores import ArchivoInvalido, ErrorFila
 from app.modules.conectores.imile.lectura import FilaLeida, _libro, _vacia
 from app.modules.conectores.imile.normalizacion import normalizar_texto
 from app.modules.envios.esquemas import MAX_REFERENCIA
+from app.modules.envios.pesos import MAX_PESO_KG, PesoInvalido, leer_peso
 from app.modules.etiquetas.codigo import es_codigo_reservado
 
 COLUMNAS: tuple[str, ...] = (
@@ -45,6 +48,7 @@ COLUMNAS: tuple[str, ...] = (
     "valor_declarado",
     "recaudo",
     "observaciones",
+    "peso_kg",
 )
 OBLIGATORIAS: tuple[str, ...] = ("referencia", "bultos", "destinatario", "telefono", "direccion", "municipio")
 MAX_FILAS = 5000
@@ -86,6 +90,8 @@ class FilaRelacion:
     valor_declarado: Decimal | None
     recaudo: Decimal | None
     observaciones: str | None
+    #: Del envío completo, con todos sus bultos.
+    peso_kg: Decimal | None
 
 
 # --- lectura ------------------------------------------------------------------------------------------
@@ -278,6 +284,7 @@ def _validar_resto(
         valor_declarado=_decimal(v.get("valor_declarado"), "VALOR_INVALIDO"),
         recaudo=_decimal(v.get("recaudo"), "RECAUDO_INVALIDO"),
         observaciones=_opcional(v.get("observaciones"), MAX_OBSERVACIONES, "OBSERVACIONES_INVALIDAS"),
+        peso_kg=_peso(v.get("peso_kg")),
     )
 
 
@@ -392,6 +399,13 @@ def _decimal(valor: Any, codigo: str) -> Decimal | None:
     return numero
 
 
+def _peso(valor: Any) -> Decimal | None:
+    try:
+        return leer_peso(valor)
+    except PesoInvalido as e:
+        raise ErrorFila(e.codigo) from None
+
+
 # --- plantilla descargable ----------------------------------------------------------------------------
 
 _EJEMPLO = (
@@ -405,6 +419,7 @@ _EJEMPLO = (
     "150000",
     "0",
     "Borre esta fila de ejemplo",
+    "4,5",
 )
 _INSTRUCCIONES = (
     ("columna", "obligatoria", "cómo llenarla"),
@@ -433,6 +448,13 @@ _INSTRUCCIONES = (
     ),
     ("recaudo", "no", "Valor a cobrar al destinatario, con el mismo formato que valor_declarado."),
     ("observaciones", "no", f"Indicaciones para la entrega (hasta {MAX_OBSERVACIONES} caracteres)."),
+    (
+        "peso_kg",
+        "no",
+        f"Peso de todo el envío en kilos, con todos sus bultos: mayor que 0, hasta {MAX_PESO_KG} y con "
+        "máximo tres decimales. Se acepta 4,5 o 4.5. Atención: 4.500 se rechaza, porque puede ser 4,5 o "
+        "4500; escriba 4,5.",
+    ),
 )
 
 

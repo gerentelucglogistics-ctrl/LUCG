@@ -116,6 +116,7 @@ def _preparar(s: Session, cuenta_id: uuid.UUID, datos: DatosCapturaIn) -> _Prepa
                 "valor_declarado": datos.valor_declarado,
                 "recaudo": datos.recaudo,
                 "observaciones": datos.observaciones,
+                "peso_kg": datos.peso,
             },
             referencia=referencia,
         )
@@ -247,7 +248,8 @@ _SALIDA = text(
 
 
 def leer_captura(s: Session, envio_id: uuid.UUID) -> CapturaOut:
-    """El envío capturado con las etiquetas de sus bultos (sin datos del destinatario)."""
+    """El envío capturado con las etiquetas de sus bultos (sin datos del destinatario ni precio: lo agrega la
+    ruta de «Nuevo envío» según quién lo pide)."""
     filas = s.execute(_SALIDA, {"e": envio_id}).mappings().all()
     primera = filas[0]
     return CapturaOut(

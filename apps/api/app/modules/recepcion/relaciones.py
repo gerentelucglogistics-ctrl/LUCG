@@ -404,6 +404,7 @@ def armar_datos_envio(
         remitente=remitente or {},
         monto_recaudo=recaudo,
         valor_declarado=fila.valor_declarado,
+        peso_kg=fila.peso_kg,
     )
     return envio, codigos
 

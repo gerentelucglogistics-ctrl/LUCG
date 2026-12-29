@@ -11,6 +11,7 @@ from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, StringConstr
 
 from app.modules.envios.esquemas import CandidatoOut, HoraDispositivo, HoraUTC
 from app.modules.recepcion.contenido import Renglon, TipoActa, TotalesActa
+from app.modules.tarifas.esquemas import PrecioEnvioOut
 
 EstadoRelacion = Literal["IMPORTANDO", "ABIERTA", "EN_RECEPCION", "CERRADA", "FALLIDA"]
 FormatoRelacion = Literal["XLSX", "CSV"]
@@ -232,7 +233,8 @@ class DatosCapturaIn(BaseModel):
 
     Se validan en el servicio con `plantilla.validar_datos` (mismos motivos que la relación por archivo); por
     eso `bultos` no lleva rango aquí: 0 o más de 99 dan BULTOS_FUERA_DE_RANGO, como en el archivo. Los montos
-    son texto es-CO. `hora_dispositivo` es la hora del navegador (regla 7).
+    son texto es-CO y el peso, texto con coma o punto decimal (`envios.pesos.leer_peso`), del envío completo.
+    `hora_dispositivo` es la hora del navegador (regla 7).
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -246,6 +248,7 @@ class DatosCapturaIn(BaseModel):
     valor_declarado: TextoCaptura | None = None
     recaudo: TextoCaptura | None = None
     observaciones: TextoCaptura | None = None
+    peso: TextoCaptura | None = None
     remitente_nombre: TextoCaptura | None = None
     remitente_telefono: TextoCaptura | None = None
     hora_dispositivo: HoraDispositivo | None = None
@@ -281,6 +284,8 @@ class CapturaOut(BaseModel):
     estado_operativo: str
     recibido: bool
     bultos: list[EtiquetaBultoOut]
+    #: D-16 de 5.1: solo en «Nuevo envío» y con `tarifas.ver`; null en el de un sobrante, que usa bodega.
+    precio: PrecioEnvioOut | None = None
 
 
 class FotoOut(BaseModel):
