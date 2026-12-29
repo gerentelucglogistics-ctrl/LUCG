@@ -1193,7 +1193,7 @@ Plans:
 
 **Wave 3** *(blocked on Wave 2 completion)*
 *Orquestador: `gsd-executor` en `opus` antes de lanzar esta ola.*
-- [ ] 05.1-04-PLAN.md — (ola 3) tajada trazadora: de la tarifa de una cuenta al precio visible en el envío
+- [x] 05.1-04-PLAN.md — (ola 3) tajada trazadora: de la tarifa de una cuenta al precio visible en el envío
 
 **Wave 4** *(blocked on Wave 3 completion)*
 - [ ] 05.1-05-PLAN.md — (ola 4) precio de los aliados, llegada tardía, zona y tarea que completa lo que falte
