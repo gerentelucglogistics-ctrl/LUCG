@@ -170,6 +170,8 @@ class _EnvioBloqueado:
     id: uuid.UUID
     cuenta_id: uuid.UUID
     proyeccion: ProyeccionEnvio
+    #: El precio espera una fecha de aceptación (`precios.al_registrar`).
+    precio_abierto: bool
 
 
 #: Anotaciones que el servidor deja en `_servidor` (D-15 de 3.2, ADR-030 §4): clave → valores admitidos.
@@ -326,13 +328,18 @@ def _registrar(
             payload[CLAVE_SERVIDOR] = servidor
         _insertar_evento(s, ev, envio, hora, payload)
         _actualizar_proyeccion(s, envio, nueva, fecha_limite, ev.id)
+        # D-06 y D-21 de 5.1: el día de la llegada o, sin ella, el del hecho terminal, provisional. Nunca
+        # después del día de registro (T-5.1-12).
+        terminal = fecha_llegada is None and precios.es_hecho_terminal(envio.proyeccion.estado, estado)
+        aceptado = dia_del_hecho if terminal else fecha_llegada
         precios.al_registrar(
             s,
             envio_id=envio.id,
             cuenta_id=envio.cuenta_id,
             creado=envio_creado,
-            aceptado=fecha_llegada,
-            provisional=False,
+            abierto=envio.precio_abierto,
+            aceptado=aceptado and min(aceptado, hora.astimezone(BOGOTA).date()),
+            provisional=terminal,
             zona_cambio=nueva.zona_id != envio.proyeccion.zona_id,
             actor_id=ev.actor_id,
         )
@@ -1164,6 +1171,8 @@ def _bloquear(s: Session, envio_id: uuid.UUID) -> _EnvioBloqueado:
                 "select e.cuenta_id, e.monto_recaudo,"
                 " e.estado_recaudo::text as estado_recaudo, e.estado_facturacion::text as estado_facturacion,"
                 " e.marcas, e.zona_id,"
+                " coalesce((select p.situacion_precio = 'PRECIO_AL_LLEGAR' or p.fecha_provisional"
+                "   from app.precios_envio p where p.envio_id = e.id), false) as precio_abierto,"
                 " exists (select 1 from app.eventos v where v.envio_id = e.id) as tiene_eventos"
                 " from app.envios e where e.id = :id for update of e"
             ),
@@ -1191,7 +1200,10 @@ def _bloquear(s: Session, envio_id: uuid.UUID) -> _EnvioBloqueado:
         # Antes del primer evento el estado es None, aunque la columna diga GUIA_CREADA.
         monto: Decimal | None = fila["monto_recaudo"]
         return _EnvioBloqueado(
-            envio_id, cuenta_id, inicial_envio([(b["id"], b["codigo"]) for b in bultos], monto)
+            envio_id,
+            cuenta_id,
+            inicial_envio([(b["id"], b["codigo"]) for b in bultos], monto),
+            fila["precio_abierto"],
         )
     proyeccion = ProyeccionEnvio(
         tuple(
@@ -1210,7 +1222,7 @@ def _bloquear(s: Session, envio_id: uuid.UUID) -> _EnvioBloqueado:
         frozenset(fila["marcas"]),
         zona_id=fila["zona_id"],
     )
-    return _EnvioBloqueado(envio_id, cuenta_id, proyeccion)
+    return _EnvioBloqueado(envio_id, cuenta_id, proyeccion, fila["precio_abierto"])
 
 
 # --- reglas del contrato ---------------------------------------------------------------------------

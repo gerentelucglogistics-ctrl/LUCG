@@ -96,23 +96,25 @@ def corregir(
     registrar_evento(s, ev)
 
 
-def en_lista(s: Session, envio: uuid.UUID, cuenta: uuid.UUID, clase: str) -> None:
-    """Una fila en una lista confirmada: FACTURABLE queda `cobrado`; DEVUELTO, sin valor, no."""
-    p = {"c": cuenta, "e": envio, "k": clase, "h": "0" * 64, "u": crear_usuario(s, ["coordinador"])}
-    p["l"] = s.execute(
-        text(
-            "insert into app.listas_facturables (cuenta_id, periodo, evento_facturable, contenido, huella,"
-            " confirmada_por) values (:c, '2026-09', 'ENTREGADO', cast('{}' as jsonb), :h, :u) returning id"
-        ),
-        p,
-    ).scalar_one()
-    s.execute(
-        text(
-            "insert into app.lista_facturable_envios (lista_id, cuenta_id, envio_id, clase, hecho_en)"
-            " values (:l, :c, :e, :k, now())"
-        ),
-        p,
-    )
+_LISTA = text(
+    "insert into app.listas_facturables (cuenta_id, periodo, evento_facturable, contenido, huella,"
+    " confirmada_por) values (:c, '2026-09', 'ENTREGADO', cast('{}' as jsonb), :h, :u) returning id"
+)
+_RENGLON = text(
+    "insert into app.lista_facturable_envios (lista_id, cuenta_id, envio_id, clase, hecho_en)"
+    " values (:l, :c, :e, :k, now())"
+)
+
+
+def en_lista(
+    s: Session, envio: uuid.UUID, cuenta: uuid.UUID, clase: str, lista: uuid.UUID | None = None
+) -> uuid.UUID:
+    """Una fila en una lista confirmada, nueva o la dada: FACTURABLE queda `cobrado`; DEVUELTO, no."""
+    if lista is None:
+        p = {"c": cuenta, "h": "0" * 64, "u": crear_usuario(s, ["coordinador"])}
+        lista = uuid.UUID(str(s.execute(_LISTA, p).scalar_one()))
+    s.execute(_RENGLON, {"l": lista, "c": cuenta, "e": envio, "k": clase})
+    return lista
 
 
 def asignar_a_mano(s: Session, envio: uuid.UUID) -> None:
@@ -305,8 +307,8 @@ def test_la_llegada_tardia_no_toca_lo_asignado_a_mano_ni_lo_cobrado(
 def test_un_devuelto_en_una_lista_no_cambia_mientras_siga_devuelto(
     sesion_lucg: Session, actores: Actores, cuenta_imile: uuid.UUID
 ) -> None:
-    """Sin valor no es `cobrado`: la base no lo protege y ningún evento trae hoy una llegada a un devuelto, así
-    que se llama al gancho."""
+    """Sin valor no es `cobrado`: la base no lo protege y ningún evento trae hoy una llegada a un devuelto,
+    así que se llama al gancho."""
     s = sesion_lucg
     crear_tarifa_cuenta(s, cuenta_imile, dia(-9), {"base": 1000}, vigente_hasta=dia(-3))
     crear_tarifa_cuenta(s, cuenta_imile, dia(-2), {"base": 8000})

@@ -388,5 +388,7 @@ def test_un_evento_sin_efecto_en_el_precio_no_consulta_ni_bloquea(
     with _sentencias(conexion) as anotadas:
         registrar_evento(sesion_lucg, recepcion)
 
-    assert not [sql for _, sql in anotadas if "precio" in sql or "app.tarifa" in sql or "lock_shared" in sql]
+    # El bloqueo del envío ya trae si su precio espera una fecha: no es una consulta más.
+    otras = [sql for _, sql in anotadas if "for update of e" not in sql]
+    assert not [sql for sql in otras if "precio" in sql or "app.tarifa" in sql or "lock_shared" in sql]
     assert _fila(sesion_lucg, envio) == antes

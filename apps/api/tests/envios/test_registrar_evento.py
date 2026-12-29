@@ -1226,8 +1226,8 @@ def _contar(s: Session) -> Iterator[list[str]]:
 def test_un_evento_sin_efecto_en_el_precio_hace_las_mismas_consultas(
     sesion_lucg: Session, actores: Actores, monkeypatch: pytest.MonkeyPatch, caso: str
 ) -> None:
-    """Se cuenta el mismo evento con el gancho y sin él. La recepción fija la llegada y la entrega deja el envío
-    en un estado terminal: los dos casos que en otro envío sí darían precio."""
+    """Se cuenta el mismo evento con el gancho y sin él. La recepción fija la llegada y la entrega deja el
+    envío en un estado terminal: los dos casos que en otro envío sí darían precio."""
     s = sesion_lucg
     cuenta = crear_cuenta(s, tipo="DIRECTO" if caso == "recepcion-directo" else "ALIADO")
 
