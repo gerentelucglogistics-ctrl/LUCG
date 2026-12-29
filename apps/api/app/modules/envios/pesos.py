@@ -7,9 +7,10 @@ que se rechaza.
 
 import re
 from decimal import Decimal
-from typing import Any
+from typing import Any, Literal
 
 from app.core.errors import ErrorDominio
+from app.modules.envios.estados import EstadoOperativo
 
 #: Tope de un envío: ataja errores de digitación; no es un límite del servicio.
 MAX_PESO_KG = Decimal(1000)
@@ -17,6 +18,19 @@ _GRAMO = Decimal("0.001")  # la escala de `envios.peso_kg`
 _PESO = re.compile(r"[0-9]{1,4}(?:[.,][0-9]{1,3})?")
 #: Punto con tres cifras y parte entera distinta de 0: ¿decimal o miles?
 _AMBIGUO = re.compile(r"0*[1-9][0-9]*\.[0-9]{3}")
+
+
+OrigenPeso = Literal["DECLARADO", "CORREGIDO"]
+#: Expresión SQL sobre `app.envios e`: DECLARADO por la cuenta o CORREGIDO en LUCG; nulo sin peso.
+ORIGEN_SQL = (
+    "(select x.origen from app.pesos_envio x where x.envio_id = e.id order by x.creado_en desc, x.id desc"
+    " limit 1)"
+)
+
+
+def admite_corregir_peso(estado: str) -> bool:
+    """Un envío anulado no se pesa. Uno entregado o ya cobrado sí: su precio lo protege `precios` (S-9)."""
+    return estado != EstadoOperativo.ANULADO
 
 
 class PesoInvalido(ErrorDominio):
