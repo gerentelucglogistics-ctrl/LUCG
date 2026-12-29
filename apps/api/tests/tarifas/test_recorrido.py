@@ -123,6 +123,7 @@ def test_de_la_tarifa_al_precio_del_envio(
     assert precio == {
         "situacion": "CON_PRECIO",
         "motivo": None,
+        "acciones_permitidas": [],
         "total": 8000,
         "lineas": [{"concepto": "BASE", "cantidad": 1, "unitario": 8000, "subtotal": 8000}],
         "kilos_incluidos": 5,
@@ -199,7 +200,11 @@ def test_sin_tarifa_el_envio_se_crea_igual(
     assert (fila["situacion_precio"], fila["total"], fila["tarifa_id"]) == ("SIN_TARIFA", None, None)
     assert fila["fecha_aceptacion"] == hoy_bogota()
     precio = _precio(api, cabeceras("coordinador"), r.envio_id)
-    assert (precio["situacion"], precio["motivo"], precio["total"]) == ("SIN_TARIFA", None, None)
+    assert (precio["situacion"], precio["motivo"], precio["total"]) == (
+        "SIN_TARIFA",
+        "SIN_TARIFA_GENERAL",
+        None,
+    )
     assert (precio["lineas"], precio["tarifa"], precio["sin_peso"]) == ([], None, False)
 
 

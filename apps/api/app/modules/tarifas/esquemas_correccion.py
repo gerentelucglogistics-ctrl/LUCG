@@ -8,6 +8,8 @@ from app.modules.tarifas.esquemas import CambioDestinoOut, ValoresYExcepcionesIn
 
 #: Los topes son los de `app.tarifa_revisiones`.
 MotivoTarifa = Annotated[str, StringConstraints(strip_whitespace=True, min_length=10, max_length=1000)]
+#: La del efecto que revisó quien corrige o asigna.
+HuellaVista = Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
 
 
 class EfectoCorreccionIn(ValoresYExcepcionesIn):
@@ -16,8 +18,7 @@ class EfectoCorreccionIn(ValoresYExcepcionesIn):
 
 class CorreccionTarifaIn(EfectoCorreccionIn):
     motivo: MotivoTarifa
-    #: La del efecto que revisó quien corrige.
-    huella: Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
+    huella: HuellaVista
     #: La `revision_actual` que tenía a la vista.
     revision_vista: Annotated[int, Field(ge=1)]
 

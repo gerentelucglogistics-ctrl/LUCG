@@ -1,10 +1,10 @@
-"""Rutas de las tarifas de cuenta (fase 5.1, D-16): `tarifas.ver` para leer y `tarifas.editar` para
-escribir."""
+"""Rutas de las tarifas de cuenta (fase 5.1, D-16): `tarifas.ver` para leer, `tarifas.editar` para
+escribir una tarifa y `precios.resolver` para asignarla a envíos."""
 
 import uuid
 from collections.abc import Callable, Mapping
 from datetime import UTC, date, datetime
-from typing import Annotated
+from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel
@@ -12,9 +12,11 @@ from sqlalchemy.orm import Session
 
 from app.core.auth import Principal, requiere_permiso
 from app.core.db import SesionDep
-from app.core.idempotency import ClaveIdempotencia, idempotente_sin_datos
+from app.core.idempotency import ClaveIdempotencia, idempotente, idempotente_sin_datos
+from app.core.paginacion import Limite, Posicion
+from app.core.permisos import permisos_de
 from app.modules.envios.plazos import BOGOTA
-from app.modules.tarifas import consulta, correccion, precios, vigencia
+from app.modules.tarifas import asignacion, consulta, correccion, por_resolver, precios, vigencia
 from app.modules.tarifas.esquemas import (
     DestinoTarifaOut,
     PanelTarifasOut,
@@ -22,6 +24,15 @@ from app.modules.tarifas.esquemas import (
     TarifaCuentaOut,
     TarifaDetalleOut,
     TarifaEdicionIn,
+)
+from app.modules.tarifas.esquemas_asignacion import (
+    AsignacionTarifaIn,
+    AsignacionTarifaOut,
+    AvisoPrecio,
+    EfectoAsignacionIn,
+    EfectoAsignacionOut,
+    OpcionTarifaOut,
+    PaginaPorResolver,
 )
 from app.modules.tarifas.esquemas_correccion import (
     CorreccionTarifaIn,
@@ -31,6 +42,7 @@ from app.modules.tarifas.esquemas_correccion import (
 
 PrincipalVeDep = Annotated[Principal, Depends(requiere_permiso("tarifas.ver"))]
 PrincipalEditaDep = Annotated[Principal, Depends(requiere_permiso("tarifas.editar"))]
+PrincipalResuelveDep = Annotated[Principal, Depends(requiere_permiso("precios.resolver"))]
 
 router = APIRouter(tags=["tarifas"], dependencies=[Depends(requiere_permiso("tarifas.ver"))])
 
@@ -97,7 +109,7 @@ def crear_tarifa_cuenta(
     return _crear(p, s, clave, cuenta_id, datos)
 
 
-# `general` y `destinos` se declaran antes de cualquier ruta con `{tarifa_id}`.
+# Las rutas literales (`general`, `destinos`, `por-resolver`…) van antes de cualquiera con `{tarifa_id}`.
 @router.get("/tarifas/general", response_model=PanelTarifasOut)
 def tarifa_general(s: SesionDep) -> PanelTarifasOut:
     """La tarifa de las cuentas que no son aliados y no tienen la suya (D-05)."""
@@ -116,6 +128,78 @@ def crear_tarifa_general(
 def destinos_de_tarifa(s: SesionDep) -> list[DestinoTarifaOut]:
     """Destinos que pueden tener excepción: cada municipio y las zonas del que tenga varias (D-03)."""
     return consulta.destinos(s)
+
+
+@router.get("/tarifas/por-resolver", response_model=PaginaPorResolver)
+def precios_por_resolver(
+    p: PrincipalVeDep,
+    s: SesionDep,
+    cuenta_id: uuid.UUID | None = None,
+    aviso: AvisoPrecio | None = None,
+    posicion: Posicion = 0,
+    limite: Limite = 50,
+) -> PaginaPorResolver:
+    """Envíos sin tarifa o sin peso que todavía pueden cambiar de precio, con su motivo (D-11, D-12)."""
+    return por_resolver.listar(
+        s,
+        cuenta_id=cuenta_id,
+        aviso=aviso,
+        posicion=posicion,
+        limite=limite,
+        permisos=permisos_de(p.roles),
+        hoy=_hoy(),
+    )
+
+
+@router.get(
+    "/tarifas/asignacion/opciones",
+    response_model=list[OpcionTarifaOut],
+    dependencies=[Depends(requiere_permiso("precios.resolver"))],
+)
+def opciones_de_asignacion(cuenta_id: uuid.UUID, s: SesionDep) -> list[OpcionTarifaOut]:
+    """Las tarifas que se les pueden asignar a los envíos de la cuenta (D-05)."""
+    return asignacion.opciones(s, cuenta_id, hoy=_hoy())
+
+
+@router.post(
+    "/tarifas/asignacion/efecto",
+    response_model=EfectoAsignacionOut,
+    dependencies=[Depends(requiere_permiso("precios.resolver"))],
+)
+def efecto_de_la_asignacion(datos: EfectoAsignacionIn, s: SesionDep) -> EfectoAsignacionOut:
+    """El precio que tomaría el envío, o el total de los de la cuenta. No escribe: no lleva
+    `Idempotency-Key`."""
+    return asignacion.ver_efecto(s, datos.alcance, datos.tarifa_id, hoy=_hoy())
+
+
+@router.post("/tarifas/asignacion", response_model=AsignacionTarifaOut)
+def asignar_tarifa(
+    datos: AsignacionTarifaIn, p: PrincipalResuelveDep, s: SesionDep, clave: ClaveIdempotencia
+) -> AsignacionTarifaOut:
+    """Asigna la tarifa a un envío sin precio o a todos los de la cuenta, en una transacción (D-12). 409 sin
+    cambiar nada si el efecto ya no es el de `huella`."""
+    asignacion.excluir_de(s, datos.alcance)  # antes de buscar la clave, como en `_escribir`
+
+    def _ejecutar() -> dict[str, Any]:
+        salida = asignacion.asignar(
+            s,
+            datos.alcance,
+            datos.tarifa_id,
+            motivo=datos.motivo,
+            huella_vista=datos.huella,
+            hoy=_hoy(),
+            actor_id=uuid.UUID(p.user_id),
+        )
+        return salida.model_dump(mode="json")
+
+    respuesta = idempotente(
+        s,
+        ambito=f"tarifas:{p.org_id or 'lucg'}",
+        clave=clave,
+        cuerpo={"asignacion": datos.model_dump(mode="json")},
+        ejecutar=_ejecutar,
+    )
+    return AsignacionTarifaOut.model_validate(respuesta)
 
 
 @router.get("/tarifas/{tarifa_id}", response_model=TarifaDetalleOut)

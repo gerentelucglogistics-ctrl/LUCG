@@ -63,6 +63,7 @@ def detalle(envio_id: uuid.UUID, s: SesionDep, p: Annotated[Principal, Depends(_
         con_pqr="pqr.ver" in permisos,
         con_valor_declarado="pqr.gestionar" in permisos,
         con_precio="tarifas.ver" in permisos,
+        asigna_tarifa="precios.resolver" in permisos,
         corrige_peso="envios.corregir_peso" in permisos,
     )
     return EnvioOut.model_validate(detalle)

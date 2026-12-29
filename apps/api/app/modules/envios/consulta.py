@@ -304,6 +304,7 @@ def obtener_envio(
     con_pqr: bool = False,
     con_valor_declarado: bool = False,
     con_precio: bool = False,
+    asigna_tarifa: bool = False,
     corrige_peso: bool = False,
 ) -> dict[str, Any]:
     """Envío visible en el contexto de `s`, con bultos, referencias y eventos. Si no, EnvioNoEncontrado.
@@ -314,8 +315,8 @@ def obtener_envio(
     `con_receptor` (quien tiene `devoluciones.confirmar`) deja ver quién la recibió y su observación.
     `ahora` es la hora del semáforo; sin ella no hay `nivel` ni `calculado_en`. `con_pqr` (`pqr.ver`)
     cuenta las PQR sin cerrar, `con_valor_declarado` (`pqr.gestionar`) deja el valor declarado y
-    `con_precio` (`tarifas.ver`) agrega el precio; sin ellas van en null. `corrige_peso`
-    (`envios.corregir_peso`) ofrece corregirlo si el envío lo admite.
+    `con_precio` (`tarifas.ver`) agrega el precio; sin ellas van en null. `asigna_tarifa`
+    (`precios.resolver`) y `corrige_peso` (`envios.corregir_peso`) ofrecen esa acción si el envío la admite.
     """
     params = {
         "id": envio_id,
@@ -334,7 +335,12 @@ def obtener_envio(
     if con_pqr:
         detalle["pqr_sin_cerrar"] = s.execute(_PQR_SIN_CERRAR, {"id": envio_id}).scalar_one()
     if con_precio:
-        detalle["precio"] = precio_de_envio(s, envio_id)
+        detalle["precio"] = precio_de_envio(
+            s,
+            envio_id,
+            hoy=(ahora or datetime.now(UTC)).astimezone(BOGOTA).date(),
+            asigna_tarifa=asigna_tarifa,
+        )
     detalle["puede_corregir_peso"] = corrige_peso and admite_corregir_peso(detalle["estado_operativo"])
     if con_devolucion:
         detalle = _con_devolucion(detalle, decision)
