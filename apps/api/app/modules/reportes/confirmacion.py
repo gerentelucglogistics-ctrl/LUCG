@@ -19,7 +19,12 @@ from app.core.auditoria import auditar
 from app.modules.cuentas.servicio import usa_conector
 from app.modules.liquidacion.periodos import mes_terminado
 from app.modules.recepcion.contenido import huella
-from app.modules.reportes.contenido_facturables import ContenidoFacturables, FilaPorRevisar
+from app.modules.reportes.contenido_facturables import (
+    ContenidoConValores,
+    ContenidoFacturables,
+    FilaPorRevisar,
+    leer_contenido,
+)
 from app.modules.reportes.errores import (
     IntegridadReporte,
     ListaBloqueada,
@@ -78,7 +83,8 @@ class ItemVerificacion:
 @dataclass(frozen=True)
 class ListaLeida:
     estado: Literal["BORRADOR", "CONFIRMADA"]
-    contenido: ContenidoFacturables
+    #: Versión 1, sin valores, solo en lo confirmado antes de la fase 5.1.
+    contenido: ContenidoFacturables | ContenidoConValores
     huella: str
     confirmada_en: datetime | None
     confirmada_por_nombre: str | None
@@ -135,7 +141,7 @@ def _congelada(s: Session, cuenta_id: uuid.UUID, periodo: str, fila: RowMapping)
     corregidos = panorama(s, cuenta_id).corregidos
     return ListaLeida(
         estado="CONFIRMADA",
-        contenido=ContenidoFacturables.model_validate(fila["contenido"]),
+        contenido=leer_contenido(fila["contenido"]),
         huella=fila["huella"],
         confirmada_en=fila["confirmada_en"],
         confirmada_por_nombre=fila["confirmada_por_nombre"],

@@ -1,10 +1,11 @@
-"""API de la lista de facturables (fase 4.2, R52; ADR-036).
+"""API de la lista de facturables (fases 4.2 y 5.1, R52 y R60; ADR-036, ADR-040 §11).
 
 Todo el router exige `facturables.ver` (superadministrador y coordinador):
 - `GET /facturables/cuentas`: las cuentas con contrato.
 - `GET /facturables/{cuenta_id}/meses`: los meses con su estado y el que abre la pantalla.
 - `GET /facturables/{cuenta_id}/{periodo}`: la lista confirmada o el borrador con su verificación previa.
 - `GET /facturables/{cuenta_id}/{periodo}/por-revisar`: los envíos que no suman, paginado.
+- `GET /facturables/{cuenta_id}/{periodo}/envios`: los envíos con lo que se cobra por cada uno, paginado.
 - `GET /facturables/{cuenta_id}/{periodo}/excel`: la lista en .xlsx.
 
 Confirmar exige, además, `facturables.confirmar`:
@@ -29,15 +30,28 @@ from app.modules.envios.estados import NOMBRE_ESTADO, EstadoOperativo
 from app.modules.envios.exportacion import MIME_XLSX
 from app.modules.reportes.confirmacion import ListaLeida, confirmar_lista, obtener_lista
 from app.modules.reportes.contenido import CuentaReporte
-from app.modules.reportes.contenido_facturables import FilaPorRevisar
+from app.modules.reportes.contenido_facturables import (
+    AvisoFacturable,
+    ContenidoConValores,
+    DevueltoConValor,
+    FacturableConValor,
+    FilaPorRevisar,
+    TotalesFacturables,
+)
+from app.modules.reportes.errores import ListaSinValores
 from app.modules.reportes.esquemas_facturables import (
+    ConceptoFacturable,
     ConfirmacionFacturablesOut,
     ConfirmarFacturablesIn,
+    EnvioFacturablesOut,
     HechoFacturadoOut,
     ListaFacturablesOut,
     MesesFacturablesOut,
+    MunicipioFacturablesOut,
+    PaginaEnviosFacturables,
     PaginaRevisionFacturables,
     RevisionFacturablesOut,
+    TotalesFacturablesOut,
     VerificacionFacturablesOut,
 )
 from app.modules.reportes.exportacion_facturables import (
@@ -73,6 +87,12 @@ _CUENTAS = text(
 _CUENTA_EXISTE = text("select exists (select 1 from app.cuentas where id = :cuenta)")
 
 
+#: Lo que una lista de la versión 1 no tiene.
+_SIN_VALORES: dict[str, None] = dict.fromkeys(
+    TotalesFacturablesOut.model_fields.keys() - TotalesFacturables.model_fields.keys()
+)
+
+
 def _exigir_cuenta(s: Session, p: Principal, cuenta_id: uuid.UUID) -> None:
     """404 antes de leer: la lectura de facturables supone que la cuenta existe."""
     fijar_contexto(s, p)
@@ -89,6 +109,26 @@ def _revision(fila: FilaPorRevisar) -> RevisionFacturablesOut:
     return RevisionFacturablesOut.model_validate({**fila.model_dump(), "motivo_texto": texto_motivo(fila)})
 
 
+def _envio(fila: FacturableConValor | DevueltoConValor) -> EnvioFacturablesOut:
+    concepto: ConceptoFacturable
+    if isinstance(fila, FacturableConValor):
+        concepto, bultos = "ENTREGA", fila.bultos_totales
+    else:
+        concepto, bultos = "DEVOLUCION", fila.bultos
+    return EnvioFacturablesOut(
+        envio_id=fila.envio_id,
+        guia_lucg=fila.guia_lucg,
+        referencia=fila.referencia,
+        concepto=concepto,
+        hecho_en=fila.hecho_en,
+        municipio=fila.municipio,
+        bultos=bultos,
+        peso_kg=fila.peso_kg,
+        valor=fila.valor,
+        aviso=fila.aviso,
+    )
+
+
 def _detalle(lista: ListaLeida) -> ListaFacturablesOut:
     c = lista.contenido
     hecho = c.evento_facturable
@@ -100,8 +140,12 @@ def _detalle(lista: ListaLeida) -> ListaFacturablesOut:
         hecho_facturado=HechoFacturadoOut(
             codigo=hecho, nombre=NOMBRE_ESTADO[hecho], es_entrega=hecho is EstadoOperativo.ENTREGADO
         ),
-        totales=c.totales,
-        por_municipio=c.por_municipio,
+        con_valores=isinstance(c, ContenidoConValores),
+        totales=TotalesFacturablesOut.model_validate(_SIN_VALORES | c.totales.model_dump()),
+        por_municipio=[
+            MunicipioFacturablesOut.model_validate({"valor_entregas": None} | m.model_dump())
+            for m in c.por_municipio
+        ],
         verificacion=[VerificacionFacturablesOut.model_validate(i) for i in lista.items],
         puede_confirmar=lista.puede_confirmar,
         confirmacion=None
@@ -158,6 +202,42 @@ def por_revisar(
         posicion=posicion,
         limite=limite,
         items=[_revision(f) for f in filas[posicion : posicion + limite]],
+    )
+
+
+@router.get(
+    "/{cuenta_id}/{periodo}/envios",
+    response_model=PaginaEnviosFacturables,
+    operation_id="facturables_envios",
+)
+def envios(
+    cuenta_id: uuid.UUID,
+    periodo: Periodo,
+    p: LectorDep,
+    s: SesionDep,
+    ahora: AhoraDep,
+    aviso: AvisoFacturable | None = None,
+    posicion: Posicion = 0,
+    limite: Limite = 50,
+) -> PaginaEnviosFacturables:
+    """Entregas y devoluciones del mes, por fecha; la suma de `valor` es el total de la lista. Una devolución
+    solo sale si se cobra o si le falta tarifa (404 CUENTA_NO_ENCONTRADA; 409 LISTA_SIN_VALORES; 500
+    INTEGRIDAD_REPORTE)."""
+    c = _leer(s, p, cuenta_id, periodo, ahora).contenido
+    if not isinstance(c, ContenidoConValores):
+        raise ListaSinValores()
+    filas: list[FacturableConValor | DevueltoConValor] = [
+        *c.facturables,
+        *(f for f in c.devueltos if f.valor is not None or f.sin_tarifa),
+    ]
+    if aviso:
+        filas = [f for f in filas if f.aviso == aviso]
+    filas.sort(key=lambda f: (f.hecho_en, f.guia_lucg, f.envio_id))
+    return PaginaEnviosFacturables(
+        total=len(filas),
+        posicion=posicion,
+        limite=limite,
+        items=[_envio(f) for f in filas[posicion : posicion + limite]],
     )
 
 

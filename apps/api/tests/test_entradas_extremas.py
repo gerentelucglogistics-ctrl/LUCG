@@ -824,6 +824,7 @@ _RUTAS_4_2: list[tuple[str, str]] = [
     ("GET", f"{_FACTURABLES}/{{cuenta_id}}/meses"),
     ("GET", f"{_FACTURABLES}/{{cuenta_id}}/{{periodo}}"),
     ("GET", f"{_FACTURABLES}/{{cuenta_id}}/{{periodo}}/por-revisar"),
+    ("GET", f"{_FACTURABLES}/{{cuenta_id}}/{{periodo}}/envios"),
     ("GET", f"{_FACTURABLES}/{{cuenta_id}}/{{periodo}}/excel"),
     ("POST", f"{_FACTURABLES}/{{cuenta_id}}/{{periodo}}/confirmacion"),
 ]

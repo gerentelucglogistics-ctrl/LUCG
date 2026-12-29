@@ -26,6 +26,8 @@ from app.modules.envios.plazos import BOGOTA
 
 FECHA_HORA = "yyyy-mm-dd hh:mm"
 FECHA = "yyyy-mm-dd"
+#: Pesos enteros: el número se puede sumar; el separador de miles lo pone el idioma de quien abre.
+PESOS = '"$" #,##0'
 # openpyxl no rechaza estos, pero tampoco caben en el XML del archivo.
 _FUERA_DE_XML = re.compile("[\ud800-\udfff\ufffe\uffff]")
 _NEGRITA = Font(bold=True)
@@ -33,6 +35,8 @@ _NEGRITA = Font(bold=True)
 _ANCHOS_DATOS = (36, 60)
 
 Celda = str | int | Decimal | date | None
+#: Dato, valor y, si hace falta, el formato de Excel del valor.
+Par = tuple[str, Celda] | tuple[str, Celda, str]
 
 
 @dataclass(frozen=True)
@@ -120,8 +124,8 @@ def agregar_hoja(
         hoja.append([_celda(hoja, vacia)])
 
 
-def hoja_datos(libro: Workbook, nombre: str, pares: Iterable[tuple[str, Celda]]) -> None:
+def hoja_datos(libro: Workbook, nombre: str, pares: Iterable[Par]) -> None:
     """Hoja de datos del documento: dos columnas, dato y valor, sin encabezado."""
     hoja = _nueva_hoja(libro, nombre, _ANCHOS_DATOS)
-    for par in pares:
-        hoja.append([_celda(hoja, v) for v in par])
+    for etiqueta, valor, *formato in pares:
+        hoja.append([_celda(hoja, etiqueta), _celda(hoja, valor, *formato)])

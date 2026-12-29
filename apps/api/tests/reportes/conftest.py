@@ -8,6 +8,7 @@ actores, cliente HTTP) más:
 - `registrar_en(s, ev, hecho_en=..., registrado_en=...)`: `registrar_evento` con las dos horas pedidas.
 - `cuenta_con_reporte`: cuenta DIRECTO con el reporte encendido, en la transacción de `sesion_lucg`.
 - `cuenta_confirmada(tramos)`: lo mismo confirmado de verdad; al terminar queda INACTIVA.
+- `sesion_lucg` empieza sin tarifa general, y `tarifa_hoy` crea la de una cuenta (fase 5.1).
 
 Los días de prueba son futuros (2040): el trigger de la proyección rechaza un evento cuya `hora_servidor` sea
 anterior al inicio de la transacción. `registrar_evento` lee el contrato vigente **hoy** y el reporte, el del
@@ -37,11 +38,11 @@ from tests.devoluciones.conftest import (  # noqa: F401 (fixtures de pytest)
     coordinador,
     cuenta_directo,
     error_dominio,
-    sesion_lucg,
     sin_cola,
     zona_activa,
 )
-from tests.fabricas import crear_cuenta
+from tests.devoluciones.conftest import sesion_lucg as sesion_devoluciones  # noqa: F401 (fixture de pytest)
+from tests.fabricas import _hoy_bogota, apartar_tarifa_general, crear_cuenta, crear_tarifa_cuenta
 from tests.recepcion.conftest import REGLAS_RELACION
 
 #: Día cubierto de referencia.
@@ -53,6 +54,20 @@ CORREO_REPORTE = "reporte-diario@example.com"
 Tramo = tuple[date, date | None, bool]
 #: Un contrato encendido y abierto desde 2020: cubre hoy y marzo de 2040.
 TRAMOS_ENCENDIDO: tuple[Tramo, ...] = ((date(2020, 1, 1), None, True),)
+
+
+@pytest.fixture
+def sesion_lucg(sesion_devoluciones: Session) -> Session:  # noqa: F811
+    """La de `tests/devoluciones/conftest.py`, sin tarifa general (el e2e local deja una y no se borra)."""
+    apartar_tarifa_general(sesion_devoluciones)
+    sesion_devoluciones.commit()
+    return sesion_devoluciones
+
+
+def tarifa_hoy(s: Session, cuenta_id: uuid.UUID, **valores: Any) -> uuid.UUID:
+    """Tarifa de la cuenta desde hoy, con un solo precio para todos los destinos. Montos ficticios. Los envíos
+    que ya existían no toman precio."""
+    return crear_tarifa_cuenta(s, cuenta_id, _hoy_bogota(s), valores)
 
 
 def ahora_de(dia: date) -> datetime:
@@ -111,7 +126,7 @@ def _crear_cuenta_con_reporte(s: Session, tramos: Sequence[Tramo]) -> uuid.UUID:
 
 
 @pytest.fixture
-def cuenta_con_reporte(sesion_lucg: Session) -> uuid.UUID:  # noqa: F811
+def cuenta_con_reporte(sesion_lucg: Session) -> uuid.UUID:
     """Cuenta DIRECTO ACTIVA, con correo de notificación y el reporte encendido desde 2020."""
     return _crear_cuenta_con_reporte(sesion_lucg, TRAMOS_ENCENDIDO)
 
