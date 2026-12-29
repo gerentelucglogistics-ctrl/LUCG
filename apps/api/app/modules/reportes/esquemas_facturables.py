@@ -1,7 +1,8 @@
-"""Entradas y salidas de la API de facturables (D-12..D-16 de 4.2, ADR-036).
+"""Entradas y salidas de la API de facturables (D-12..D-15 de 4.2, ADR-036; D-15 de 5.1, ADR-040 §11).
 
-Sin montos (D-16) ni datos personales del destinatario. Las frases y los nombres que la consola pinta salen
-armados de aquí (regla 5).
+Los valores son pesos enteros antes de impuestos; nulo es «sin valor», nunca 0. Una lista confirmada antes de
+la fase 5.1 no los tiene. Sin datos personales del destinatario. Las frases y los nombres que la consola
+pinta salen armados de aquí (regla 5).
 """
 
 import uuid
@@ -13,7 +14,12 @@ from app.modules.envios.esquemas import HoraUTC
 from app.modules.envios.estados import EstadoOperativo
 from app.modules.reportes.confirmacion import CodigoVerificacion
 from app.modules.reportes.contenido import CuentaReporte
-from app.modules.reportes.contenido_facturables import CodigoRevision, FilaMunicipio, TotalesFacturables
+from app.modules.reportes.contenido_facturables import (
+    AvisoFacturable,
+    CodigoRevision,
+    FilaMunicipio,
+    TotalesFacturables,
+)
 
 
 class _DesdeObjeto(BaseModel):
@@ -81,16 +87,61 @@ class PaginaRevisionFacturables(BaseModel):
     items: list[RevisionFacturablesOut]
 
 
+class TotalesFacturablesOut(TotalesFacturables):
+    """Los valores y sus conteos son nulos en una lista sin valores."""
+
+    #: Entregas más devoluciones; nulo si ningún envío tiene valor, y lo mismo cada parte.
+    total: int | None
+    total_entregas: int | None
+    total_devoluciones: int | None
+    devueltos_cobrados: int | None
+    sin_tarifa: int | None
+    sin_peso: int | None
+
+
+class MunicipioFacturablesOut(FilaMunicipio):
+    #: Sin las devoluciones.
+    valor_entregas: int | None
+
+
+ConceptoFacturable = Literal["ENTREGA", "DEVOLUCION"]
+
+
+class EnvioFacturablesOut(BaseModel):
+    """Un envío de la lista con lo que se cobra por él."""
+
+    envio_id: uuid.UUID
+    guia_lucg: str
+    referencia: str | None
+    concepto: ConceptoFacturable
+    hecho_en: HoraUTC
+    municipio: str
+    bultos: int
+    #: Kilos en texto decimal («7.2»).
+    peso_kg: str | None
+    valor: int | None
+    aviso: AvisoFacturable | None
+
+
+class PaginaEnviosFacturables(BaseModel):
+    total: int
+    posicion: int
+    limite: int
+    items: list[EnvioFacturablesOut]
+
+
 class ListaFacturablesOut(BaseModel):
-    """La lista de una cuenta y un mes: borrador o confirmada. El detalle de envíos va en el Excel."""
+    """La lista de una cuenta y un mes: borrador o confirmada. Los envíos van paginados aparte."""
 
     cuenta: CuentaReporte
     periodo: str
     estado: Literal["BORRADOR", "CONFIRMADA"]
     huella: str
     hecho_facturado: HechoFacturadoOut
-    totales: TotalesFacturables
-    por_municipio: list[FilaMunicipio]
+    #: Falso en una lista confirmada antes de que la plataforma tuviera precios.
+    con_valores: bool
+    totales: TotalesFacturablesOut
+    por_municipio: list[MunicipioFacturablesOut]
     #: Vacía en una lista confirmada.
     verificacion: list[VerificacionFacturablesOut]
     puede_confirmar: bool

@@ -61,6 +61,13 @@ class ListaBloqueada(ErrorDominio):
         )
 
 
+class ListaSinValores(ErrorDominio):
+    """La lista se confirmó antes de la fase 5.1 y no guarda el valor de cada envío. 409."""
+
+    def __init__(self) -> None:
+        super().__init__("LISTA_SIN_VALORES", "Esta lista se confirmó sin valores")
+
+
 class IntegridadReporte(ErrorDominio):
     """La huella de un reporte o de una lista congelada no coincide con su contenido. 500."""
 

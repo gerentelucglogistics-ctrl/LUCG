@@ -122,6 +122,9 @@ class ContenidoFacturables(_Cerrado):
 # antes de impuestos (D-17) y los kilos, texto de `texto_kilos`. Un valor nulo es «sin valor», nunca 0.
 
 
+AvisoFacturable = Literal["SIN_TARIFA", "SIN_PESO"]
+
+
 def texto_kilos(kilos: Decimal | None) -> str | None:
     """Los kilos sin ceros de más («7.2» y no «7.200»), para que la huella no dependa de cómo se escriban."""
     return None if kilos is None else format(kilos.normalize(), "f")
@@ -156,6 +159,12 @@ class FacturableConValor(FilaFacturable):
     sin_peso: bool
     sin_tarifa: bool
 
+    @property
+    def aviso(self) -> AvisoFacturable | None:
+        if self.sin_tarifa:
+            return "SIN_TARIFA"
+        return "SIN_PESO" if self.sin_peso else None
+
 
 class DevueltoConValor(FilaDevuelto):
     """`valor` nulo sin `sin_tarifa`: la tarifa no cobra la devolución o el envío ya se cobró como entrega."""
@@ -163,6 +172,10 @@ class DevueltoConValor(FilaDevuelto):
     peso_kg: str | None
     valor: int | None
     sin_tarifa: bool
+
+    @property
+    def aviso(self) -> AvisoFacturable | None:
+        return "SIN_TARIFA" if self.sin_tarifa else None
 
 
 class ContenidoConValores(_Cerrado):
