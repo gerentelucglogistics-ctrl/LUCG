@@ -1,4 +1,5 @@
-"""Verificación previa, confirmación y lectura de la lista de facturables (D-14, D-15 de 4.2, ADR-036).
+"""Verificación previa, confirmación y lectura de la lista de facturables (D-14, D-15 de 4.2, ADR-036; D-13 y
+D-15 de 5.1, ADR-040 §8 y §11).
 
 `verificar` es la única evaluación: la usan la pantalla (`obtener_lista`) y el 409 de `confirmar_lista`.
 Ninguna lectura escribe. Un mes confirmado se lee de lo congelado, con su huella comprobada, y no se
@@ -6,16 +7,20 @@ recalcula; solo `corregidos_despues` se calcula al leer.
 """
 
 import json
+import time
 import uuid
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Literal
+from typing import Any, Final, Literal
 
 import sentry_sdk
 from sqlalchemy import RowMapping, text
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
 from app.core.auditoria import auditar
+from app.core.restricciones import savepoint
 from app.modules.cuentas.servicio import usa_conector
 from app.modules.liquidacion.periodos import mes_terminado
 from app.modules.recepcion.contenido import huella
@@ -29,9 +34,11 @@ from app.modules.reportes.errores import (
     IntegridadReporte,
     ListaBloqueada,
     ListaCambio,
+    ListaOcupada,
     ListaSinFacturables,
 )
 from app.modules.reportes.facturables import Panorama, lista_de, panorama
+from app.modules.tarifas import precios
 
 _CONECTOR = "IMILE"
 _LISTA = text(
@@ -55,9 +62,18 @@ _INSERTAR_LISTA = text(
     " :actor, :ahora) returning id"
 )
 _INSERTAR_ENVIO = text(
-    "insert into app.lista_facturable_envios (lista_id, cuenta_id, envio_id, clase, hecho_en)"
-    " values (:lista, :cuenta, :envio, :clase, :hecho)"
+    "insert into app.lista_facturable_envios (lista_id, cuenta_id, envio_id, clase, hecho_en, valor)"
+    " values (:lista, :cuenta, :envio, :clase, :hecho, :valor)"
 )
+# Las filas que las llaves foráneas de la lista van a pedir. Se esperan antes de tener ningún envío.
+_BLOQUEAR_CUENTA = text("select 1 from app.cuentas where id = :cuenta for key share")
+_BLOQUEAR_ACTOR = text("select 1 from app.usuarios where id = :actor for key share")
+# `nowait`: hay operaciones que bloquean varios envíos sin orden por id; esperar uno teniendo otros podría
+# cerrar un ciclo con ellas (ADR-040 §8).
+_BLOQUEAR_ENVIOS = text("select id from app.envios where id = any(:envios) order by id for key share nowait")
+_LOCK_NOT_AVAILABLE = "55P03"
+_INTENTOS: Final = 5
+_PAUSA_S: Final = 0.2
 
 CodigoVerificacion = Literal[
     "MES_NO_TERMINADO",
@@ -172,6 +188,40 @@ def obtener_lista(s: Session, cuenta_id: uuid.UUID, periodo: str, *, ahora: date
     )
 
 
+def _pausar(segundos: float) -> None:
+    """La espera entre intentos; las pruebas la reemplazan."""
+    time.sleep(segundos)
+
+
+def _bloquear_envios(s: Session, envios: Sequence[uuid.UUID]) -> None:
+    """Todos o ninguno, sin esperar a quien los tenga; tras unos intentos, `ListaOcupada`."""
+    for intento in range(_INTENTOS):
+        if intento:
+            _pausar(_PAUSA_S)
+        try:
+            # Al fallar, el savepoint suelta los que alcanzó a tomar.
+            with s.begin_nested():
+                s.execute(_BLOQUEAR_ENVIOS, {"envios": envios})
+            return
+        except OperationalError as e:
+            if getattr(e.orig, "sqlstate", None) != _LOCK_NOT_AVAILABLE:
+                raise
+    raise ListaOcupada()
+
+
+def _lo_revisado(
+    s: Session, cuenta_id: uuid.UUID, periodo: str, huella_vista: str
+) -> tuple[Panorama, ContenidoConValores, dict[str, Any]]:
+    """La lista calculada ahora y su JSON, si es la que se vio; si no, `ListaCambio`."""
+    p = panorama(s, cuenta_id)
+    lista = lista_de(p, periodo)
+    # El mismo dict da la huella y el JSON congelado.
+    contenido = lista.model_dump(mode="json")
+    if huella(contenido) != huella_vista:
+        raise ListaCambio()
+    return p, lista, contenido
+
+
 def confirmar_lista(
     s: Session,
     cuenta_id: uuid.UUID,
@@ -184,9 +234,13 @@ def confirmar_lista(
     """Congela el borrador de un mes y devuelve el id de la lista; si ya estaba confirmada, esa, sin mirar la
     huella.
 
-    Orden: candado de la cuenta → ¿ya confirmada? → recalcular → huella vista (LISTA_CAMBIO) → verificación
-    previa (LISTA_BLOQUEADA) → vacía (LISTA_SIN_FACTURABLES) → lista y renglones → auditoría. La transacción
-    debe ir en READ COMMITTED, para ver lo que confirmó quien tenía el candado. No hace commit.
+    Orden (ADR-040 §8): candado de la cuenta → ¿ya confirmada? → calcular → envíos de la lista (LISTA_OCUPADA)
+    → candado compartido de las tarifas → volver a calcular → verificación previa (LISTA_BLOQUEADA) → vacía
+    (LISTA_SIN_FACTURABLES) → lista y renglones → auditoría. Los dos cálculos tienen que dar la huella vista
+    (LISTA_CAMBIO): por eso el segundo no puede traer un envío sin bloquear, y lo que se guarda es lo que se
+    revisó. Con los envíos tomados solo se espera a quien escribe una tarifa, que nunca bloquea envíos.
+
+    La transacción debe ir en READ COMMITTED, para ver lo que confirmó quien tenía el candado. No hace commit.
 
     `confirmada_en` es `ahora` y no `now()`: se compara con la hora de registro de las correcciones.
     """
@@ -194,39 +248,50 @@ def confirmar_lista(
     existente = s.execute(_LISTA, {"cuenta": cuenta_id, "periodo": periodo}).mappings().first()
     if existente is not None:
         return uuid.UUID(str(existente["id"]))
-    p = panorama(s, cuenta_id)
-    lista = lista_de(p, periodo)
-    # El mismo dict da la huella y el JSON congelado.
-    contenido = lista.model_dump(mode="json")
-    calculada = huella(contenido)
-    if calculada != huella_vista:
-        raise ListaCambio()
+    s.execute(_BLOQUEAR_CUENTA, {"cuenta": cuenta_id})
+    s.execute(_BLOQUEAR_ACTOR, {"actor": actor_id})
+    _, lista, _ = _lo_revisado(s, cuenta_id, periodo, huella_vista)
+    _bloquear_envios(s, [f.envio_id for f in lista.facturables] + [f.envio_id for f in lista.devueltos])
+    precios.compartir(s)
+    p, lista, contenido = _lo_revisado(s, cuenta_id, periodo, huella_vista)
     if bloqueos := _bloqueos(verificar(s, p, periodo, ahora)):
         raise ListaBloqueada(bloqueos)
     if not lista.facturables:
         raise ListaSinFacturables()
 
-    lista_id: uuid.UUID = s.execute(
-        _INSERTAR_LISTA,
-        {
-            "cuenta": cuenta_id,
-            "periodo": periodo,
-            "evento": lista.evento_facturable.value,
-            "contenido": json.dumps(contenido),
-            "huella": calculada,
-            "actor": actor_id,
-            "ahora": ahora,
-        },
-    ).scalar_one()
-    renglones = [("FACTURABLE", f.envio_id, f.hecho_en) for f in lista.facturables]
-    renglones += [("DEVUELTO", f.envio_id, f.hecho_en) for f in lista.devueltos]
-    s.execute(
-        _INSERTAR_ENVIO,
-        [
-            {"lista": lista_id, "cuenta": cuenta_id, "envio": envio, "clase": clase, "hecho": hecho}
-            for clase, envio, hecho in renglones
-        ],
-    )
+    # Las dos restricciones dicen lo mismo: el envío ya salió en otra lista.
+    with (
+        savepoint(s, "lista_facturable_envios_una_vez", ListaCambio),
+        savepoint(s, "lista_facturable_un_cobro", ListaCambio),
+    ):
+        lista_id: uuid.UUID = s.execute(
+            _INSERTAR_LISTA,
+            {
+                "cuenta": cuenta_id,
+                "periodo": periodo,
+                "evento": lista.evento_facturable.value,
+                "contenido": json.dumps(contenido),
+                "huella": huella_vista,
+                "actor": actor_id,
+                "ahora": ahora,
+            },
+        ).scalar_one()
+        renglones = [("FACTURABLE", f.envio_id, f.hecho_en, f.valor) for f in lista.facturables]
+        renglones += [("DEVUELTO", f.envio_id, f.hecho_en, f.valor) for f in lista.devueltos]
+        s.execute(
+            _INSERTAR_ENVIO,
+            [
+                {
+                    "lista": lista_id,
+                    "cuenta": cuenta_id,
+                    "envio": envio,
+                    "clase": clase,
+                    "hecho": hecho,
+                    "valor": valor,
+                }
+                for clase, envio, hecho, valor in renglones
+            ],
+        )
     auditar(
         s,
         actor_id=actor_id,
@@ -237,7 +302,7 @@ def confirmar_lista(
         despues={
             "cuenta_id": cuenta_id,
             "periodo": periodo,
-            "huella": calculada,
+            "huella": huella_vista,
             **lista.totales.model_dump(),
         },
         motivo=None,

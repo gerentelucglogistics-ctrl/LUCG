@@ -152,6 +152,7 @@ export const TEXTOS_FACTURABLES = {
 /** `apps/api/app/modules/reportes/errores.py` más los rechazos de otros módulos que llegan por estas rutas. */
 const TEXTO_ERROR: Record<string, string> = {
   LISTA_CAMBIO: "La lista cambió mientras la revisabas y no se confirmó. Revisa las cifras nuevas y confirma otra vez.",
+  LISTA_OCUPADA: "Hay envíos de esta lista cambiando en este momento. Intenta de nuevo.",
   LISTA_BLOQUEADA: RESUELVE_BLOQUEOS,
   LISTA_SIN_FACTURABLES: SIN_FACTURABLES,
   LISTA_SIN_VALORES: "Esta lista se confirmó sin valores.",

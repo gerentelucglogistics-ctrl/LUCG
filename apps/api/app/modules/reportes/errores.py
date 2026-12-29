@@ -43,6 +43,13 @@ class ListaCambio(ErrorDominio):
         super().__init__("LISTA_CAMBIO", "La lista cambió y no se confirmó")
 
 
+class ListaOcupada(ErrorDominio):
+    """Otra operación tiene un envío de la lista: no se confirma nada y se puede repetir (ADR-040 §8). 409."""
+
+    def __init__(self) -> None:
+        super().__init__("LISTA_OCUPADA", "Hay envíos de la lista en uso y no se confirmó")
+
+
 class ListaSinFacturables(ErrorDominio):
     """El mes no tiene envíos facturables que confirmar. 409."""
 

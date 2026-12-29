@@ -255,3 +255,31 @@ def test_un_precio_que_cambia_mientras_se_confirma_no_se_congela(caso: Caso, eng
             confirmada.result(timeout=10)
 
     assert _guardado(engine_admin, caso) == ([], [])
+
+
+@pytest.mark.parametrize("tabla", ["cuentas", "usuarios"])
+def test_espera_la_cuenta_y_al_usuario_sin_tener_envios(caso: Caso, engine_admin: Engine, tabla: str) -> None:
+    """Las llaves foráneas de la lista los piden: esperarlos al insertar sería con los envíos tomados."""
+    envios = _entregar(caso, _en(11, 5))
+    vista = _vista(caso, NOV)
+    listo = threading.Barrier(2)
+    pid: list[int] = []
+
+    def confirmar() -> None:
+        with _sesion() as s:
+            pid.append(s.execute(_PID).scalar_one())
+            listo.wait(timeout=10)
+            _confirmar(s, caso, NOV, vista)
+            s.commit()
+
+    with _sesion() as edicion, ThreadPoolExecutor(max_workers=1) as hilos:
+        fila = caso.cuenta if tabla == "cuentas" else caso.coordinador
+        edicion.execute(text(f"select id from app.{tabla} where id = :id for update"), {"id": fila})  # noqa: S608
+        confirmada = hilos.submit(confirmar)
+        listo.wait(timeout=10)
+        _esperar_bloqueo(engine_admin, pid[0], confirmada.done)
+        edicion.execute(text("select id from app.envios where id = :e for update nowait"), {"e": envios[0]})
+        edicion.commit()
+        confirmada.result(timeout=10)
+
+    assert _guardado(engine_admin, caso) == ([NOV], envios)
