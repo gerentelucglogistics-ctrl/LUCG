@@ -277,12 +277,13 @@ def _valor_facturable(precio: Mapping[str, Any]) -> dict[str, Any]:
     }
 
 
-def _valor_devuelto(precio: Mapping[str, Any], *, ya_cobrado: bool) -> dict[str, Any]:
-    """D-13: la devolución que trae su tarifa. Un envío ya cobrado como entrega no lleva valor ni aviso."""
+def _valor_devuelto(precio: Mapping[str, Any], *, con_entrega: bool) -> dict[str, Any]:
+    """D-13: la devolución que trae su tarifa. No lleva valor ni aviso si el envío ya se cobró como entrega o
+    si tiene un bulto entregado (D-20)."""
     return {
         "peso_kg": texto_kilos(precio.get("peso_kg")),
-        "valor": None if ya_cobrado else precio.get("devolucion"),
-        "sin_tarifa": not ya_cobrado and precio.get("total") is None,
+        "valor": None if con_entrega else precio.get("devolucion"),
+        "sin_tarifa": not con_entrega and precio.get("total") is None,
     }
 
 
@@ -347,7 +348,9 @@ def panorama(s: Session, cuenta_id: uuid.UUID) -> Panorama:
             devueltos[periodo].append(
                 DevueltoConValor(
                     **comun,
-                    **_valor_devuelto(precio, ya_cobrado=e.fila["periodo_listado"] is not None),
+                    **_valor_devuelto(
+                        precio, con_entrega=e.entregados > 0 or e.fila["periodo_listado"] is not None
+                    ),
                     hecho_en=e.devolucion.hecho_en,
                     de_periodo_anterior=mes_de(e.devolucion.hecho_en) < periodo,
                     motivo=motivos.get(e.fila["id"]),

@@ -13,12 +13,14 @@ from fastapi.testclient import TestClient
 from sqlalchemy import Engine, text
 from sqlalchemy.orm import Session
 
+from app.modules.envios.estados import TipoEvento
+from app.modules.envios.servicio import registrar_evento
 from app.modules.liquidacion.repartidores import hoy_bogota
 from app.modules.tarifas import correccion, precios, vigencia
 from app.modules.tarifas.esquemas import TarifaCuentaIn
 from app.modules.tarifas.esquemas_correccion import EfectoCorreccionIn, EfectoCorreccionOut
 from tests.bodega.conftest import Cabeceras
-from tests.envios.conftest import Actores
+from tests.envios.conftest import PAYLOAD_SINIESTRO, Actores, de_usuario
 from tests.fabricas import CONTEXTO_COORDINADOR, crear_cuenta, crear_tarifa_cuenta, crear_usuario
 from tests.fabricas_bodega import APARTADO, crear_zona
 from tests.inventario.conftest import error_dominio
@@ -121,6 +123,20 @@ def _cifras(e: EfectoCorreccionOut) -> tuple[int, int, int, int]:
 
 def _causas(s: Session, envio: uuid.UUID) -> list[str]:
     return [h["causa"] for h in historial(s, envio)]
+
+
+def _terminar(caso: Caso, envio: uuid.UUID, *estados: str) -> None:
+    """Deja cada bulto del envío en ese estado; el del envío es el agregado."""
+    bultos = caso.s.execute(
+        text("select id from app.bultos where envio_id = :e order by id"), {"e": envio}
+    ).scalars()
+    for bulto, estado in zip(bultos.all(), estados, strict=True):
+        if estado == "SINIESTRADO":
+            tipo, payload = TipoEvento.SINIESTRO, PAYLOAD_SINIESTRO
+        else:
+            tipo, payload = TipoEvento.CORRECCION, {"motivo": "Prueba", "estado_destino": estado}
+        ev = de_usuario(caso.actores, tipo, envio_id=envio, bulto_id=bulto, payload=payload)
+        registrar_evento(caso.s, ev)
 
 
 # --- ver y aplicar --------------------------------------------------------------------------------------
@@ -356,6 +372,37 @@ def test_cambiar_la_base_no_cambia_lo_que_cobra_un_devuelto(caso: Caso) -> None:
     assert _cifras(efecto) == (0, 0, 0, 0)
     assert caso.total(devuelto) == 3000
     assert _causas(caso.s, devuelto) == ["INICIAL", "CORRECCION"]
+
+
+def test_devuelto_y_siniestrado_cobra_la_devolucion(caso: Caso) -> None:
+    """El envío queda SINIESTRADO, pero la lista cobra la devolución: el efecto usa la misma regla."""
+    caso.con_tarifa(devolucion=2000)
+    envio = crear_envio(caso.s, caso.actores, caso.cuenta, bultos=2).envio_id
+    _terminar(caso, envio, "DEVUELTO_REMITENTE", "SINIESTRADO")
+
+    assert _cifras(caso.efecto(_valores(3000, devolucion=2000))) == (0, 0, 0, 0)
+    assert _cifras(caso.efecto(_valores(devolucion=200))) == (1, 2000, 200, 0)
+
+
+def test_con_un_bulto_entregado_no_se_cuenta_la_devolucion(caso: Caso) -> None:
+    caso.con_tarifa(devolucion=2000)
+    envio = crear_envio(caso.s, caso.actores, caso.cuenta, bultos=2).envio_id
+    _terminar(caso, envio, "DEVUELTO_REMITENTE", "ENTREGADO")
+
+    assert _cifras(caso.efecto(_valores(devolucion=200))) == (0, 0, 0, 0)
+
+
+def test_un_anulado_no_cuenta_en_el_efecto(caso: Caso) -> None:
+    """Nunca se cobra: no suma, y su valor copiado se corrige con rastro como en los demás."""
+    activo, anulado = caso.con_tarifa().envios(2)
+    registrar_evento(caso.s, de_usuario(caso.actores, TipoEvento.ANULADO, envio_id=anulado))
+
+    efecto = caso.corregir(_valores(3000))
+
+    assert _cifras(efecto) == (1, 30000, 3000, 0)
+    assert caso.revision()["envios_cambiados"] == 1
+    assert (caso.total(activo), caso.total(anulado)) == (3000, 3000)
+    assert _causas(caso.s, anulado) == ["INICIAL", "CORRECCION"]
 
 
 def test_un_envio_con_la_general_la_conserva(caso: Caso) -> None:

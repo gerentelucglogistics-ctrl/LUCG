@@ -38,7 +38,8 @@ _RASTRO = text(
 
 
 def corregir_peso(s: Session, principal: Principal, *, datos: PesoIn, clave: str) -> PesoCorregidoOut:
-    """Cambia el peso del envío en la transacción de `s`; el mismo peso no agrega nada.
+    """Cambia el peso del envío en la transacción de `s`; el mismo peso no agrega nada si el
+    precio está al día.
 
     Reenviar con la misma clave y peso devuelve la misma respuesta sin otro cambio. La respuesta guardada
     lleva el precio, y se quita al responder según los permisos de quien pide: bodega no lo recibe ni con la
@@ -67,10 +68,7 @@ def _corregir(s: Session, actor: uuid.UUID, envio_id: uuid.UUID, peso: Decimal) 
         raise EnvioNoEncontrado(envio_id)
     if not admite_corregir_peso(envio.estado):
         raise PesoNoCorregible()
-    if envio.peso_kg == peso:
-        f = precios.leer(s, envio_id)
-        recalculo = None if f is None else precios.Recalculo(f.total, f.total, f.congelado)
-    else:
+    if envio.peso_kg != peso:
         s.execute(_PESAR, {"e": envio_id, "p": peso})
         s.execute(_RASTRO, {"e": envio_id, "c": envio.cuenta_id, "a": envio.peso_kg, "p": peso, "u": actor})
         auditar(
@@ -83,7 +81,8 @@ def _corregir(s: Session, actor: uuid.UUID, envio_id: uuid.UUID, peso: Decimal) 
             despues={"peso_kg": peso},
             motivo=None,
         )
-        recalculo = precios.recalcular(s, envio_id, causa="PESO", actor_id=actor)
+    # También con el mismo peso: el precio pudo quedar atrás si se corrigió mientras estaba congelado.
+    recalculo = precios.recalcular(s, envio_id, causa="PESO", actor_id=actor)
     precio = None
     if recalculo is not None:
         precio = PrecioDelPesoOut(

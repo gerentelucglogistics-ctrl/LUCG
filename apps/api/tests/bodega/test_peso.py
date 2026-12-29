@@ -20,6 +20,7 @@ from tests.bodega.conftest import Cabeceras
 from tests.envios.conftest import UBICACION, Actores, de_usuario
 from tests.fabricas import apartar_tarifa_general, crear_tarifa_cuenta
 from tests.fabricas_bodega import crear_envio_bultos
+from tests.tarifas.test_precios import corregir as corregir_envio
 from tests.tarifas.test_precios import en_lista
 from tests.tarifas.test_recorrido import _fila as fila_de
 from tests.tarifas.test_recorrido import _historial as historial_de
@@ -301,6 +302,31 @@ def test_en_una_lista_confirmada_cambia_el_peso_y_no_el_precio(
     assert ahora["peso"] == Decimal("8.000")
     assert len(ahora["pesos"]) == len(antes["pesos"]) + 2
     assert (ahora["precio"], ahora["historial"]) == (antes["precio"], antes["historial"])
+
+
+@pytest.mark.usefixtures("tarifa")
+def test_repetir_el_peso_pone_al_dia_un_precio_que_estuvo_congelado(
+    api: TestClient,
+    cabeceras: Cabeceras,
+    sesion_lucg: Session,
+    actores: Actores,
+    nuevo: Nuevo,
+    cuenta_directo: uuid.UUID,
+) -> None:
+    """Un devuelto listado sin valor deja de estar congelado si se deshace la devolución."""
+    s, envio = sesion_lucg, nuevo("4")
+    corregir_envio(s, actores, envio, estado_destino="DEVUELTO_REMITENTE")
+    en_lista(s, envio, cuenta_directo, "DEVUELTO")
+    d = _bien(_corregir(api, cabeceras("coordinador"), envio, "7"))
+    assert d["precio"] == {"anterior": BASE, "nuevo": BASE, "en_lista_confirmada": True}
+    corregir_envio(s, actores, envio, estado_destino="RECIBIDO_BODEGA")
+    pesos = _pesos(s, envio)
+
+    d = _bien(_corregir(api, cabeceras("coordinador"), envio, "7"))
+
+    assert d["precio"] == {"anterior": BASE, "nuevo": BASE + 1000, "en_lista_confirmada": False}
+    assert historial_de(s, envio)[-1]["causa"] == "PESO"
+    assert _pesos(s, envio) == pesos
 
 
 @pytest.mark.usefixtures("tarifa")

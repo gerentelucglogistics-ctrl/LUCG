@@ -23,6 +23,7 @@ from app.modules.reportes.contenido_facturables import CodigoRevision, Contenido
 from app.modules.reportes.facturables import calcular_lista, meses, panorama
 from app.modules.reportes.meses import MES_VALIDO
 from tests.envios.conftest import (
+    PAYLOAD_SINIESTRO,
     UBICACION,
     Actores,
     bultos_detalle,
@@ -642,6 +643,25 @@ def test_con_entrega_parcial_se_cobra_el_precio_completo_y_ninguna_devolucion(
 
     assert _valores(lista.facturables) == {envio: (9500, False)}
     assert (lista.devueltos, _totales(lista)) == ([], (9500, None, 9500))
+
+
+def test_entregado_devuelto_y_siniestrado_no_cobra_la_devolucion(
+    sesion_lucg: Session, actores: Actores, cuenta: uuid.UUID
+) -> None:
+    """D-20: con algo entregado nunca se cobra la devolución. Sale en devueltos, sin valor."""
+    s = sesion_lucg
+    tarifa_hoy(s, cuenta, base=8000, devolucion=4000)
+    envio, (b1, b2, b3) = _llegada(s, cuenta, bultos=3)
+    sembrar_lote(s, cuenta, [b2], "CON_SALIDA", actor=actores["coordinador"])
+    _entrega_propia(s, actores, envio, _en(11, 5), _en(11, 5), bulto=b1)
+    perdido = de_usuario(actores, T.SINIESTRO, envio_id=envio, bulto_id=b3, payload=PAYLOAD_SINIESTRO)
+    registrar_en(s, perdido, hecho_en=_en(11, 6), registrado_en=_en(11, 6))
+    _recibir_devolucion(s, actores, envio, b2, _en(11, 8), _en(11, 8))
+
+    lista = calcular_lista(s, cuenta, NOV)
+
+    assert _valores(lista.devueltos) == {envio: (None, False)}
+    assert (lista.facturables, _totales(lista)) == ([], (None, None, None))
 
 
 @pytest.mark.parametrize("entrega", [8000, None], ids=["con_tarifa", "sin_tarifa"])

@@ -4,9 +4,9 @@
 valores nuevos, la revisión y el cobro de cada envío antes y después; si al aplicar es otra, no se escribe
 nada.
 
-Un envío cambia si cambia lo que se le cobraría: su total o, devuelto completo, su devolución. En los demás
-se actualizan los valores copiados de la tarifa, también con su historial. Un envío `CONGELADO` no se toca.
-De `app.envios` solo se lee, sin bloquear.
+Un envío cambia si cambia lo que se le cobraría: su total o, devuelto completo, su devolución; un anulado no
+se cobra. En los demás se actualizan los valores copiados de la tarifa, también con su historial. Un envío
+`CONGELADO` no se toca. De `app.envios` solo se lee, sin bloquear.
 """
 
 import uuid
@@ -18,6 +18,7 @@ from sqlalchemy import RowMapping, text
 from sqlalchemy.orm import Session
 
 from app.core.auditoria import auditar
+from app.modules.envios.estados import TERMINALES, EstadoOperativo
 from app.modules.recepcion.contenido import huella
 from app.modules.tarifas import consulta, lotes, vigencia
 from app.modules.tarifas.calculo import Destino, Valores
@@ -25,14 +26,18 @@ from app.modules.tarifas.errores import EfectoCambio, SinCambios, TarifaCambio, 
 from app.modules.tarifas.esquemas_correccion import EfectoCorreccionIn, EfectoCorreccionOut
 from app.modules.tarifas.precios import CONGELADO
 
-# Los de la tarifa guardada en el precio, nunca los que le tocarían hoy. DEVUELTO_REMITENTE es el último de la
-# agregación: con un bulto entregado, el envío no queda en ese estado (D-20).
+# Los de la tarifa guardada en el precio, nunca los que le tocarían hoy. «Devuelto» sale de los bultos, como
+# en la lista de facturables: todos terminaron, alguno volvió y ninguno se entregó (D-20). El estado del envío
+# no basta: con otro bulto siniestrado queda SINIESTRADO.
 _ENVIOS = text(
-    f"{lotes.SELECT_FILA}, p.base, p.kilos_incluidos, p.kilo_adicional, p.bulto_adicional,"
-    f" e.estado_operativo = 'DEVUELTO_REMITENTE' as devuelto, {CONGELADO} as congelado"
+    f"{lotes.SELECT_FILA}, p.base, p.kilos_incluidos, p.kilo_adicional, p.bulto_adicional,"  # noqa: S608 (constantes)
+    " (select coalesce(bool_or(b.estado = 'DEVUELTO_REMITENTE')"
+    "   and bool_and(b.estado::text = any(:sin_entrega)), false)"
+    "   from app.bultos b where b.envio_id = e.id) as devuelto,"
+    f" e.estado_operativo = 'ANULADO' as anulado, {CONGELADO} as congelado"
     " from app.precios_envio p join app.envios e on e.id = p.envio_id"
     " where p.tarifa_id = :t order by p.envio_id"
-)
+).bindparams(sin_entrega=[e.value for e in TERMINALES - {EstadoOperativo.ENTREGADO}])
 # Los valores nuevos con la forma de `consulta._VALORES`, para compararlos con los actuales.
 _NUEVOS = text(
     "select x.*, m.nombre as municipio, z.nombre as zona"
@@ -52,15 +57,20 @@ class _Envio:
     cambio: lotes.Cambio
     previos: Valores | None  # nulo: SIN_DESTINO
     devuelto: bool
+    anulado: bool
     congelado: bool
 
     @property
     def antes(self) -> int | None:
-        """Lo que se cobraría hoy; nulo es sin precio o devolución que no se cobra."""
+        """Lo que se cobraría hoy; nulo es sin precio, anulado o devolución que no se cobra."""
+        if self.anulado:
+            return None
         return self.cambio.fila.devolucion if self.devuelto else self.cambio.fila.total
 
     @property
     def despues(self) -> int | None:
+        if self.anulado:
+            return None
         if self.devuelto:
             return self._nuevos.devolucion if self._nuevos else None
         return self.cambio.total
@@ -95,7 +105,7 @@ def _envio(f: RowMapping, cambio: lotes.Cambio) -> _Envio:
         previos = Valores(
             f["base"], f["kilos_incluidos"], f["kilo_adicional"], f["bulto_adicional"], f["devolucion"]
         )
-    return _Envio(cambio, previos, f["devuelto"], f["congelado"])
+    return _Envio(cambio, previos, f["devuelto"], f["anulado"], f["congelado"])
 
 
 def _envios(s: Session, tarifa_id: uuid.UUID, destinos: list[Destino]) -> list[_Envio]:
