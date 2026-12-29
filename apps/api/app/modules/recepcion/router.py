@@ -42,6 +42,7 @@ from app.modules.conectores.imile.errores import ArchivoDemasiadoGrande, Archivo
 
 # Mismo tope que IMILE (10 MB + margen multipart): 413 antes de parsear el multipart (T-2.3-32).
 from app.modules.conectores.imile.router import RutaConTope
+from app.modules.envios.plazos import BOGOTA
 from app.modules.recepcion import actas, captura, lecturas, notificaciones, relaciones
 from app.modules.recepcion.esquemas import (
     ActaDetalleOut,
@@ -385,8 +386,14 @@ def capturar(datos: CapturaIn, p: CapturadorDep, s: SesionDep, clave: ClaveIdemp
     también al reenviar.
     """
     salida = captura.capturar(s, principal=p, datos=datos, ahora=hora_actual(), clave=clave)
-    if "tarifas.ver" in permisos_de(p.roles):
-        salida.precio = precio_de_envio(s, salida.id)
+    permisos = permisos_de(p.roles)
+    if "tarifas.ver" in permisos:
+        salida.precio = precio_de_envio(
+            s,
+            salida.id,
+            hoy=hora_actual().astimezone(BOGOTA).date(),
+            asigna_tarifa="precios.resolver" in permisos,
+        )
     return salida
 
 

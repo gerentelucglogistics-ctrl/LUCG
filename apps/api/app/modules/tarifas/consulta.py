@@ -43,7 +43,8 @@ from app.modules.tarifas.esquemas import (
     TarifaDetalleOut,
     TarifaResumenOut,
 )
-from app.modules.tarifas.precios import CONGELADO, RENGLON_CONGELA
+from app.modules.tarifas.por_resolver import ASIGNABLE, FILTRO, MOTIVO_SIN_TARIFA, PENDIENTE
+from app.modules.tarifas.precios import RENGLON_CONGELA
 from app.modules.tarifas.vigencia import fecha_minima
 
 _CUENTA = text("select tipo::text from app.cuentas where id = :c")
@@ -89,12 +90,8 @@ _HAY_GENERAL = text(
     "select exists (select 1 from app.tarifas_cuenta where cuenta_id is null and vigente_desde <= :hoy"
     " and (vigente_hasta is null or vigente_hasta >= :hoy))"
 )
-# Sin los anulados ni los que ya no pueden cambiar de precio (ADR-040 §7): no hay nada que resolver en ellos.
-_SIN_TARIFA = text(
-    "select count(*) from app.precios_envio p join app.envios e on e.id = p.envio_id"  # noqa: S608 (constantes)
-    " where p.cuenta_id = :c and p.situacion_precio = 'SIN_TARIFA' and e.estado_operativo <> 'ANULADO'"
-    f" and not {CONGELADO}"
-)
+# Los mismos que cuenta «Precios por resolver» con esa cuenta y ese aviso.
+_SIN_TARIFA = text(f"select count(*){FILTRO}").bindparams(aviso="SIN_TARIFA")
 _USAN_LA_GENERAL = text(
     "select count(*) from app.cuentas c where c.tipo <> 'ALIADO' and c.estado = 'ACTIVA'"
     " and not exists (select 1 from app.tarifas_cuenta t where t.cuenta_id = c.id"
@@ -174,7 +171,7 @@ def panel(s: Session, cuenta_id: uuid.UUID | None, *, hoy: date) -> PanelTarifas
     es_general = cuenta_id is None
     return PanelTarifasOut(
         situacion=_situacion(s, tipo, vigente is not None, hoy),
-        envios_sin_tarifa=None if es_general else s.execute(_SIN_TARIFA, {"c": cuenta_id}).scalar_one(),
+        envios_sin_tarifa=None if es_general else s.execute(_SIN_TARIFA, {"cuenta": cuenta_id}).scalar_one(),
         cuentas_que_la_usan=s.execute(_USAN_LA_GENERAL, {"hoy": hoy}).scalar_one() if es_general else None,
         fecha_minima=fecha_minima(s, cuenta_id, hoy=hoy),
         vigente=obtener(s, vigente, hoy=hoy) if vigente else None,
@@ -264,13 +261,16 @@ def destinos(s: Session) -> list[DestinoTarifaOut]:
 # --- precio de un envío -----------------------------------------------------------------------------------
 
 _PRECIO = text(
-    "select p.situacion_precio, p.motivo, p.total, p.base, p.kilos_incluidos, p.kilo_adicional,"  # noqa: S608
+    f"select p.situacion_precio, case when p.situacion_precio = 'SIN_TARIFA' then {MOTIVO_SIN_TARIFA} end"  # noqa: S608
+    f" as motivo, {PENDIENTE} and {ASIGNABLE} as asignable,"
+    " p.total, p.base, p.kilos_incluidos, p.kilo_adicional,"
     " p.kilos_adicionales, p.bulto_adicional, p.bultos_adicionales, p.fecha_aceptacion, p.fecha_provisional,"
     " p.sin_peso, p.peso_kg, p.devolucion, p.tarifa_id, p.valores_id, t.cuenta_id is null as general,"
     " t.vigente_desde, m.nombre as municipio, z.nombre as zona, li.clase as clase_en_lista, li.periodo,"
     " li.cuenta_id as cuenta_de_lista,"
     " array(select b.estado::text from app.bultos b where b.envio_id = p.envio_id) as bultos"
     " from app.precios_envio p join app.envios e on e.id = p.envio_id"
+    " join app.cuentas c on c.id = p.cuenta_id"
     " left join lateral (select l.clase, l.cuenta_id, x.periodo from app.lista_facturable_envios l"
     "   join app.listas_facturables x on x.id = l.lista_id"
     f"  where l.envio_id = e.id and {RENGLON_CONGELA} order by l.cobrado desc, x.periodo desc limit 1)"
@@ -371,10 +371,12 @@ def _cambio_de_precio(f: RowMapping) -> CambioPrecioOut:
     )
 
 
-def precio_de_envio(s: Session, envio_id: uuid.UUID) -> PrecioEnvioOut | None:
+def precio_de_envio(
+    s: Session, envio_id: uuid.UUID, *, hoy: date, asigna_tarifa: bool
+) -> PrecioEnvioOut | None:
     """El precio guardado del envío y sus cambios; None si no tiene fila. No mira permisos: quien llama lo
-    hace solo con `tarifas.ver` (D-16)."""
-    f = s.execute(_PRECIO, {"e": envio_id}).mappings().one_or_none()
+    hace solo con `tarifas.ver` (D-16) y dice si la persona tiene `precios.resolver`."""
+    f = s.execute(_PRECIO, {"e": envio_id, "hoy": hoy}).mappings().one_or_none()
     if f is None:
         return None
     tarifa = None
@@ -399,5 +401,6 @@ def precio_de_envio(s: Session, envio_id: uuid.UUID) -> PrecioEnvioOut | None:
         redondeo=_redondeo(f),
         devolucion=_devolucion(f),
         lista=lista,
+        acciones_permitidas=["ASIGNAR"] if asigna_tarifa and f["asignable"] else [],
         historial=[_cambio_de_precio(x) for x in s.execute(_CAMBIOS, {"e": envio_id}).mappings()],
     )

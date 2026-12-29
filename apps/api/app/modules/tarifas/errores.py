@@ -93,3 +93,30 @@ class TarifaCuentaNoEncontrada(ErrorDominio):
 
     def __init__(self) -> None:
         super().__init__("TARIFA_CUENTA_NO_ENCONTRADA", "La tarifa no existe", status=404)
+
+
+class EnvioConPrecio(ErrorDominio):
+    """Asignar una tarifa nunca cambia un precio ya dado (D-07). 409."""
+
+    def __init__(self) -> None:
+        super().__init__("ENVIO_CON_PRECIO", "El envío ya tiene precio", status=409)
+
+
+class EnvioNoAsignable(ErrorDominio):
+    """El envío no tiene precio, pero no hay nada que asignar: no se ha aceptado, está anulado o ya salió en
+    una lista de facturables confirmada. 409."""
+
+    def __init__(self) -> None:
+        super().__init__("ENVIO_NO_ASIGNABLE", "A este envío no se le puede asignar una tarifa", status=409)
+
+
+class TarifaNoAsignable(ErrorDominio):
+    """La tarifa no es de la cuenta, aún no empieza o es la general y la cuenta es un aliado (D-05). 422."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            "TARIFA_NO_ASIGNABLE",
+            "Esa tarifa no se le puede asignar a la cuenta",
+            status=422,
+            extra={"campo": "tarifa_id"},
+        )

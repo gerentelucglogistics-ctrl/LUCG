@@ -307,7 +307,8 @@ class PrecioEnvioOut(BaseModel):
     """Precio guardado de un envío, antes de impuestos (D-07, D-17). Solo para quien tiene `tarifas.ver`."""
 
     situacion: Literal["PRECIO_AL_LLEGAR", "CON_PRECIO", "SIN_TARIFA"]
-    motivo: Literal["SIN_DESTINO"] | None
+    #: Solo en SIN_TARIFA.
+    motivo: MotivoSinTarifa | None
     #: Nulo es «sin precio»; 0 es un precio.
     total: int | None
     #: Los sumandos del total, sin los que suman 0; vacío sin precio.
@@ -326,5 +327,7 @@ class PrecioEnvioOut(BaseModel):
     #: Nulo si no se devolvió ningún bulto, si aún no se sabe qué se cobra o si no hay precio.
     devolucion: DevolucionPrecioOut | None
     lista: ListaDelPrecioOut | None
+    #: Lo que puede hacer con el precio quien lo pide.
+    acciones_permitidas: list[Literal["ASIGNAR"]]
     #: El más reciente primero.
     historial: list[CambioPrecioOut]

@@ -62,7 +62,7 @@ _PAGINA = text(
     " join app.cuentas c on c.id = p.cuenta_id"
     " left join app.municipios m on m.codigo = e.municipio_codigo"
     " left join app.tarifa_valores v on v.id = p.valores_id"
-    " left join app.zonas z on z.id = v.zona_id and z.id = e.zona_id"
+    " left join app.zonas z on z.id = v.zona_id"
     " order by p.fecha_aceptacion, p.envio_id"
 )
 #: Qué resuelve cada motivo y el permiso que pide. Los que no están se resuelven cargando una tarifa.

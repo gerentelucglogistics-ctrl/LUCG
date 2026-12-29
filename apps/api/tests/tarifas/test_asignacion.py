@@ -389,6 +389,25 @@ def test_sin_nada_que_asignar(caso: Caso) -> None:
         caso.asignar(caso.todos, tarifa, efecto.huella)
 
 
+def _candado_antes_de(hechas: list[tuple[str, str]], tabla: str) -> bool:
+    inicios = [q for momento, q in hechas if momento == "empieza"]
+    candado = next((i for i, q in enumerate(inicios) if "pg_try_advisory_xact_lock" in q), len(inicios))
+    return candado < next(i for i, q in enumerate(inicios) if tabla in q)
+
+
+def test_el_candado_va_antes_de_leer_lo_que_decide(caso: Caso) -> None:
+    """ADR-040 §8: con el candado después, un precio dado mientras se espera no se vería."""
+    caso.envio()
+    tarifa = caso.tarifa()
+    huella = caso.efecto(caso.todos, tarifa).huella
+
+    with sentencias(caso.s.connection()) as hechas:
+        caso.asignar(caso.todos, tarifa, huella)
+
+    assert _candado_antes_de(hechas, "app.precios_envio")
+    assert _candado_antes_de(hechas, "app.tarifas_cuenta")
+
+
 def test_un_lote_que_falla_a_la_mitad_no_deja_nada(caso: Caso, monkeypatch: pytest.MonkeyPatch) -> None:
     """Uno del medio queda cobrado después de calcular: la base rechaza el lote entero."""
     envios = sorted((caso.envio() for _ in range(5)), key=str)
@@ -445,10 +464,13 @@ def test_ver_y_asignar_por_la_api(api: TestClient, cabeceras: Cabeceras, caso: C
     cuerpo |= {"motivo": f"  {MOTIVO}  ", "huella": efecto["huella"]}
     assert api.post(RUTA, headers=cabeceras("coordinador", clave=None), json=cuerpo).status_code == 400
     h = cabeceras("coordinador")
-    primera, reenvio = (api.post(RUTA, headers=h, json=cuerpo) for _ in range(2))
+    with sentencias(caso.s.connection()) as hechas:
+        primera, reenvio = (api.post(RUTA, headers=h, json=cuerpo) for _ in range(2))
 
     assert (primera.status_code, reenvio.status_code) == (200, 200), primera.text + reenvio.text
     assert primera.json() == reenvio.json() == {"envios": 3, "total": 24000}
+    # Un reenvío simultáneo espera en el candado y encuentra la respuesta del primero.
+    assert _candado_antes_de(hechas, "app.idempotencia")
     for envio in envios:
         assert [x["causa"] for x in historial(caso.s, envio)] == ["INICIAL", "ASIGNACION"]
         assert historial(caso.s, envio)[-1]["motivo"] == MOTIVO
