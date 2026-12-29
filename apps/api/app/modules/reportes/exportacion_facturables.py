@@ -5,6 +5,7 @@ No lleva ids internos, datos personales ni columnas de valor, tampoco vacías.
 """
 
 from collections import defaultdict
+from collections.abc import Sequence
 from datetime import date, datetime
 from io import BytesIO
 
@@ -15,6 +16,7 @@ from app.modules.envios.plazos import BOGOTA
 from app.modules.reportes.confirmacion import ListaLeida
 from app.modules.reportes.contenido_facturables import (
     CodigoRevision,
+    ContenidoConValores,
     ContenidoFacturables,
     FilaFacturable,
     FilaPorRevisar,
@@ -97,6 +99,9 @@ def texto_motivo(fila: FilaPorRevisar) -> str:
         return f"Ya incluido en la lista de {nombre_mes(fila.periodo_listado)} y corregido después"
     if fila.motivo is CodigoRevision.FECHA_NO_CREIBLE:
         return "Su fecha no es correcta: muy antigua o posterior a su registro"
+    if fila.motivo is CodigoRevision.YA_COBRADO_EN_OTRA_LISTA:
+        assert fila.periodo_listado is not None
+        return f"Ya se cobró su devolución en la lista de {nombre_mes(fila.periodo_listado)}"
     return "No se pudo leer su historia"
 
 
@@ -131,7 +136,7 @@ def _marca(de_periodo_anterior: bool) -> str | None:
     return _DE_PERIODO_ANTERIOR if de_periodo_anterior else None
 
 
-def _por_municipio_y_fecha(filas: list[FilaFacturable]) -> list[list[Celda]]:
+def _por_municipio_y_fecha(filas: Sequence[FilaFacturable]) -> list[list[Celda]]:
     """Se cuenta de las filas de «Facturables», así que suman lo mismo. Sin municipio, al final."""
     grupos: defaultdict[tuple[str, date], list[int]] = defaultdict(list)
     for f in filas:
@@ -142,7 +147,7 @@ def _por_municipio_y_fecha(filas: list[FilaFacturable]) -> list[list[Celda]]:
     ]
 
 
-def _facturables(c: ContenidoFacturables) -> list[list[Celda]]:
+def _facturables(c: ContenidoFacturables | ContenidoConValores) -> list[list[Celda]]:
     return [
         [
             f.guia_lucg,
@@ -158,7 +163,7 @@ def _facturables(c: ContenidoFacturables) -> list[list[Celda]]:
     ]
 
 
-def _devueltos(c: ContenidoFacturables) -> list[list[Celda]]:
+def _devueltos(c: ContenidoFacturables | ContenidoConValores) -> list[list[Celda]]:
     return [
         [
             f.guia_lucg,

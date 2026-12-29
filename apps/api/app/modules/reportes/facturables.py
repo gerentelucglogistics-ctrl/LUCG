@@ -1,4 +1,5 @@
-"""Borrador de la lista de facturables de una cuenta y un mes (D-10..D-13, D-15, D-16 de 4.2, ADR-036).
+"""Borrador de la lista de facturables de una cuenta y un mes (D-10..D-13, D-15 de 4.2, ADR-036; D-13, D-15 y
+D-20 de 5.1, ADR-040 §11).
 
 `panorama` lee una vez todo lo que la cuenta tiene sin confirmar y le asigna su mes destino; `lista_de` arma
 la de un mes. Solo lectura y bajo la RLS de la sesión: ni escribe eventos ni pasa envíos a PREFACTURADO.
@@ -7,12 +8,14 @@ la de un mes. Solo lectura y bajo la RLS de la sesión: ni escribe eventos ni pa
 - Los motivos de «Por revisar» son códigos; el texto libre de la CORRECCION no sale.
 - Un hecho con una fecha que no es creíble (`meses.mes_del_hecho`) ni suma ni va a devueltos: sale en «Por
   revisar» del mes en que se registró. Ninguna fila cae en un mes inválido.
+- El valor es el precio guardado con el envío: aquí no se calcula. Un devuelto suma solo si su tarifa cobra la
+  devolución, y un envío se cobra una sola vez, como entrega o como devolución.
 - «Por revisar» no repite en otra lista la misma terna (envío, motivo, evento) de una confirmada.
 """
 
 import uuid
 from collections import defaultdict
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from typing import Any, Literal
@@ -37,14 +40,16 @@ from app.modules.liquidacion.calculo import fecha_bogota, periodo_de
 from app.modules.reportes.contenido import CuentaReporte
 from app.modules.reportes.contenido_facturables import (
     CodigoRevision,
-    ContenidoFacturables,
-    FilaDevuelto,
-    FilaFacturable,
-    FilaMunicipio,
+    ContenidoConValores,
+    DevueltoConValor,
+    FacturableConValor,
     FilaPorRevisar,
-    TotalesFacturables,
+    MunicipioConValor,
+    TotalesConValores,
+    texto_kilos,
 )
 from app.modules.reportes.meses import mes_de, mes_del_hecho, mes_destino, ultimo_dia
+from app.modules.tarifas.calculo import lineas
 
 _DEVUELTO = EstadoOperativo.DEVUELTO_REMITENTE
 
@@ -59,13 +64,16 @@ _CANDIDATOS = text(
     " (select min(r.valor) from app.referencias_externas r"
     "   where r.envio_id = e.id and r.tipo <> 'captura') as referencia,"
     " f.periodo as periodo_listado, f.hecho_en as listado_hecho_en,"
-    " d.envio_id is not null as devuelto_listado"
+    " d.envio_id is not null as devuelto_listado,"
+    " case when d.cobrado then d.periodo end as devolucion_cobrada_en"
     " from app.envios e"
     " left join app.municipios m on m.codigo = e.municipio_codigo"
     " left join (select x.envio_id, x.hecho_en, l.periodo"
     "   from app.lista_facturable_envios x join app.listas_facturables l on l.id = x.lista_id"
     "   where x.cuenta_id = :cuenta and x.clase = 'FACTURABLE') f on f.envio_id = e.id"
-    " left join app.lista_facturable_envios d on d.envio_id = e.id and d.clase = 'DEVUELTO'"
+    " left join (select x.envio_id, x.cobrado, l.periodo"
+    "   from app.lista_facturable_envios x join app.listas_facturables l on l.id = x.lista_id"
+    "   where x.cuenta_id = :cuenta and x.clase = 'DEVUELTO') d on d.envio_id = e.id"
     " where e.cuenta_id = :cuenta and ("
     "  (f.envio_id is null"
     "    and not (d.envio_id is not null and e.estado_operativo = 'DEVUELTO_REMITENTE')"
@@ -87,6 +95,11 @@ _MOTIVOS = text(
     " order by d.decidido_en, d.id"
 )
 
+_PRECIOS = text(
+    "select envio_id, total, base, kilos_adicionales, kilo_adicional, bultos_adicionales, bulto_adicional,"
+    " devolucion, peso_kg, sin_peso from app.precios_envio where envio_id = any(:envios)"
+)
+
 
 @dataclass(frozen=True)
 class Panorama:
@@ -97,9 +110,9 @@ class Panorama:
     hoy: date
     confirmados: Mapping[str, int]
     facturable_en: Callable[[date], str]
-    facturables: Mapping[str, list[FilaFacturable]]
+    facturables: Mapping[str, list[FacturableConValor]]
     por_revisar: Mapping[str, list[FilaPorRevisar]]
-    devueltos: Mapping[str, list[FilaDevuelto]]
+    devueltos: Mapping[str, list[DevueltoConValor]]
     corregidos: tuple[FilaPorRevisar, ...]
 
 
@@ -188,7 +201,17 @@ class _Borrador:
         listado = f["periodo_listado"]
         vigente = hecho.paso if hecho.paso and hecho.paso.evento_facturable != _DEVUELTO else None
         devolucion = None if vigente or f["devuelto_listado"] else _devolucion(ps)
-        facturable = None if listado else vigente
+        cobrada_en = f["devolucion_cobrada_en"]
+        if vigente and cobrada_en:
+            self.revisar(
+                f,
+                CodigoRevision.YA_COBRADO_EN_OTRA_LISTA,
+                vigente.evento.id,
+                self.destino(vigente),
+                hecho_en=vigente.hecho_en,
+                periodo_listado=cobrada_en,
+            )
+        facturable = None if listado or cobrada_en else vigente
 
         if listado:
             if c := hecho.correccion:
@@ -227,6 +250,41 @@ class _Borrador:
             self.envios.append(_Envio(f, len(h.bultos), entregados, facturable, devolucion))
 
 
+def _valor_facturable(precio: Mapping[str, Any]) -> dict[str, Any]:
+    """Los sumandos guardados con el envío; sin total, todos nulos y la marca «sin tarifa»."""
+    total = precio.get("total")
+    campos: dict[str, Any] = dict.fromkeys(
+        ("base", "kilos_adicionales", "bultos_adicionales", "valor_kilos", "valor_bultos")
+    )
+    if total is not None:
+        kilos, bultos = precio["kilos_adicionales"] or 0, precio["bultos_adicionales"] or 0
+        base, por_kilos, por_bultos = lineas(
+            precio["base"], kilos, precio["kilo_adicional"], bultos, precio["bulto_adicional"]
+        )
+        campos = {
+            "base": base.subtotal,
+            "kilos_adicionales": kilos,
+            "bultos_adicionales": bultos,
+            "valor_kilos": por_kilos.subtotal,
+            "valor_bultos": por_bultos.subtotal,
+        }
+    return campos | {
+        "peso_kg": texto_kilos(precio.get("peso_kg")),
+        "valor": total,
+        "sin_peso": precio.get("sin_peso", False),
+        "sin_tarifa": total is None,
+    }
+
+
+def _valor_devuelto(precio: Mapping[str, Any], *, ya_cobrado: bool) -> dict[str, Any]:
+    """D-13: la devolución que trae su tarifa. Un envío ya cobrado como entrega no lleva valor ni aviso."""
+    return {
+        "peso_kg": texto_kilos(precio.get("peso_kg")),
+        "valor": None if ya_cobrado else precio.get("devolucion"),
+        "sin_tarifa": not ya_cobrado and precio.get("total") is None,
+    }
+
+
 def panorama(s: Session, cuenta_id: uuid.UUID) -> Panorama:
     """Todas las filas de la cuenta sin confirmar, ya con su mes destino, más los corregidos después de
     confirmar. La cuenta debe existir y ser visible."""
@@ -255,10 +313,15 @@ def panorama(s: Session, cuenta_id: uuid.UUID) -> Panorama:
         m["envio_id"]: describir_motivo(m["motivo_origen"], m["codigo"], m["nombre"], m["alias"]).nombre
         for m in s.execute(_MOTIVOS, {"envios": ids}).mappings()
     }
+    # Sin fila (la completa el worker) va sin valor y «sin tarifa».
+    precios: dict[uuid.UUID, dict[str, Any]] = {
+        x["envio_id"]: dict(x) for x in s.execute(_PRECIOS, {"envios": ids}).mappings()
+    }
 
-    facturables: defaultdict[str, list[FilaFacturable]] = defaultdict(list)
-    devueltos: defaultdict[str, list[FilaDevuelto]] = defaultdict(list)
+    facturables: defaultdict[str, list[FacturableConValor]] = defaultdict(list)
+    devueltos: defaultdict[str, list[DevueltoConValor]] = defaultdict(list)
     for e in b.envios:
+        precio = precios.get(e.fila["id"], {})
         comun: dict[str, Any] = {
             "envio_id": e.fila["id"],
             "guia_lucg": e.fila["guia_lucg"],
@@ -269,8 +332,9 @@ def panorama(s: Session, cuenta_id: uuid.UUID) -> Panorama:
         if e.facturable:
             periodo = b.destino(e.facturable)
             facturables[periodo].append(
-                FilaFacturable(
+                FacturableConValor(
                     **comun,
+                    **_valor_facturable(precio),
                     hecho_en=e.facturable.hecho_en,
                     de_periodo_anterior=mes_de(e.facturable.hecho_en) < periodo,
                     bultos_totales=e.bultos,
@@ -280,8 +344,9 @@ def panorama(s: Session, cuenta_id: uuid.UUID) -> Panorama:
         if e.devolucion:
             periodo = b.destino(e.devolucion)
             devueltos[periodo].append(
-                FilaDevuelto(
+                DevueltoConValor(
                     **comun,
+                    **_valor_devuelto(precio, ya_cobrado=e.fila["periodo_listado"] is not None),
                     hecho_en=e.devolucion.hecho_en,
                     de_periodo_anterior=mes_de(e.devolucion.hecho_en) < periodo,
                     motivo=motivos.get(e.fila["id"]),
@@ -300,7 +365,13 @@ def panorama(s: Session, cuenta_id: uuid.UUID) -> Panorama:
     )
 
 
-def lista_de(p: Panorama, periodo: str) -> ContenidoFacturables:
+def _sumar(valores: Iterable[int | None]) -> int | None:
+    """La suma de los que hay; None si no hay ninguno: «sin valor» no es 0."""
+    con_valor = [v for v in valores if v is not None]
+    return sum(con_valor) if con_valor else None
+
+
+def lista_de(p: Panorama, periodo: str) -> ContenidoConValores:
     """La lista en borrador de un mes sin confirmar; las cifras se cuentan de las filas.
 
     `evento_facturable` = el del contrato del último día del mes, o de hoy si el mes no ha terminado.
@@ -308,26 +379,35 @@ def lista_de(p: Panorama, periodo: str) -> ContenidoFacturables:
     facturables = p.facturables.get(periodo, [])
     por_revisar = p.por_revisar.get(periodo, [])
     devueltos = p.devueltos.get(periodo, [])
-    municipios: defaultdict[str, list[FilaFacturable]] = defaultdict(list)
+    entregas = _sumar(f.valor for f in facturables)
+    devoluciones = _sumar(f.valor for f in devueltos)
+    municipios: defaultdict[str, list[FacturableConValor]] = defaultdict(list)
     for f in facturables:
         municipios[f.municipio].append(f)
-    return ContenidoFacturables(
+    return ContenidoConValores(
         cuenta=p.cuenta,
         periodo=periodo,
         evento_facturable=EstadoOperativo(p.facturable_en(min(ultimo_dia(periodo), p.hoy))),
-        totales=TotalesFacturables(
+        totales=TotalesConValores(
             envios=len(facturables),
             bultos_totales=sum(f.bultos_totales for f in facturables),
             bultos_entregados=sum(f.bultos_entregados for f in facturables),
             de_periodo_anterior=sum(f.de_periodo_anterior for f in facturables),
             por_revisar=len(por_revisar),
             devueltos=len(devueltos),
+            total=_sumar((entregas, devoluciones)),
+            total_entregas=entregas,
+            total_devoluciones=devoluciones,
+            devueltos_cobrados=sum(f.valor is not None for f in devueltos),
+            sin_tarifa=sum(f.sin_tarifa for f in facturables) + sum(f.sin_tarifa for f in devueltos),
+            sin_peso=sum(f.sin_peso for f in facturables),
         ),
         por_municipio=[
-            FilaMunicipio(
+            MunicipioConValor(
                 municipio=nombre,
                 envios=len(filas),
                 bultos_entregados=sum(f.bultos_entregados for f in filas),
+                valor_entregas=_sumar(f.valor for f in filas),
             )
             for nombre, filas in municipios.items()
         ],
@@ -337,7 +417,7 @@ def lista_de(p: Panorama, periodo: str) -> ContenidoFacturables:
     )
 
 
-def calcular_lista(s: Session, cuenta_id: uuid.UUID, periodo: str) -> ContenidoFacturables:
+def calcular_lista(s: Session, cuenta_id: uuid.UUID, periodo: str) -> ContenidoConValores:
     return lista_de(panorama(s, cuenta_id), periodo)
 
 
