@@ -218,6 +218,38 @@ describe("Detalle de envío", () => {
   });
 });
 
+describe("Precio del envío (5.1)", () => {
+  const PRECIO = {
+    situacion: "CON_PRECIO",
+    motivo: null,
+    total: 8000,
+    lineas: [{ concepto: "BASE", cantidad: 1, unitario: 8000, subtotal: 8000 }],
+    kilos_incluidos: null,
+    tarifa: { id: "t1", general: false, vigente_desde: "2027-01-01", destino: { municipio: null, zona: null } },
+    aceptado_el: "2027-01-05",
+    provisional: false,
+    sin_peso: false,
+  };
+
+  it("con precio, la tarjeta sale después de «Datos del envío»", async () => {
+    responder({ data: undefined }, { data: { ...ENVIO, precio: PRECIO } });
+    renderConConsulta(ui, { ruta: "/consola/envios/e1" });
+    await screen.findByRole("heading", { name: "LUCG-0001" });
+    const titulos = screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent);
+    expect(titulos.slice(0, 3)).toEqual(["Datos del envío", "Precio", "Referencias"]);
+  });
+
+  it.each([
+    ["null", { precio: null }],
+    ["ausente", {}],
+  ])("con el precio %s (sin `tarifas.ver`) la tarjeta no sale", async (_caso, precio) => {
+    responder({ data: undefined }, { data: { ...ENVIO, ...precio } });
+    renderConConsulta(ui, { ruta: "/consola/envios/e1" });
+    await screen.findByRole("heading", { name: "Datos del envío" });
+    expect(screen.queryByRole("heading", { name: "Precio" })).not.toBeInTheDocument();
+  });
+});
+
 describe("Imprimir etiquetas del envío", () => {
   beforeEach(() => {
     URL.createObjectURL = vi.fn(() => "blob:pdf");

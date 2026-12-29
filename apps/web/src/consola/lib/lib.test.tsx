@@ -15,7 +15,7 @@ import {
   textoTipoCuenta,
   textoTipoDocumento,
 } from "./etiquetas";
-import { fechaHora, pesos, textoMulta } from "./formato";
+import { fechaHora, kilos, pesos, textoMulta } from "./formato";
 import { useCuenta } from "./useCuenta";
 
 const GET = vi.fn();
@@ -140,6 +140,14 @@ describe("formato", () => {
   it("pesos usa separador de miles es-CO", () => {
     expect(pesos(1234567)).toBe("$ 1.234.567");
     expect(pesos("5000")).toBe("$ 5.000");
+  });
+  it.each([
+    [4.5, "4,5 kg"],
+    [5, "5 kg"],
+    ["7.200", "7,2 kg"],
+    ["0.125", "0,125 kg"],
+  ])("kilos(%s) → %s: coma decimal y sin ceros al final", (valor, texto) => {
+    expect(kilos(valor)).toBe(texto);
   });
 });
 
