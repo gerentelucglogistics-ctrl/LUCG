@@ -464,7 +464,7 @@ def test_ver_y_corregir_por_la_api(
 
     cuerpo = _cuerpo(motivo=f"  {MOTIVO}  ", huella=efecto["huella"], revision_vista=1)
     sin_clave = api.post(_ruta(caso), headers=cabeceras("superadministrador", clave=None), json=cuerpo)
-    assert sin_clave.status_code == 422, sin_clave.text
+    assert sin_clave.status_code == 400, sin_clave.text
     h = cabeceras("superadministrador")
     primera = api.post(_ruta(caso), headers=h, json=cuerpo)
     reenvio = api.post(_ruta(caso), headers=h, json=cuerpo)
@@ -488,7 +488,7 @@ def test_por_la_api_un_efecto_viejo_no_aplica_nada(api: TestClient, cabeceras: C
         json=_cuerpo(motivo=MOTIVO, huella="0" * 64, revision_vista=1),
     )
 
-    assert (r.status_code, r.json()["codigo"]) == (409, "EFECTO_CAMBIO")
+    assert (r.status_code, r.json()["title"]) == (409, "EFECTO_CAMBIO")
     assert MOTIVO not in r.text
     assert caso.foto() == antes
 
