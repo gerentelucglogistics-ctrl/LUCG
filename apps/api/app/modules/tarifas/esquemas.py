@@ -6,6 +6,7 @@ antes de impuestos (D-17).
 
 import uuid
 from datetime import date, datetime
+from decimal import Decimal
 from typing import Annotated, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -228,6 +229,72 @@ class TarifaDelPrecioOut(BaseModel):
     destino: DestinoPrecioOut | None
 
 
+class CambioPesoOut(BaseModel):
+    """Nulo es «sin peso»."""
+
+    antes: Decimal | None
+    despues: Decimal | None
+
+
+class CambioDestinoPrecioOut(BaseModel):
+    """El destino de la tarifa que se aplicaba y el que se aplica."""
+
+    antes: DestinoPrecioOut
+    despues: DestinoPrecioOut
+
+
+class CambioDevolucionOut(BaseModel):
+    """Lo que se cobraría por devolverlo; nulo es que no se cobra."""
+
+    antes: int | None
+    despues: int | None
+
+
+class CambioPrecioOut(BaseModel):
+    """Una entrada del historial del precio (D-07). `antes` y `despues` son totales; nulo es «sin tarifa»,
+    salvo en `antes` de la causa INICIAL, que es el primer precio. `peso`, `destino` y `devolucion` van solo
+    si cambiaron; los dos últimos, entre dos precios."""
+
+    causa: Literal["INICIAL", "PESO", "DESTINO", "CORRECCION", "ASIGNACION", "LLEGADA"]
+    antes: int | None
+    despues: int | None
+    peso: CambioPesoOut | None
+    destino: CambioDestinoPrecioOut | None
+    #: Puede ser lo único que cambió: entonces `antes` y `despues` son iguales.
+    devolucion: CambioDevolucionOut | None
+    motivo: str | None
+    #: Nulo si lo hizo la plataforma.
+    autor: str | None
+    creado_en: datetime
+
+
+class DevolucionPrecioOut(BaseModel):
+    """Qué se cobra de un envío con algún bulto devuelto: la entrega o la devolución, nunca las dos (D-13,
+    D-20). ENTREGA_PARCIAL: otra parte se entregó y se cobra el precio completo del envío."""
+
+    caso: Literal["DEVOLUCION_COBRADA", "DEVOLUCION_SIN_COBRO", "ENTREGA_PARCIAL"]
+    #: Solo en DEVOLUCION_COBRADA.
+    valor: int | None
+
+
+class ListaDelPrecioOut(BaseModel):
+    """La lista de facturables confirmada donde salió el envío: su precio ya no cambia."""
+
+    #: Mes, «AAAA-MM».
+    periodo: str
+    cuenta_id: uuid.UUID
+
+
+class RedondeoPrecioOut(BaseModel):
+    """El kilo empezado se cobra completo (D-18). `peso_kg` es el que se cobró: en una lista confirmada puede
+    no ser el que el envío tiene hoy."""
+
+    peso_kg: Decimal
+    #: Kilos por encima de los incluidos.
+    exceso_kg: Decimal
+    cobrados: int
+
+
 class PrecioEnvioOut(BaseModel):
     """Precio guardado de un envío, antes de impuestos (D-07, D-17). Solo para quien tiene `tarifas.ver`."""
 
@@ -246,3 +313,10 @@ class PrecioEnvioOut(BaseModel):
     provisional: bool
     #: Se cobró el base porque falta el peso (D-11).
     sin_peso: bool
+    #: Solo si el exceso de peso se redondeó.
+    redondeo: RedondeoPrecioOut | None
+    #: Nulo si no se devolvió ningún bulto, si aún no se sabe qué se cobra o si no hay precio.
+    devolucion: DevolucionPrecioOut | None
+    lista: ListaDelPrecioOut | None
+    #: El más reciente primero.
+    historial: list[CambioPrecioOut]

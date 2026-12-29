@@ -49,7 +49,8 @@ def detalle(envio_id: uuid.UUID, s: SesionDep, p: Annotated[Principal, Depends(_
     (tarjeta, marca y acciones) solo llega a quien tiene `devoluciones.ver`; quién la recibió y su
     observación, solo a quien tiene `devoluciones.confirmar`. Trae el semáforo del plazo (`nivel` a la hora
     `calculado_en`) o, ya entregado, si fue a tiempo; el número de PQR sin cerrar solo con `pqr.ver`, el
-    valor declarado solo con `pqr.gestionar` y el precio solo con `tarifas.ver`.
+    valor declarado solo con `pqr.gestionar` y el precio solo con `tarifas.ver`. El peso y el servicio van
+    solo al personal de LUCG.
     """
     permisos = permisos_de(p.roles)
     detalle = obtener_envio(
@@ -62,6 +63,7 @@ def detalle(envio_id: uuid.UUID, s: SesionDep, p: Annotated[Principal, Depends(_
         con_pqr="pqr.ver" in permisos,
         con_valor_declarado="pqr.gestionar" in permisos,
         con_precio="tarifas.ver" in permisos,
+        corrige_peso="envios.corregir_peso" in permisos,
     )
     return EnvioOut.model_validate(detalle)
 

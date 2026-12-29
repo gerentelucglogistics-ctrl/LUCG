@@ -35,6 +35,7 @@ from app.modules.envios.estados import (
     TipoCustodia,
     TipoEvento,
 )
+from app.modules.envios.pesos import OrigenPeso
 from app.modules.envios.plazos import BOGOTA
 from app.modules.envios.vencimientos import Nivel
 from app.modules.tarifas.esquemas import PrecioEnvioOut
@@ -345,6 +346,13 @@ class ZonaRef(BaseModel):
     nombre: str
 
 
+class ServicioRef(BaseModel):
+    """Servicio del envío, del catálogo `app.servicios` (D-04 de 5.1)."""
+
+    codigo: str
+    nombre: str
+
+
 class EnvioOut(ConEstadoPresentado):
     """Envío con su proyección, bultos, referencias y eventos en orden (hora_servidor, id) (D-03)."""
 
@@ -380,6 +388,13 @@ class EnvioOut(ConEstadoPresentado):
     valor_declarado: Decimal | None = None
     #: D-16 de 5.1: precio con su desglose; null sin `tarifas.ver`.
     precio: PrecioEnvioOut | None = None
+    #: D-10 de 5.1: del envío completo. Peso, origen y servicio, solo para el personal de LUCG hasta la 5.2;
+    #: `peso_kg` y `peso_origen` también son null sin peso registrado.
+    peso_kg: Decimal | None = None
+    peso_origen: OrigenPeso | None = None
+    servicio: ServicioRef | None = None
+    #: Si se ofrece «Corregir peso»: con `envios.corregir_peso` y el envío sin anular.
+    puede_corregir_peso: bool = False
 
 
 # --- cadena de custodia (D-14, D-15 de 2.2) ---------------------------------------------------------

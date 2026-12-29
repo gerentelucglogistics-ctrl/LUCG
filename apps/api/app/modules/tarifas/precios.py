@@ -42,11 +42,13 @@ _INTENTAR = text("select pg_try_advisory_xact_lock(hashtextextended(:k, 0))").bi
 _CUENTA = text("select 1 from app.cuentas where id = :c for key share")
 #: Estados terminales que cuentan como aceptación si no hubo llegada (D-21). En ANULADO no se aceptó nada.
 FINALES_ACEPTADOS: Final = TERMINALES - {EstadoOperativo.ANULADO}
-#: Condición SQL sobre `app.envios e`: el precio ya salió en una lista confirmada y no cambia (ADR-040 §7). La
+#: Condición SQL sobre un renglón de lista `l` y su envío `app.envios e`: congela el precio (ADR-040 §7). La
 #: base protege la fila `cobrado`; la del devuelto sin valor, solo esta condición.
+RENGLON_CONGELA: Final = "(l.cobrado or (l.clase = 'DEVUELTO' and e.estado_operativo = 'DEVUELTO_REMITENTE'))"
+#: Condición SQL sobre `app.envios e`: el precio ya salió en una lista confirmada y no cambia.
 CONGELADO: Final = (
-    "exists (select 1 from app.lista_facturable_envios l where l.envio_id = e.id and (l.cobrado"
-    " or (l.clase = 'DEVUELTO' and e.estado_operativo = 'DEVUELTO_REMITENTE')))"
+    "exists (select 1 from app.lista_facturable_envios l"  # noqa: S608 (constantes)
+    f" where l.envio_id = e.id and {RENGLON_CONGELA})"
 )
 #: Condición SQL sobre `app.precios_envio p`: el precio espera una fecha. Son los casos que admite `aceptar`.
 ABIERTO: Final = "(p.situacion_precio = 'PRECIO_AL_LLEGAR' or p.fecha_provisional)"

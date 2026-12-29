@@ -97,13 +97,17 @@ def lineas(
     )
 
 
+def exceso(peso: Decimal, kilos_incluidos: int) -> Decimal:
+    """Kilos por encima de los incluidos, antes de redondear (D-18)."""
+    return max(Decimal(0), peso - kilos_incluidos)
+
+
 def calcular(valores: Valores, peso: Decimal | None, bultos: int) -> Desglose:
     cobra_kilo = valores.kilo_adicional > 0
     kilos = 0
     if cobra_kilo and peso is not None:
         assert valores.kilos_incluidos is not None
-        exceso = max(Decimal(0), peso - valores.kilos_incluidos)
-        kilos = int(exceso.to_integral_value(rounding=ROUND_CEILING))
+        kilos = int(exceso(peso, valores.kilos_incluidos).to_integral_value(rounding=ROUND_CEILING))
     adicionales = max(0, bultos - 1)
     sumandos = lineas(valores.base, kilos, valores.kilo_adicional, adicionales, valores.bulto_adicional)
     total = sum(linea.subtotal for linea in sumandos)
