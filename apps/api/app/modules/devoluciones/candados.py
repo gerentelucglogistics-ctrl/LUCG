@@ -12,11 +12,11 @@ from sqlalchemy import Row, TextClause, text
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
+from app.core.restricciones import candado_ocupado
 from app.modules.devoluciones.errores import LoteOcupado
 
 #: Alcanza para que un reenvío espere un cierre corto y reciba su respuesta.
 ESPERA_LOTE: Final = "5s"
-_LOCK_NOT_AVAILABLE = "55P03"
 _ESPERA_VIGENTE = text("select current_setting('lock_timeout')")
 _FIJAR_ESPERA = text("select set_config('lock_timeout', :espera, true)")
 
@@ -30,7 +30,7 @@ def tomar_candado(s: Session, sentencia: TextClause, parametros: Mapping[str, An
         fila = s.execute(sentencia, parametros).one_or_none()
     except OperationalError as e:
         # La transacción queda abortada: quien llama la deshace entera al propagarse el error.
-        if getattr(e.orig, "sqlstate", None) != _LOCK_NOT_AVAILABLE:
+        if not candado_ocupado(e):
             raise
         raise LoteOcupado() from None
     s.execute(_FIJAR_ESPERA, {"espera": vigente})

@@ -20,7 +20,7 @@ from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
 from app.core.auditoria import auditar
-from app.core.restricciones import savepoint
+from app.core.restricciones import candado_ocupado, savepoint
 from app.modules.cuentas.servicio import usa_conector
 from app.modules.liquidacion.periodos import mes_terminado
 from app.modules.recepcion.contenido import huella
@@ -77,7 +77,6 @@ _BLOQUEAR_ACTOR = text("select 1 from app.usuarios where id = :actor for key sha
 # `nowait`: hay operaciones que bloquean varios envíos sin orden por id; esperar uno teniendo otros podría
 # cerrar un ciclo con ellas (ADR-040 §8).
 _BLOQUEAR_ENVIOS = text("select id from app.envios where id = any(:envios) order by id for key share nowait")
-_LOCK_NOT_AVAILABLE = "55P03"
 _INTENTOS: Final = 5
 _PAUSA_S: Final = 0.2
 
@@ -215,7 +214,7 @@ def _bloquear_envios(s: Session, envios: Sequence[uuid.UUID]) -> None:
                 s.execute(_BLOQUEAR_ENVIOS, {"envios": envios})
             return
         except OperationalError as e:
-            if getattr(e.orig, "sqlstate", None) != _LOCK_NOT_AVAILABLE:
+            if not candado_ocupado(e):
                 raise
     raise ListaOcupada()
 

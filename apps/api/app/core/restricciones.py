@@ -3,7 +3,7 @@
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.orm import Session
 
 from app.core.errors import ErrorDominio
@@ -14,6 +14,11 @@ def restriccion(e: IntegrityError) -> str | None:
     diag = getattr(e.orig, "diag", None)
     nombre = getattr(diag, "constraint_name", None)
     return nombre if isinstance(nombre, str) else None
+
+
+def candado_ocupado(e: OperationalError) -> bool:
+    """Falló por no obtener un candado, con `nowait` o al vencer `lock_timeout` (lock_not_available)."""
+    return getattr(e.orig, "sqlstate", None) == "55P03"
 
 
 @contextmanager

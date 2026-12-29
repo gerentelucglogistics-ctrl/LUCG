@@ -10,24 +10,19 @@ from collections.abc import Collection
 from datetime import date
 from typing import Final
 
-from sqlalchemy import text
+from sqlalchemy import RowMapping, text
 from sqlalchemy.orm import Session
 
 from app.modules.tarifas.esquemas_asignacion import (
     AccionPrecio,
     AvisoPrecio,
-    MotivoPorResolver,
     PaginaPorResolver,
     PrecioPorResolverOut,
 )
-from app.modules.tarifas.precios import CONGELADO, ULTIMA_MILLA
+from app.modules.tarifas.precios import CONGELADO, LE_SIRVE
 
-#: Condición SQL sobre `app.tarifas_cuenta t` y `app.cuentas c`: ya empezó y es de la cuenta o, si no es un
-#: aliado, la general (D-05). Usa `:hoy`.
-TARIFA_ASIGNABLE: Final = (
-    f"(t.servicio = '{ULTIMA_MILLA}' and t.vigente_desde <= :hoy"
-    " and (t.cuenta_id = c.id or (t.cuenta_id is null and c.tipo <> 'ALIADO')))"
-)
+#: Condición SQL sobre `app.tarifas_cuenta t` y `app.cuentas c`: le sirve a la cuenta y ya empezó. Usa `:hoy`.
+TARIFA_ASIGNABLE: Final = f"({LE_SIRVE} and t.vigente_desde <= :hoy)"
 _HAY_TARIFA = f"exists (select 1 from app.tarifas_cuenta t where {TARIFA_ASIGNABLE})"  # noqa: S608 (constantes)
 #: Condición SQL sobre `p`, `e` y `c`: hay algo que resolver y todavía puede cambiar (ADR-040 §7).
 PENDIENTE: Final = (
@@ -49,6 +44,8 @@ FILTRO: Final = (
     f" where {PENDIENTE} and (cast(:cuenta as uuid) is null or p.cuenta_id = :cuenta)"
     f" and (cast(:aviso as text) is null or cast(:aviso as text) = {_AVISO})"
 )
+#: `FILTRO` con `:aviso` en SIN_TARIFA. Repite la situación como igualdad para que entre por el índice.
+FILTRO_SIN_TARIFA: Final = f"{FILTRO} and p.situacion_precio = 'SIN_TARIFA'"
 _TOTALES = text(f"select count(*) as total, count(*) filter (where {ASIGNABLE}) as asignables{FILTRO}")
 # La página se elige antes de buscar nombres y motivos. La zona, solo si el precio salió de su excepción.
 _PAGINA = text(
@@ -57,7 +54,7 @@ _PAGINA = text(
     " select p.envio_id, e.guia_lucg, p.cuenta_id, c.nombre as cuenta, m.nombre as municipio,"
     " z.nombre as zona, p.fecha_aceptacion as aceptado_el, p.fecha_provisional as provisional, e.peso_kg,"
     f" p.total, {_AVISO} as aviso,"
-    f" case when p.sin_peso then 'SIN_PESO' else {MOTIVO_SIN_TARIFA} end as motivo"
+    f" case when p.sin_peso then 'SIN_PESO' else {MOTIVO_SIN_TARIFA} end as motivo, {ASIGNABLE} as asignable"
     " from pagina join app.precios_envio p using (envio_id) join app.envios e on e.id = p.envio_id"
     " join app.cuentas c on c.id = p.cuenta_id"
     " left join app.municipios m on m.codigo = e.municipio_codigo"
@@ -65,19 +62,13 @@ _PAGINA = text(
     " left join app.zonas z on z.id = v.zona_id"
     " order by p.fecha_aceptacion, p.envio_id"
 )
-#: Qué resuelve cada motivo y el permiso que pide. Los que no están se resuelven cargando una tarifa.
-_ACCIONES: dict[MotivoPorResolver, tuple[AccionPrecio, str]] = {
-    "ANTERIOR_A_LA_TARIFA": ("ASIGNAR", "precios.resolver"),
-    "SIN_DESTINO": ("ASIGNAR", "precios.resolver"),
-    "SIN_PESO": ("CORREGIR_PESO", "envios.corregir_peso"),
-}
 
 
-def _acciones(motivo: MotivoPorResolver, permisos: Collection[str]) -> list[AccionPrecio]:
-    if motivo not in _ACCIONES:
-        return []
-    accion, permiso = _ACCIONES[motivo]
-    return [accion] if permiso in permisos else []
+def _acciones(fila: RowMapping, permisos: Collection[str]) -> list[AccionPrecio]:
+    """Sin peso, corregirlo; sin tarifa, asignarla si hay una. Lo demás se resuelve cargando una tarifa."""
+    if fila["aviso"] == "SIN_PESO":
+        return ["CORREGIR_PESO"] if "envios.corregir_peso" in permisos else []
+    return ["ASIGNAR"] if fila["asignable"] and "precios.resolver" in permisos else []
 
 
 def listar(
@@ -100,9 +91,7 @@ def listar(
         posicion=posicion,
         limite=limite,
         items=[
-            PrecioPorResolverOut.model_validate(
-                {**f, "acciones_permitidas": _acciones(f["motivo"], permisos)}
-            )
+            PrecioPorResolverOut.model_validate({**f, "acciones_permitidas": _acciones(f, permisos)})
             for f in filas
         ],
     )

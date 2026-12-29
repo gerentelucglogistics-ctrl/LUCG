@@ -100,16 +100,22 @@ _ESCRIBIR = text(
 )
 
 
-def _cambio(fila: Fila, destinos: Sequence[Destino]) -> Cambio:
-    destino = elegir_destino(destinos, fila.municipio, fila.zona, con_precio=fila.total is not None)
+def _cambio(fila: Fila, destinos: Sequence[Destino], general_sin_municipio: bool) -> Cambio:
+    con_precio = general_sin_municipio or fila.total is not None
+    destino = elegir_destino(destinos, fila.municipio, fila.zona, con_precio=con_precio)
     if destino is None:
         return Cambio(fila, None, None)
     return Cambio(fila, destino, calcular(destino.valores, fila.peso, fila.bultos))
 
 
-def calcular_filas(filas: Iterable[Fila], destinos: Sequence[Destino]) -> list[Cambio]:
-    """El precio de cada fila con esos destinos, cambie o no. No escribe."""
-    return [_cambio(f, destinos) for f in filas]
+def calcular_filas(
+    filas: Iterable[Fila], destinos: Sequence[Destino], *, general_sin_municipio: bool = False
+) -> list[Cambio]:
+    """El precio de cada fila con esos destinos, cambie o no. No escribe.
+
+    `general_sin_municipio`: a un envío sin municipio le toca el precio de todos los destinos aunque haya
+    excepciones; lo decide quien asigna la tarifa (D-22)."""
+    return [_cambio(f, destinos, general_sin_municipio) for f in filas]
 
 
 def escribir(

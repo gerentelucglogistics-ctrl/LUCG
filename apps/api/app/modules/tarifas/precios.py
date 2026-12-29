@@ -157,23 +157,29 @@ _LEER = text(
     " from app.envios e join app.precios_envio p on p.envio_id = e.id"
     " join app.cuentas c on c.id = e.cuenta_id where e.id = :e"
 )
-_DESTINOS = (
+#: Una fila por destino de la tarifa `t` con sus valores actuales, para `tarifa_de`: el `select` y sus `join`.
+SELECT_DESTINOS: Final = (
     "select t.id as tarifa_id, r.id as revision_id, v.id, v.municipio_codigo, v.zona_id, v.base,"
     " v.kilos_incluidos, v.kilo_adicional, v.bulto_adicional, v.devolucion"
 )
-_DE_SU_REVISION = (
+DE_SU_REVISION: Final = (
     " join app.tarifa_revisiones r on r.tarifa_id = t.id and r.numero = t.revision_actual"
     " join app.tarifa_valores v on v.revision_id = r.id"
 )
-_TARIFA = text(f"{_DESTINOS} from app.tarifas_cuenta t{_DE_SU_REVISION} where t.id = :t")
-# D-05: la propia vigente ese día y, si no hay, la general; nunca la general para un aliado.
+_TARIFA = text(f"{SELECT_DESTINOS} from app.tarifas_cuenta t{DE_SU_REVISION} where t.id = :t")
+#: Condición SQL sobre `app.tarifas_cuenta t` y `app.cuentas c`: es de la cuenta o, si no es un aliado,
+#: la general (D-05). No mira fechas.
+LE_SIRVE: Final = (
+    f"(t.servicio = '{ULTIMA_MILLA}'"
+    " and (t.cuenta_id = c.id or (t.cuenta_id is null and c.tipo <> 'ALIADO')))"
+)
+# La vigente ese día: primero la propia.
 _TARIFA_DEL_DIA = text(
-    f"{_DESTINOS} from (select x.id, x.revision_actual from app.tarifas_cuenta x"  # noqa: S608 (constantes)
+    f"{SELECT_DESTINOS} from (select t.id, t.revision_actual from app.tarifas_cuenta t"  # noqa: S608 (constantes)
     "   join app.cuentas c on c.id = :c"
-    "   where (x.cuenta_id = c.id or (x.cuenta_id is null and c.tipo <> 'ALIADO')) and x.servicio = :s"
-    "   and x.vigente_desde <= :d and (x.vigente_hasta is null or x.vigente_hasta >= :d)"
-    f"   order by x.cuenta_id is null limit 1) t{_DE_SU_REVISION}"
-).bindparams(s=ULTIMA_MILLA)
+    f"   where {LE_SIRVE} and t.vigente_desde <= :d and (t.vigente_hasta is null or t.vigente_hasta >= :d)"
+    f"   order by t.cuenta_id is null limit 1) t{DE_SU_REVISION}"
+)
 # El historial guarda la fila anterior y la nueva, sin los ids que ya son columnas. `antes` es nulo si el
 # envío estaba en PRECIO_AL_LLEGAR: no había nada decidido. Sin causa no hay entrada.
 _GUARDAR = text(
@@ -200,10 +206,11 @@ _GUARDAR = text(
 def tarifa_del_dia(s: Session, cuenta_id: uuid.UUID, dia: date) -> TarifaLeida | None:
     """La tarifa que le toca a la cuenta ese día de Bogotá (D-05). Quien decide un precio con ella llama antes
     a `compartir`, en su propia sentencia."""
-    return _tarifa(s.execute(_TARIFA_DEL_DIA, {"c": cuenta_id, "d": dia}).mappings().all())
+    return tarifa_de(s.execute(_TARIFA_DEL_DIA, {"c": cuenta_id, "d": dia}).mappings().all())
 
 
-def _tarifa(filas: Sequence[RowMapping]) -> TarifaLeida | None:
+def tarifa_de(filas: Sequence[RowMapping]) -> TarifaLeida | None:
+    """La tarifa de las filas de `SELECT_DESTINOS`; None si no hay ninguna."""
     if not filas:
         return None
     destinos = [
@@ -312,7 +319,7 @@ def _recalcular(s: Session, f: PrecioGuardado, *, causa: Causa, actor_id: uuid.U
         return f.total
     tarifa = None
     if f.tarifa_id is not None:
-        tarifa = _tarifa(s.execute(_TARIFA, {"t": f.tarifa_id}).mappings().all())
+        tarifa = tarifa_de(s.execute(_TARIFA, {"t": f.tarifa_id}).mappings().all())
     precio = _precio(tarifa, f, aceptado=f.fecha_aceptacion, provisional=f.fecha_provisional)
     if (precio.valores_id, precio.total, precio.peso_kg) == (f.valores_id, f.total, f.peso_del_precio):
         return f.total

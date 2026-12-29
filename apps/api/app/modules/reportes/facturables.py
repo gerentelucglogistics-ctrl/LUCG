@@ -81,7 +81,9 @@ _CANDIDATOS = text(
     "   from app.lista_facturable_envios x join app.listas_facturables l on l.id = x.lista_id"
     "   where x.cuenta_id = :cuenta and x.clase = 'DEVUELTO') d on d.envio_id = e.id"
     " where e.cuenta_id = :cuenta"
-    " and (cast(:listado_en as text) is null or cast(:listado_en as text) in (f.periodo, d.periodo)) and ("
+    " and (cast(:listado_en as text) is null or e.id in (select x.envio_id"
+    "   from app.lista_facturable_envios x join app.listas_facturables l on l.id = x.lista_id"
+    "   where l.cuenta_id = :cuenta and l.periodo = :listado_en)) and ("
     "  (f.envio_id is null"
     "    and not (d.envio_id is not null and e.estado_operativo = 'DEVUELTO_REMITENTE')"
     "    and (e.estado_facturacion <> 'NO_FACTURABLE' or ("
@@ -186,8 +188,14 @@ def _devolucion_deshecha(ps: tuple[Paso, ...]) -> Paso | None:
 class _Borrador:
     """Acumula las filas de `panorama`."""
 
-    def __init__(self, confirmados: Mapping[str, int], informados: set[tuple[str, str, str]]) -> None:
+    def __init__(
+        self,
+        confirmados: Mapping[str, int],
+        informados: set[tuple[str, str, str]],
+        facturable_en: Callable[[date], str],
+    ) -> None:
         self.confirmados = confirmados
+        self.facturable_en = facturable_en
         self.informados = informados
         self.envios: list[_Envio] = []
         self.por_revisar: defaultdict[str, list[FilaPorRevisar]] = defaultdict(list)
@@ -218,11 +226,11 @@ class _Borrador:
             self.por_revisar[periodo].append(fila)
         return fila
 
-    def clasificar(self, f: RowMapping, h: Historia, facturable_en: Callable[[date], str]) -> None:
+    def clasificar(self, f: RowMapping, h: Historia) -> None:
         if not h.eventos:
             return
         try:
-            ps = pasos(h, facturable_en)
+            ps = pasos(h, self.facturable_en)
         except HistoriaNoDerivable:
             ultimo = max(h.eventos, key=lambda x: (x.evento.hora_servidor, x.evento.id))
             motivo = CodigoRevision.HISTORIA_NO_LEGIBLE
@@ -245,7 +253,11 @@ class _Borrador:
         facturable = None if listado or cobrada_en else vigente
 
         if cobrado_en := listado or cobrada_en:
-            c = hecho.correccion if listado else None if vigente else _devolucion_deshecha(ps)
+            c = None
+            if listado:
+                c = hecho.correccion
+            elif not vigente:
+                c = _devolucion_deshecha(ps)
             if c:
                 self.corregidos.append(
                     self.revisar(
@@ -319,11 +331,8 @@ def _valor_devuelto(precio: Mapping[str, Any], *, con_entrega: bool) -> dict[str
     }
 
 
-def panorama(s: Session, cuenta_id: uuid.UUID, *, listado_en: str | None = None) -> Panorama:
-    """Todas las filas de la cuenta sin confirmar, ya con su mes destino, más los corregidos después de
-    confirmar. La cuenta debe existir y ser visible. Con `listado_en`, solo se miran los envíos de la lista
-    de ese mes."""
-    cuenta = CuentaReporte.model_validate(dict(s.execute(_CUENTA, {"cuenta": cuenta_id}).mappings().one()))
+def _clasificar(s: Session, cuenta_id: uuid.UUID, *, listado_en: str | None = None) -> _Borrador:
+    """Los candidatos de la cuenta, clasificados. Con `listado_en`, solo los de la lista de ese mes."""
     listas = s.execute(_LISTAS, {"cuenta": cuenta_id}).mappings().all()
     confirmados = {x["periodo"]: x["envios"] for x in listas}
     informados = {(r["envio_id"], r["motivo"], r["evento_id"]) for x in listas for r in x["por_revisar"]}
@@ -338,11 +347,17 @@ def panorama(s: Session, cuenta_id: uuid.UUID, *, listado_en: str | None = None)
             },
         ).mappings()
     }
-    facturable_en = facturable_por_fecha(s, cuenta_id)
-
-    b = _Borrador(confirmados, informados)
+    b = _Borrador(confirmados, informados, facturable_por_fecha(s, cuenta_id))
     for h in leer_historias(s, list(candidatos)):
-        b.clasificar(candidatos[h.envio_id], h, facturable_en)
+        b.clasificar(candidatos[h.envio_id], h)
+    return b
+
+
+def panorama(s: Session, cuenta_id: uuid.UUID) -> Panorama:
+    """Todas las filas de la cuenta sin confirmar, ya con su mes destino, más los corregidos después de
+    confirmar. La cuenta debe existir y ser visible."""
+    cuenta = CuentaReporte.model_validate(dict(s.execute(_CUENTA, {"cuenta": cuenta_id}).mappings().one()))
+    b = _clasificar(s, cuenta_id)
 
     ahora = datetime.now(UTC)
     ids = [e.fila["id"] for e in b.envios]
@@ -396,8 +411,8 @@ def panorama(s: Session, cuenta_id: uuid.UUID, *, listado_en: str | None = None)
     return Panorama(
         cuenta,
         fecha_bogota(ahora),
-        confirmados,
-        facturable_en,
+        b.confirmados,
+        b.facturable_en,
         dict(facturables),
         dict(b.por_revisar),
         dict(devueltos),
@@ -407,8 +422,8 @@ def panorama(s: Session, cuenta_id: uuid.UUID, *, listado_en: str | None = None)
 
 def corregidos_de(s: Session, cuenta_id: uuid.UUID, periodo: str) -> tuple[FilaPorRevisar, ...]:
     """Los `corregidos` de la lista de un mes, sin repasar lo que la cuenta tiene pendiente."""
-    p = panorama(s, cuenta_id, listado_en=periodo)
-    return tuple(f for f in p.corregidos if f.periodo_listado == periodo)
+    b = _clasificar(s, cuenta_id, listado_en=periodo)
+    return tuple(f for f in b.corregidos if f.periodo_listado == periodo)
 
 
 def meses_por_cobrar(p: Panorama) -> list[str]:

@@ -19,7 +19,6 @@ from app.modules.cuentas.errores import CuentaNoEncontrada
 from app.modules.envios.errores import EnvioNoEncontrado
 from app.modules.recepcion.contenido import huella
 from app.modules.tarifas import lotes, precios
-from app.modules.tarifas.calculo import Destino, Valores, calcular, general_de
 from app.modules.tarifas.errores import EfectoCambio, EnvioConPrecio, EnvioNoAsignable, TarifaNoAsignable
 from app.modules.tarifas.esquemas_asignacion import (
     AlcanceEnvioIn,
@@ -28,31 +27,26 @@ from app.modules.tarifas.esquemas_asignacion import (
     EfectoAsignacionOut,
     OpcionTarifaOut,
 )
-from app.modules.tarifas.por_resolver import FILTRO, TARIFA_ASIGNABLE
+from app.modules.tarifas.por_resolver import FILTRO_SIN_TARIFA, TARIFA_ASIGNABLE
 from app.modules.tarifas.vigencia import OBJETO_TARIFA
 
 _CUENTA = text("select 1 from app.cuentas where id = :c")
 _CUENTA_DEL_ENVIO = text("select cuenta_id from app.envios where id = :e")
 _SITUACION = text("select situacion_precio from app.precios_envio where envio_id = :e")
-_DE_SU_REVISION = (
-    " from app.tarifas_cuenta t join app.cuentas c on c.id = :c"
-    " join app.tarifa_revisiones r on r.tarifa_id = t.id and r.numero = t.revision_actual"
-    " join app.tarifa_valores v on v.revision_id = r.id"
+_SUYAS = (
+    f" from app.tarifas_cuenta t join app.cuentas c on c.id = :c{precios.DE_SU_REVISION}"
     f" where {TARIFA_ASIGNABLE}"
 )
 _OPCIONES = text(
     "select t.id, t.cuenta_id is null as general, t.vigente_desde, t.vigente_hasta, v.base"
-    f"{_DE_SU_REVISION} and v.municipio_codigo is null"
+    f"{_SUYAS} and v.municipio_codigo is null"
     " order by t.cuenta_id is null, t.vigente_desde desc"
 )
-_TARIFA = text(
-    "select r.id as revision_id, v.id, v.municipio_codigo, v.zona_id, v.base, v.kilos_incluidos,"
-    f" v.kilo_adicional, v.bulto_adicional, v.devolucion{_DE_SU_REVISION} and t.id = :t"
-)
+_TARIFA = text(f"{precios.SELECT_DESTINOS}{_SUYAS} and t.id = :t")
 # En un lote, uno SIN_DESTINO solo entra con la tarifa que ya tiene anotada: la decidió su fecha (ADR-040 §2 y
 # §6). Con otra, hay que asignársela a él.
 _ENVIOS = text(
-    f"{lotes.SELECT_FILA}{FILTRO} and case when cast(:envio as uuid) is null"
+    f"{lotes.SELECT_FILA}{FILTRO_SIN_TARIFA} and case when cast(:envio as uuid) is null"
     " then coalesce(p.tarifa_id = :tarifa, true) else p.envio_id = :envio end"
     " order by p.envio_id"
 ).bindparams(aviso="SIN_TARIFA")
@@ -89,25 +83,13 @@ def excluir_de(s: Session, alcance: AlcanceIn) -> None:
     precios.excluir(s, _cuenta_de(s, alcance))
 
 
-def _tarifa(
-    s: Session, cuenta_id: uuid.UUID, tarifa_id: uuid.UUID, hoy: date
-) -> tuple[uuid.UUID, list[Destino]]:
-    """La revisión actual y sus destinos, solo si es una de las `opciones` de la cuenta (T-5.1-31)."""
-    filas = s.execute(_TARIFA, {"c": cuenta_id, "t": tarifa_id, "hoy": hoy}).mappings().all()
-    if not filas:
+def _tarifa(s: Session, cuenta_id: uuid.UUID, tarifa_id: uuid.UUID, hoy: date) -> precios.TarifaLeida:
+    """La tarifa con su revisión actual, solo si es una de las `opciones` de la cuenta (T-5.1-31)."""
+    parametros = {"c": cuenta_id, "t": tarifa_id, "hoy": hoy}
+    tarifa = precios.tarifa_de(s.execute(_TARIFA, parametros).mappings().all())
+    if tarifa is None:
         raise TarifaNoAsignable()
-    destinos = [
-        Destino(
-            f["id"],
-            f["municipio_codigo"],
-            f["zona_id"],
-            Valores(
-                f["base"], f["kilos_incluidos"], f["kilo_adicional"], f["bulto_adicional"], f["devolucion"]
-            ),
-        )
-        for f in filas
-    ]
-    return filas[0]["revision_id"], destinos
+    return tarifa
 
 
 def _filas(s: Session, cuenta_id: uuid.UUID, alcance: AlcanceIn, tarifa_id: uuid.UUID) -> list[lotes.Fila]:
@@ -121,26 +103,14 @@ def _filas(s: Session, cuenta_id: uuid.UUID, alcance: AlcanceIn, tarifa_id: uuid
     return filas
 
 
-def _calcular_filas(filas: list[lotes.Fila], destinos: list[Destino]) -> list[lotes.Cambio]:
-    """El precio de cada uno. A un envío sin municipio, el de todos los destinos: asignar la tarifa es
-    justamente decidirlo (D-22)."""
-    general = general_de(destinos)
-    return [
-        c
-        if c.destino
-        else lotes.Cambio(c.fila, general, calcular(general.valores, c.fila.peso, c.fila.bultos))
-        for c in lotes.calcular_filas(filas, destinos)
-    ]
-
-
 def _calcular(s: Session, alcance: AlcanceIn, tarifa_id: uuid.UUID, hoy: date) -> _Calculo:
     cuenta_id = _cuenta_de(s, alcance)
     filas = _filas(s, cuenta_id, alcance, tarifa_id)
-    revision_id, destinos = _tarifa(s, cuenta_id, tarifa_id, hoy)
-    cambios = _calcular_filas(filas, destinos)
-    vista = huella({"revision": revision_id, "envios": [[c.fila.envio_id, c.total] for c in cambios]})
+    tarifa = _tarifa(s, cuenta_id, tarifa_id, hoy)
+    cambios = lotes.calcular_filas(filas, tarifa.destinos, general_sin_municipio=True)
+    vista = huella({"revision": tarifa.revision_id, "envios": [[c.fila.envio_id, c.total] for c in cambios]})
     efecto = EfectoAsignacionOut(envios=len(cambios), total=sum(c.total or 0 for c in cambios), huella=vista)
-    return _Calculo(cuenta_id, revision_id, cambios, efecto)
+    return _Calculo(cuenta_id, tarifa.revision_id, cambios, efecto)
 
 
 def ver_efecto(s: Session, alcance: AlcanceIn, tarifa_id: uuid.UUID, *, hoy: date) -> EfectoAsignacionOut:

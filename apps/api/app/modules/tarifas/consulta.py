@@ -43,7 +43,7 @@ from app.modules.tarifas.esquemas import (
     TarifaDetalleOut,
     TarifaResumenOut,
 )
-from app.modules.tarifas.por_resolver import ASIGNABLE, FILTRO, MOTIVO_SIN_TARIFA, PENDIENTE
+from app.modules.tarifas.por_resolver import ASIGNABLE, FILTRO_SIN_TARIFA, MOTIVO_SIN_TARIFA, PENDIENTE
 from app.modules.tarifas.precios import RENGLON_CONGELA
 from app.modules.tarifas.vigencia import fecha_minima
 
@@ -91,7 +91,7 @@ _HAY_GENERAL = text(
     " and (vigente_hasta is null or vigente_hasta >= :hoy))"
 )
 # Los mismos que cuenta «Precios por resolver» con esa cuenta y ese aviso.
-_SIN_TARIFA = text(f"select count(*){FILTRO}").bindparams(aviso="SIN_TARIFA")
+_SIN_TARIFA = text(f"select count(*){FILTRO_SIN_TARIFA}").bindparams(aviso="SIN_TARIFA")
 _USAN_LA_GENERAL = text(
     "select count(*) from app.cuentas c where c.tipo <> 'ALIADO' and c.estado = 'ACTIVA'"
     " and not exists (select 1 from app.tarifas_cuenta t where t.cuenta_id = c.id"
