@@ -9,3 +9,11 @@
   bloqueadas. Con eso sobraría el `precios.excluir` de la ruta de alta.
 - `tests/liquidacion/test_generacion.py::test_pendientes_sin_repartidores` falla si la base local tiene repartidores activos. Pasa sobre una
   base recién creada.
+
+## Vistos en el plan 05.1-04
+
+- Superficie 6 del UI-SPEC: «Tarifa», en la tarjeta «Precio», lleva enlace al detalle de la tarifa. Esa pantalla llega con el plan 18 y
+  ningún plan nombra el enlace. Propuesta: hacerlo en el plan 20, que amplía `TarjetaPrecio.tsx`, y ahí pasar el `Dato` de `Envio.tsx` a
+  `lib/componentes.tsx` para no repetir su marcado.
+- Plan 17: el texto genérico para códigos desconocidos debe cubrir también `LINEA` (`textosTarifas.ts`); hoy un `concepto` nuevo sin texto
+  lanza un error al pintar la tarjeta.
