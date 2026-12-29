@@ -69,3 +69,12 @@
 - **Plan 11:** medir también la confirmación de un mes grande. Durante el segundo cálculo retiene el candado compartido, y un alta o corrección
   de tarifa puede responder TARIFAS_OCUPADAS.
 - **Plan 16:** probar dos asignaciones a la vez y la confirmación contra un lote del teléfono en orden inverso.
+
+## Vistos en la ola 7 (plan 11)
+
+- **Plan 14:** S-8 quedó síncrono (36.000 envíos en 3,67 s en local).
+- **Plan 25:** probar una corrección grande en dev. Un ambiente 2,7 veces más lento pasaría de 10 s con 36.000 envíos.
+- **Confirmar un mes muy grande:** por extrapolación, sin medir, cerca de 16.000 envíos retendría el candado compartido los 3 s que espera
+  un alta o corrección de tarifa, que respondería TARIFAS_OCUPADAS.
+- **Limpieza no aplicada:** el día que decide la tarifa está en SQL (`_LEER_CON_TARIFA`) y en Python (`_decidir`), porque se lee todo en una
+  sentencia: quien cambie uno cambia el otro. `completar.py` repite la expresión del día de creación (`_CREADO_EL`).

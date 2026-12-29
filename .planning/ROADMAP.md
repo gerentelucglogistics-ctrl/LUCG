@@ -1210,7 +1210,7 @@ Plans:
 - [x] 05.1-13-PLAN.md — (ola 6) confirmar facturables con valores, avisos y cobro único
 
 **Wave 7** *(blocked on Wave 6 completion)*
-- [ ] 05.1-11-PLAN.md — (ola 7) medición de la importación y de una corrección grande; decisión S-8; sola en su ola
+- [x] 05.1-11-PLAN.md — (ola 7) medición de la importación y de una corrección grande; decisión S-8; sola en su ola
 
 **Wave 8** *(blocked on Wave 7 completion)*
 *Orquestador: `gsd-executor` de vuelta en `sonnet` antes de lanzar esta ola.*
