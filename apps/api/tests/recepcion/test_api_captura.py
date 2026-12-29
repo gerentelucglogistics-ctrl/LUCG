@@ -92,7 +92,9 @@ def test_coordinador_captura_201_con_etiquetas(
     r = api.post(URL_CAPTURAS, json=_captura(cuenta_directo), headers=cabeceras())
     assert r.status_code == 201, r.text
     cuerpo = r.json()
-    assert set(cuerpo) == {"id", "guia_lucg", "relacion_id", "estado_operativo", "recibido", "bultos"}
+    # Lo que lleva `precio` lo prueba `test_precio_captura.py`.
+    campos = {"id", "guia_lucg", "relacion_id", "estado_operativo", "recibido", "bultos", "precio"}
+    assert set(cuerpo) == campos
     assert (cuerpo["recibido"], cuerpo["estado_operativo"]) == (True, "RECIBIDO_BODEGA")
     guia = cuerpo["guia_lucg"]
     assert [b["codigo_etiqueta"] for b in cuerpo["bultos"]] == [f"{guia}-01", f"{guia}-02"]
@@ -144,6 +146,26 @@ def test_captura_con_campo_extra_es_422(
 ) -> None:
     r = api.post(URL_CAPTURAS, json=_captura(cuenta_directo, intruso="x"), headers=cabeceras())
     assert r.status_code == 422, r.text
+
+
+def test_captura_con_peso_invalido_es_422_y_no_crea_nada(
+    api: TestClient, sesion_lucg: Session, cabeceras: Cabeceras, cuenta_directo: uuid.UUID
+) -> None:
+    r = api.post(URL_CAPTURAS, json=_captura(cuenta_directo, peso="4.500"), headers=cabeceras())
+    _problema(r, 422, "PESO_INVALIDO")
+    assert "4.500" not in r.text
+    assert _envios(sesion_lucg, cuenta_directo) == 0
+
+
+def test_captura_misma_clave_con_otro_peso_es_conflicto(
+    api: TestClient, sesion_lucg: Session, cabeceras: Cabeceras, cuenta_directo: uuid.UUID
+) -> None:
+    h = cabeceras()
+    primera = api.post(URL_CAPTURAS, json=_captura(cuenta_directo, peso="7,2"), headers=h)
+    assert primera.status_code == 201, primera.text
+    r = api.post(URL_CAPTURAS, json=_captura(cuenta_directo, peso="8"), headers=h)
+    _problema(r, 422, "IDEMPOTENCY_KEY_REUTILIZADA")
+    assert _envios(sesion_lucg, cuenta_directo) == 1
 
 
 def test_captura_cuenta_imile_es_409(api: TestClient, cabeceras: Cabeceras, cuenta_imile: uuid.UUID) -> None:
