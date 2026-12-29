@@ -20,30 +20,32 @@ from sqlalchemy.orm import Session
 
 from app.core.errors import ErrorDominio
 from app.modules.envios.derivacion import EventoAplicable, aplicar_envio, inicial_envio
-from app.modules.envios.estados import ActorTipo, TipoEvento
+from app.modules.envios.esquemas import CLAVE_SERVIDOR
+from app.modules.envios.estados import LLEGADA_CON_HORA_DEL_SERVIDOR, ActorTipo, TipoEvento
 from app.modules.tarifas import precios
 
 #: Envíos por vuelta: lo que una transacción mantiene bloqueado (T-5.1-14).
 LOTE = 200
 
-_SIN_CONFLICTO = "not coalesce(ev.payload -> '_servidor' ? 'conflicto', false)"
+_SIN_CONFLICTO = f"not coalesce(ev.payload -> '{CLAVE_SERVIDOR}' ? 'conflicto', false)"
 _LLEGADA = (
     "from app.eventos ev where ev.envio_id = e.id and ev.tipo in ('IMILE_LLEGADA', 'RECEPCION_ESCANEO')"
     f" and {_SIN_CONFLICTO}"
 )
 # El día de Bogotá del hecho, con las reglas de `registrar_evento`: la hora efectiva sin pasar del día de
-# registro (T-5.1-12) y, en la recepción por escaneo, la del servidor.
+# registro (T-5.1-12) y, en las de `LLEGADA_CON_HORA_DEL_SERVIDOR`, la del servidor.
+_CON_HORA_DEL_SERVIDOR = ", ".join(f"'{t.value}'" for t in sorted(LLEGADA_CON_HORA_DEL_SERVIDOR))
 _DIA = (
-    "(case when ev.tipo = 'RECEPCION_ESCANEO' then ev.hora_servidor"
+    f"(case when ev.tipo in ({_CON_HORA_DEL_SERVIDOR}) then ev.hora_servidor"
     " else least(coalesce(app.hora_efectiva(ev), ev.hora_servidor), ev.hora_servidor) end"
     " at time zone 'America/Bogota')::date"
 )
+# `CONGELADO` va de último: dentro del `or` se evalúa en el orden escrito y casi ningún envío llega ahí.
 _PENDIENTE = (
     f" from app.envios e left join app.precios_envio p on p.envio_id = e.id"
-    f" where (p.envio_id is null or (not p.asignada_a_mano and not {precios.CONGELADO}"
-    "   and (p.fecha_provisional or p.situacion_precio = 'PRECIO_AL_LLEGAR')"
+    f" where (p.envio_id is null or (not p.asignada_a_mano and {precios.ABIERTO}"
     f"  and (exists (select 1 {_LLEGADA}) or (p.situacion_precio = 'PRECIO_AL_LLEGAR'"
-    "     and e.estado_operativo::text = any(:finales)))))"
+    f"     and e.estado_operativo::text = any(:finales))) and not {precios.CONGELADO}))"
 )
 _FINALES = [e.value for e in precios.FINALES_ACEPTADOS]
 # La condición se evalúa con la foto de antes de bloquear: `_LEER_LOTE` la repite después del candado.

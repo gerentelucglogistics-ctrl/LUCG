@@ -67,12 +67,15 @@ def general_de(destinos: Sequence[Destino]) -> Destino:
 
 
 def elegir_destino(
-    destinos: Sequence[Destino], municipio: str | None, zona: uuid.UUID | None
+    destinos: Sequence[Destino], municipio: str | None, zona: uuid.UUID | None, *, con_precio: bool = False
 ) -> Destino | None:
-    """El destino que se le aplica a un envío; None es SIN_DESTINO (D-22)."""
+    """El destino que se le aplica a un envío; None es SIN_DESTINO (D-22).
+
+    `con_precio`: el envío ya lo tenía. Sin municipio conserva el de todos los destinos aunque ahora haya
+    excepciones (ADR-040 §6)."""
     if municipio is None:
         # Con cualquier excepción no se sabe si le tocaba: lo resuelve el coordinador.
-        return general_de(destinos) if len(destinos) == 1 else None
+        return general_de(destinos) if con_precio or len(destinos) == 1 else None
     if zona is not None:
         for d in destinos:
             if d.zona_id == zona:

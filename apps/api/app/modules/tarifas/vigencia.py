@@ -164,7 +164,9 @@ def _guardar_revision(
         ],
     )
     if datos.vigente_desde == hoy:
-        lotes.dar_precio(s, tarifa_id, revision_id=revision_id, destinos=destinos, actor_id=actor_id)
+        lotes.dar_precio(
+            s, tarifa_id, cuenta_id, revision_id=revision_id, destinos=destinos, actor_id=actor_id
+        )
 
 
 def crear(

@@ -15,7 +15,7 @@ from decimal import Decimal
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from app.modules.tarifas.calculo import Desglose, Destino, calcular, elegir_destino, general_de
+from app.modules.tarifas.calculo import Desglose, Destino, calcular, elegir_destino
 from app.modules.tarifas.precios import CONGELADO, Causa
 
 
@@ -53,17 +53,21 @@ SELECT_FILA = (
 )
 # Los que cubre la tarifa `:t`: los de su cuenta o, si es la general, los de toda cuenta que no es aliado y no
 # tenía tarifa propia vigente ese día (D-05). Un congelado no cambia: la base rechazaría el lote entero.
-_SIN_PRECIO = text(
-    SELECT_FILA + " from app.tarifas_cuenta t"  # noqa: S608 (constantes)
+_SIN_PRECIO = (
+    SELECT_FILA + " from app.tarifas_cuenta t"
     " join app.precios_envio p on p.situacion_precio = 'SIN_TARIFA' and p.fecha_aceptacion >= t.vigente_desde"
     "   and (t.vigente_hasta is null or p.fecha_aceptacion <= t.vigente_hasta)"
     " join app.envios e on e.id = p.envio_id"
     " join app.cuentas c on c.id = p.cuenta_id"
     f" where t.id = :t and not {CONGELADO}"
-    " and (p.cuenta_id = t.cuenta_id or (t.cuenta_id is null and c.tipo <> 'ALIADO'"
+)
+# Dos consultas y no un `or`: la de una cuenta entra por `cuenta_id` al índice, con el candado tomado.
+_SIN_PRECIO_PROPIA = text(f"{_SIN_PRECIO} and p.cuenta_id = t.cuenta_id order by p.envio_id")
+_SIN_PRECIO_GENERAL = text(
+    f"{_SIN_PRECIO} and t.cuenta_id is null and c.tipo <> 'ALIADO'"  # noqa: S608 (constantes)
     "   and not exists (select 1 from app.tarifas_cuenta x where x.cuenta_id = p.cuenta_id"
     "     and x.servicio = t.servicio and x.vigente_desde <= p.fecha_aceptacion"
-    "     and (x.vigente_hasta is null or x.vigente_hasta >= p.fecha_aceptacion))))"
+    "     and (x.vigente_hasta is null or x.vigente_hasta >= p.fecha_aceptacion))"
     " order by p.envio_id"
 )
 # Una sentencia para todas las filas; el historial tiene la forma del de `precios.guardar`.
@@ -97,9 +101,7 @@ _ESCRIBIR = text(
 
 
 def _cambio(fila: Fila, destinos: Sequence[Destino]) -> Cambio:
-    destino = elegir_destino(destinos, fila.municipio, fila.zona)
-    if destino is None and fila.total is not None:
-        destino = general_de(destinos)  # una excepción nueva no le quita el precio (ADR-040 §6)
+    destino = elegir_destino(destinos, fila.municipio, fila.zona, con_precio=fila.total is not None)
     if destino is None:
         return Cambio(fila, None, None)
     return Cambio(fila, destino, calcular(destino.valores, fila.peso, fila.bultos))
@@ -149,6 +151,7 @@ def escribir(
 def dar_precio(
     s: Session,
     tarifa_id: uuid.UUID,
+    cuenta_id: uuid.UUID | None,
     *,
     revision_id: uuid.UUID,
     destinos: Sequence[Destino],
@@ -156,6 +159,7 @@ def dar_precio(
 ) -> None:
     """Precio para los envíos SIN_TARIFA aceptados desde que rige la tarifa y que ella cubre (D-12). Los que
     ya tienen precio lo conservan (D-07)."""
-    filas = [Fila(**f) for f in s.execute(_SIN_PRECIO, {"t": tarifa_id}).mappings()]
+    consulta = _SIN_PRECIO_GENERAL if cuenta_id is None else _SIN_PRECIO_PROPIA
+    filas = [Fila(**f) for f in s.execute(consulta, {"t": tarifa_id}).mappings()]
     cambios = calcular_filas(filas, destinos)
     escribir(s, cambios, causa="INICIAL", motivo=None, revision_id=revision_id, actor_id=actor_id)

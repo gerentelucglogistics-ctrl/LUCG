@@ -1168,10 +1168,10 @@ def _bloquear(s: Session, envio_id: uuid.UUID) -> _EnvioBloqueado:
     fila = (
         s.execute(
             text(
-                "select e.cuenta_id, e.monto_recaudo,"
+                "select e.cuenta_id, e.monto_recaudo,"  # noqa: S608 (constantes)
                 " e.estado_recaudo::text as estado_recaudo, e.estado_facturacion::text as estado_facturacion,"
                 " e.marcas, e.zona_id,"
-                " coalesce((select p.situacion_precio = 'PRECIO_AL_LLEGAR' or p.fecha_provisional"
+                f" coalesce((select {precios.ABIERTO}"
                 "   from app.precios_envio p where p.envio_id = e.id), false) as precio_abierto,"
                 " exists (select 1 from app.eventos v where v.envio_id = e.id) as tiene_eventos"
                 " from app.envios e where e.id = :id for update of e"

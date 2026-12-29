@@ -27,7 +27,7 @@ from sqlalchemy.orm import Session
 
 from app.modules.cuentas.errores import CuentaNoEncontrada
 from app.modules.envios.estados import TERMINALES, EstadoOperativo
-from app.modules.tarifas.calculo import Destino, Valores, calcular, elegir_destino, general_de
+from app.modules.tarifas.calculo import Destino, Valores, calcular, elegir_destino
 from app.modules.tarifas.errores import TarifasOcupadas
 
 #: El único servicio del catálogo (D-04).
@@ -48,6 +48,8 @@ CONGELADO: Final = (
     "exists (select 1 from app.lista_facturable_envios l where l.envio_id = e.id and (l.cobrado"
     " or (l.clase = 'DEVUELTO' and e.estado_operativo = 'DEVUELTO_REMITENTE')))"
 )
+#: Condición SQL sobre `app.precios_envio p`: el precio espera una fecha. Son los casos que admite `aceptar`.
+ABIERTO: Final = "(p.situacion_precio = 'PRECIO_AL_LLEGAR' or p.fecha_provisional)"
 ESPERA_MAXIMA_S = 3.0
 _PAUSA_S = 0.1
 
@@ -85,20 +87,16 @@ class TarifaLeida:
 
 
 @dataclass(frozen=True)
-class DatosPrecio:
-    """Lo que el precio toma del envío."""
+class PrecioGuardado:
+    """El envío con lo que decide si su precio cambia."""
 
+    # Lo que el precio toma del envío.
     municipio: str | None
     zona: uuid.UUID | None
     peso: Decimal | None
     bultos: int
     creado_el: date
-
-
-@dataclass(frozen=True)
-class PrecioGuardado(DatosPrecio):
-    """El envío con lo que decide si su precio cambia."""
-
+    # Lo que tiene guardado.
     envio_id: uuid.UUID
     cuenta_id: uuid.UUID
     de_aliado: bool
@@ -219,26 +217,17 @@ def _tarifa(filas: Sequence[RowMapping]) -> TarifaLeida | None:
     return TarifaLeida(filas[0]["tarifa_id"], filas[0]["revision_id"], destinos)
 
 
-def _precio(
-    tarifa: TarifaLeida | None,
-    d: DatosPrecio,
-    *,
-    aceptado: date,
-    provisional: bool,
-    previo: PrecioGuardado | None = None,
-) -> Precio:
-    """El precio con esa tarifa. Con `previo`, un precio que ya dio la misma tarifa a un envío sin municipio
-    conserva el de todos los destinos aunque ahora haya excepciones (ADR-040 §6)."""
-    precio = Precio("SIN_TARIFA", aceptado, provisional, d.bultos, d.peso)
+def _precio(tarifa: TarifaLeida | None, f: PrecioGuardado, *, aceptado: date, provisional: bool) -> Precio:
+    """El precio del envío con esa tarifa."""
+    precio = Precio("SIN_TARIFA", aceptado, provisional, f.bultos, f.peso)
     if tarifa is None:
         return precio
     precio = replace(precio, tarifa_id=tarifa.id, revision_id=tarifa.revision_id)
-    destino = elegir_destino(tarifa.destinos, d.municipio, d.zona)
-    if destino is None and previo and previo.total is not None and previo.tarifa_id == tarifa.id:
-        destino = general_de(tarifa.destinos)
+    con_precio = f.total is not None and f.tarifa_id == tarifa.id
+    destino = elegir_destino(tarifa.destinos, f.municipio, f.zona, con_precio=con_precio)
     if destino is None:  # D-22: queda anotada la tarifa que asignará el coordinador
         return replace(precio, motivo="SIN_DESTINO")
-    desglose = calcular(destino.valores, d.peso, d.bultos)
+    desglose = calcular(destino.valores, f.peso, f.bultos)
     return replace(
         precio,
         situacion_precio="CON_PRECIO",
@@ -307,7 +296,7 @@ def aceptar(
     else:
         return False
     tarifa = tarifa_del_dia(s, f.cuenta_id, aceptado)
-    precio = _precio(tarifa, f, aceptado=aceptado, provisional=provisional, previo=f)
+    precio = _precio(tarifa, f, aceptado=aceptado, provisional=provisional)
     guardar(s, f.envio_id, precio, causa=causa, actor_id=actor_id)
     return True
 
@@ -318,7 +307,7 @@ def _recalcular(s: Session, f: PrecioGuardado, *, causa: Causa, actor_id: uuid.U
     if f.tarifa_id is None or f.fecha_aceptacion is None or f.congelado:
         return
     tarifa = _tarifa(s.execute(_TARIFA, {"t": f.tarifa_id}).mappings().all())
-    precio = _precio(tarifa, f, aceptado=f.fecha_aceptacion, provisional=f.fecha_provisional, previo=f)
+    precio = _precio(tarifa, f, aceptado=f.fecha_aceptacion, provisional=f.fecha_provisional)
     if (precio.valores_id, precio.total) == (f.valores_id, f.total):
         return
     precio = replace(precio, asignada_a_mano=f.asignada_a_mano)
