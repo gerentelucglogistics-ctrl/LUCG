@@ -152,6 +152,7 @@ describe("rechazos de la API", () => {
     ["LISTA_CAMBIO", "La lista cambió mientras la revisabas y no se confirmó. Revisa las cifras nuevas y confirma otra vez."],
     ["LISTA_BLOQUEADA", "Resuelve los bloqueos de la verificación para poder confirmar la lista."],
     ["LISTA_SIN_FACTURABLES", "No hay envíos facturables para confirmar en este mes."],
+    ["LISTA_SIN_VALORES", "Esta lista se confirmó sin valores."],
     ["INTEGRIDAD_REPORTE", "El documento no coincide con su huella. Avisa a soporte."],
     ["CUENTA_NO_ENCONTRADA", "No encontramos esa cuenta."],
     ["EXPORTACION_DEMASIADO_GRANDE", "El mes tiene demasiadas filas para un solo archivo. Avisa a soporte."],

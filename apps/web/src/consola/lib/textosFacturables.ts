@@ -154,6 +154,7 @@ const TEXTO_ERROR: Record<string, string> = {
   LISTA_CAMBIO: "La lista cambió mientras la revisabas y no se confirmó. Revisa las cifras nuevas y confirma otra vez.",
   LISTA_BLOQUEADA: RESUELVE_BLOQUEOS,
   LISTA_SIN_FACTURABLES: SIN_FACTURABLES,
+  LISTA_SIN_VALORES: "Esta lista se confirmó sin valores.",
   INTEGRIDAD_REPORTE: HUELLA_NO_COINCIDE,
   CUENTA_NO_ENCONTRADA: "No encontramos esa cuenta.",
   EXPORTACION_DEMASIADO_GRANDE: "El mes tiene demasiadas filas para un solo archivo. Avisa a soporte.",
