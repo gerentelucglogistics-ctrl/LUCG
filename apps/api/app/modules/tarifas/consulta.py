@@ -4,39 +4,109 @@ El día es el de Bogotá y lo entrega quien llama.
 """
 
 import uuid
+from collections.abc import Sequence
 from datetime import date
 from typing import Any
 
 from sqlalchemy import RowMapping, text
 from sqlalchemy.orm import Session
 
+from app.core.auth import Principal
+from app.core.permisos import permisos_de
 from app.modules.cuentas.errores import CuentaNoEncontrada
 from app.modules.tarifas.calculo import lineas
 from app.modules.tarifas.errores import TarifaCuentaNoEncontrada
 from app.modules.tarifas.esquemas import (
+    AccionTarifa,
+    CambioDestinoOut,
+    CambioFechaOut,
+    CambioValorOut,
+    CampoTarifa,
     DestinoPrecioOut,
+    DestinoTarifaOut,
     EstadoTarifa,
-    ExcepcionTarifaOut,
     LineaPrecioOut,
+    PanelTarifasOut,
     PrecioEnvioOut,
+    RevisionTarifaOut,
+    SituacionTarifa,
     TarifaCuentaOut,
     TarifaDelPrecioOut,
-    ValoresTarifaOut,
+    TarifaDetalleOut,
+    TarifaResumenOut,
 )
+from app.modules.tarifas.vigencia import fecha_minima
 
-_EXISTE_CUENTA = text("select 1 from app.cuentas where id = :c")
-_COLUMNAS = "select id, cuenta_id, servicio, vigente_desde, vigente_hasta, revision_actual"
-_UNA = text(_COLUMNAS + " from app.tarifas_cuenta where id = :id")
-_DE_LA_CUENTA = text(_COLUMNAS + " from app.tarifas_cuenta where cuenta_id = :c order by vigente_desde desc")
-#: Los de la revisión actual; primero el de todos los destinos.
-_VALORES = text(
-    "select r.tarifa_id, v.municipio_codigo, v.zona_id, v.base, v.kilos_incluidos, v.kilo_adicional,"
-    " v.bulto_adicional, v.devolucion"
+_CUENTA = text("select tipo::text from app.cuentas where id = :c")
+_UNA = text(
+    "select t.id, t.cuenta_id, c.nombre as cuenta_nombre, t.servicio, s.nombre as servicio_nombre,"
+    " t.vigente_desde, t.vigente_hasta, t.revision_actual"
+    " from app.tarifas_cuenta t join app.servicios s on s.codigo = t.servicio"
+    " left join app.cuentas c on c.id = t.cuenta_id where t.id = :t"
+)
+_HISTORIAL = text(
+    "select t.id, t.vigente_desde, t.vigente_hasta, v.base,"
+    " (select count(*) from app.tarifa_valores x where x.revision_id = r.id"
+    "   and x.municipio_codigo is not null) as excepciones,"
+    " (select max(x.creado_en) from app.tarifa_revisiones x where x.tarifa_id = t.id"
+    "   and x.tipo = 'CORREGIDA') as corregida_en"
     " from app.tarifas_cuenta t"
     " join app.tarifa_revisiones r on r.tarifa_id = t.id and r.numero = t.revision_actual"
-    " join app.tarifa_valores v on v.revision_id = r.id"
-    " where t.id = any(cast(:ids as uuid[]))"
-    " order by v.municipio_codigo nulls first, v.zona_id nulls first"
+    " join app.tarifa_valores v on v.revision_id = r.id and v.municipio_codigo is null"
+    " where t.cuenta_id is not distinct from cast(:c as uuid) order by t.vigente_desde desc"
+)
+#: Los de todas las revisiones; en cada una, primero el de todos los destinos.
+_VALORES = text(
+    "select r.numero, v.municipio_codigo, m.nombre as municipio, v.zona_id, z.nombre as zona, v.base,"
+    " v.kilos_incluidos, v.kilo_adicional, v.bulto_adicional, v.devolucion"
+    " from app.tarifa_revisiones r join app.tarifa_valores v on v.revision_id = r.id"
+    " left join app.municipios m on m.codigo = v.municipio_codigo"
+    " left join app.zonas z on z.id = v.zona_id"
+    " where r.tarifa_id = :t and (cast(:n as int) is null or r.numero = :n)"
+    " order by r.numero, m.nombre nulls first, z.nombre nulls first"
+)
+_REVISIONES = text(
+    "select r.numero, r.tipo, u.nombre as autor, r.creado_en, r.motivo, r.envios_cambiados"
+    " from app.tarifa_revisiones r join app.usuarios u on u.id = r.creado_por"
+    " where r.tarifa_id = :t order by r.numero"
+)
+# La revisión no guarda la fecha: el movimiento de una programada está en la auditoría de su edición.
+_FECHAS = text(
+    "select cast(valor_nuevo ->> 'revision' as int) as numero, valor_anterior ->> 'vigente_desde' as antes,"
+    " valor_nuevo ->> 'vigente_desde' as despues"
+    " from app.auditoria where accion = 'TARIFA_EDITADA' and objeto_id = :t"
+)
+_HAY_GENERAL = text(
+    "select exists (select 1 from app.tarifas_cuenta where cuenta_id is null and vigente_desde <= :hoy"
+    " and (vigente_hasta is null or vigente_hasta >= :hoy))"
+)
+# Sin los anulados ni los que ya no pueden cambiar de precio (ADR-040 §7): no hay nada que resolver en ellos.
+_SIN_TARIFA = text(
+    "select count(*) from app.precios_envio p join app.envios e on e.id = p.envio_id"
+    " where p.cuenta_id = :c and p.situacion_precio = 'SIN_TARIFA' and e.estado_operativo <> 'ANULADO'"
+    " and not exists (select 1 from app.lista_facturable_envios l where l.envio_id = p.envio_id"
+    "   and (l.cobrado or (l.clase = 'DEVUELTO' and e.estado_operativo = 'DEVUELTO_REMITENTE')))"
+)
+_USAN_LA_GENERAL = text(
+    "select count(*) from app.cuentas c where c.tipo <> 'ALIADO' and c.estado = 'ACTIVA'"
+    " and not exists (select 1 from app.tarifas_cuenta t where t.cuenta_id = c.id"
+    "   and t.vigente_desde <= :hoy and (t.vigente_hasta is null or t.vigente_hasta >= :hoy))"
+)
+_DESTINOS = text(
+    "select m.codigo as municipio_codigo, m.nombre as municipio, z.id as zona_id, z.nombre as zona"
+    " from app.municipios m cross join lateral ("
+    "   select null::uuid as id, null::text as nombre"
+    "   union all select x.id, x.nombre from app.zonas x where x.municipio_codigo = m.codigo and x.activo"
+    "     and (select count(*) from app.zonas y where y.municipio_codigo = m.codigo and y.activo) > 1) z"
+    " where m.activo order by m.nombre, z.nombre nulls first"
+)
+#: Código de cada valor y su columna, en el orden de la tabla de valores.
+_CAMPOS: tuple[tuple[CampoTarifa, str], ...] = (
+    ("BASE", "base"),
+    ("KILOS_INCLUIDOS", "kilos_incluidos"),
+    ("KILO_ADICIONAL", "kilo_adicional"),
+    ("BULTO_ADICIONAL", "bulto_adicional"),
+    ("DEVOLUCION", "devolucion"),
 )
 
 
@@ -48,38 +118,136 @@ def _estado(f: RowMapping, hoy: date) -> EstadoTarifa:
     return "VIGENTE"
 
 
-def _salidas(s: Session, filas: list[RowMapping], hoy: date) -> list[TarifaCuentaOut]:
-    valores: dict[uuid.UUID, list[dict[str, Any]]] = {f["id"]: [] for f in filas}
-    for v in s.execute(_VALORES, {"ids": list(valores)}).mappings():
-        valores[v["tarifa_id"]].append(dict(v))
-    salidas = []
-    for f in filas:
-        general, *excepciones = valores[f["id"]]
-        salidas.append(
-            TarifaCuentaOut(
-                **f,
-                estado=_estado(f, hoy),
-                valores=ValoresTarifaOut.model_validate(general),
-                excepciones=[ExcepcionTarifaOut.model_validate(e) for e in excepciones],
-            )
-        )
-    return salidas
+def _leer(s: Session, tarifa_id: uuid.UUID, hoy: date) -> dict[str, Any]:
+    """La tarifa con los valores de su revisión actual."""
+    fila = s.execute(_UNA, {"t": tarifa_id}).mappings().one_or_none()
+    if fila is None:  # no existe o la RLS no la deja ver
+        raise TarifaCuentaNoEncontrada()
+    general, *excepciones = s.execute(_VALORES, {"t": tarifa_id, "n": fila["revision_actual"]}).mappings()
+    return dict(fila) | {
+        "estado": _estado(fila, hoy),
+        "valores": dict(general),
+        "excepciones": [dict(e) for e in excepciones],
+    }
 
 
 def obtener(s: Session, tarifa_id: uuid.UUID, *, hoy: date) -> TarifaCuentaOut:
-    fila = s.execute(_UNA, {"id": tarifa_id}).mappings().one_or_none()
-    if fila is None:  # no existe o la RLS no la deja ver
-        raise TarifaCuentaNoEncontrada()
-    return _salidas(s, [fila], hoy)[0]
+    return TarifaCuentaOut.model_validate(_leer(s, tarifa_id, hoy))
 
 
-def listar(s: Session, cuenta_id: uuid.UUID, *, hoy: date) -> list[TarifaCuentaOut]:
-    """Tarifas de la cuenta, la más reciente primero."""
-    if s.execute(_EXISTE_CUENTA, {"c": cuenta_id}).first() is None:
-        raise CuentaNoEncontrada()
-    filas = list(s.execute(_DE_LA_CUENTA, {"c": cuenta_id}).mappings())
-    return _salidas(s, filas, hoy)
+# --- panel de una cuenta o de la general --------------------------------------------------------------
 
+
+def _situacion(s: Session, tipo: str | None, con_tarifa: bool, hoy: date) -> SituacionTarifa:
+    """`tipo` nulo es la general. Un aliado nunca usa la general (D-05)."""
+    if con_tarifa:
+        return "CON_TARIFA"
+    if tipo == "ALIADO":
+        return "ALIADO_SIN_TARIFA"
+    if tipo is not None and s.execute(_HAY_GENERAL, {"hoy": hoy}).scalar_one():
+        return "USA_GENERAL"
+    return "SIN_GENERAL"
+
+
+def panel(s: Session, cuenta_id: uuid.UUID | None, *, hoy: date) -> PanelTarifasOut:
+    """Situación, tarifa vigente e historial de la cuenta o, con `cuenta_id` nulo, de la general."""
+    tipo: str | None = None
+    if cuenta_id is not None:
+        tipo = s.execute(_CUENTA, {"c": cuenta_id}).scalar_one_or_none()
+        if tipo is None:
+            raise CuentaNoEncontrada()
+    historial = [
+        TarifaResumenOut(**f, estado=_estado(f, hoy))
+        for f in s.execute(_HISTORIAL, {"c": cuenta_id}).mappings()
+    ]
+    vigente = next((t.id for t in historial if t.estado == "VIGENTE"), None)
+    es_general = cuenta_id is None
+    return PanelTarifasOut(
+        situacion=_situacion(s, tipo, vigente is not None, hoy),
+        envios_sin_tarifa=None if es_general else s.execute(_SIN_TARIFA, {"c": cuenta_id}).scalar_one(),
+        cuentas_que_la_usan=s.execute(_USAN_LA_GENERAL, {"hoy": hoy}).scalar_one() if es_general else None,
+        fecha_minima=fecha_minima(s, cuenta_id, hoy=hoy),
+        vigente=obtener(s, vigente, hoy=hoy) if vigente else None,
+        historial=historial,
+    )
+
+
+# --- detalle con sus revisiones -------------------------------------------------------------------------
+
+
+def _valores_cambiados(previo: RowMapping | None, nuevo: RowMapping | None) -> list[CambioValorOut]:
+    """Los valores distintos; todos si el destino es nuevo o se quitó."""
+    todos = previo is None or nuevo is None
+    pares = [(campo, previo and previo[col], nuevo and nuevo[col]) for campo, col in _CAMPOS]
+    return [CambioValorOut(campo=c, antes=a, despues=d) for c, a, d in pares if todos or a != d]
+
+
+def _comparar(antes: Sequence[RowMapping], despues: Sequence[RowMapping]) -> list[CambioDestinoOut]:
+    """Lo que cambió entre los valores de dos revisiones: todos los destinos y después por nombre."""
+    previos, nuevos = (
+        {(f["municipio_codigo"], f["zona_id"]): f for f in filas} for filas in (antes, despues)
+    )
+    cambios: list[CambioDestinoOut] = []
+    for destino, fila in (previos | nuevos).items():
+        previo, nuevo = previos.get(destino), nuevos.get(destino)
+        if valores := _valores_cambiados(previo, nuevo):
+            cambios.append(
+                CambioDestinoOut(
+                    municipio=fila["municipio"],
+                    zona=fila["zona"],
+                    tipo="NUEVO" if previo is None else "QUITADO" if nuevo is None else "CAMBIADO",
+                    valores=valores,
+                )
+            )
+    return sorted(cambios, key=lambda c: (c.municipio or "", c.zona or ""))
+
+
+def _revisiones(s: Session, tarifa_id: uuid.UUID) -> list[RevisionTarifaOut]:
+    filas = s.execute(_REVISIONES, {"t": tarifa_id}).mappings().all()
+    valores: dict[int, list[RowMapping]] = {f["numero"]: [] for f in filas}
+    for v in s.execute(_VALORES, {"t": tarifa_id, "n": None}).mappings():
+        valores[v["numero"]].append(v)
+    fechas: dict[int, CambioFechaOut] = {}
+    if any(f["tipo"] == "EDITADA" for f in filas):
+        fechas = {
+            f["numero"]: CambioFechaOut(antes=f["antes"], despues=f["despues"])
+            for f in s.execute(_FECHAS, {"t": tarifa_id}).mappings()
+            if f["antes"] != f["despues"]
+        }
+    salidas = []
+    previos: list[RowMapping] | None = None
+    for f in filas:
+        actuales = valores[f["numero"]]
+        cambios = [] if previos is None else _comparar(previos, actuales)
+        salidas.append(RevisionTarifaOut(**f, vigente_desde=fechas.get(f["numero"]), cambios=cambios))
+        previos = actuales
+    return salidas[::-1]
+
+
+def detalle(s: Session, tarifa_id: uuid.UUID, principal: Principal, *, hoy: date) -> TarifaDetalleOut:
+    """La tarifa con lo que esta persona puede hacer con ella y todos sus cambios."""
+    tarifa = _leer(s, tarifa_id, hoy)
+    programada = tarifa["estado"] == "PROGRAMADA"
+    acciones: list[AccionTarifa] = []
+    if "tarifas.editar" in permisos_de(principal.roles):
+        acciones = ["EDITAR" if programada else "CORREGIR"]
+    minima = fecha_minima(s, tarifa["cuenta_id"], hoy=hoy, excluir_tarifa=tarifa_id) if programada else None
+    return TarifaDetalleOut.model_validate(
+        tarifa
+        | {
+            "acciones_permitidas": acciones,
+            "fecha_minima": minima,
+            "revisiones": _revisiones(s, tarifa_id),
+        }
+    )
+
+
+def destinos(s: Session) -> list[DestinoTarifaOut]:
+    """Cada municipio activo y, solo si tiene varias zonas activas, sus zonas (D-03)."""
+    return [DestinoTarifaOut.model_validate(dict(f)) for f in s.execute(_DESTINOS).mappings()]
+
+
+# --- precio de un envío -----------------------------------------------------------------------------------
 
 _PRECIO = text(
     "select p.situacion_precio, p.motivo, p.total, p.base, p.kilos_incluidos, p.kilo_adicional,"

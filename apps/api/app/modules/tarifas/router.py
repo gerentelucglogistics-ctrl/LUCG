@@ -2,18 +2,27 @@
 escribir."""
 
 import uuid
+from collections.abc import Callable, Mapping
 from datetime import UTC, date, datetime
 from typing import Annotated
 
 from fastapi import APIRouter, Depends
+from sqlalchemy.orm import Session
 
 from app.core.auth import Principal, requiere_permiso
 from app.core.db import SesionDep
 from app.core.idempotency import ClaveIdempotencia, idempotente_sin_datos
 from app.modules.envios.plazos import BOGOTA
 from app.modules.tarifas import consulta, precios, vigencia
-from app.modules.tarifas.esquemas import TarifaCuentaIn, TarifaCuentaOut
+from app.modules.tarifas.esquemas import (
+    DestinoTarifaOut,
+    PanelTarifasOut,
+    TarifaCuentaIn,
+    TarifaCuentaOut,
+    TarifaDetalleOut,
+)
 
+PrincipalVeDep = Annotated[Principal, Depends(requiere_permiso("tarifas.ver"))]
 PrincipalEditaDep = Annotated[Principal, Depends(requiere_permiso("tarifas.editar"))]
 
 router = APIRouter(tags=["tarifas"], dependencies=[Depends(requiere_permiso("tarifas.ver"))])
@@ -28,10 +37,49 @@ def _hoy() -> date:
     return hora_actual().astimezone(BOGOTA).date()
 
 
-@router.get("/cuentas/{cuenta_id}/tarifas", response_model=list[TarifaCuentaOut])
-def listar_tarifas(cuenta_id: uuid.UUID, s: SesionDep) -> list[TarifaCuentaOut]:
-    """Tarifas de la cuenta con su estado (VIGENTE, PROGRAMADA o CERRADA), la más reciente primero."""
-    return consulta.listar(s, cuenta_id, hoy=_hoy())
+def _escribir(
+    p: Principal,
+    s: Session,
+    clave: str,
+    destino: Mapping[str, str | None],
+    datos: TarifaCuentaIn,
+    ejecutar: Callable[[], uuid.UUID],
+) -> TarifaCuentaOut:
+    """Alta o edición idempotente. Quien llama ya tomó el candado exclusivo, antes de buscar la clave: un
+    reenvío simultáneo espera ahí y ya encuentra lo que escribió el primero."""
+
+    def _obtener(tarifa_id: uuid.UUID) -> TarifaCuentaOut:
+        return consulta.obtener(s, tarifa_id, hoy=_hoy())
+
+    tarifa, _ = idempotente_sin_datos(
+        s,
+        ambito=f"tarifas:{p.org_id or 'lucg'}",
+        clave=clave,
+        cuerpo={**destino, **datos.model_dump(mode="json")},
+        ejecutar=lambda: _obtener(ejecutar()),
+        releer=_obtener,
+    )
+    return tarifa
+
+
+def _crear(
+    p: Principal, s: Session, clave: str, cuenta_id: uuid.UUID | None, datos: TarifaCuentaIn
+) -> TarifaCuentaOut:
+    precios.excluir(s, cuenta_id)
+    return _escribir(
+        p,
+        s,
+        clave,
+        {"cuenta_id": str(cuenta_id) if cuenta_id else None},
+        datos,
+        lambda: vigencia.crear(s, cuenta_id, datos, hoy=_hoy(), actor_id=uuid.UUID(p.user_id)),
+    )
+
+
+@router.get("/cuentas/{cuenta_id}/tarifas", response_model=PanelTarifasOut)
+def tarifas_de_la_cuenta(cuenta_id: uuid.UUID, s: SesionDep) -> PanelTarifasOut:
+    """Qué se le cobra hoy a la cuenta, desde cuándo puede empezar otra tarifa y su historial."""
+    return consulta.panel(s, cuenta_id, hoy=_hoy())
 
 
 @router.post("/cuentas/{cuenta_id}/tarifas", response_model=TarifaCuentaOut, status_code=201)
@@ -39,23 +87,47 @@ def crear_tarifa_cuenta(
     cuenta_id: uuid.UUID, datos: TarifaCuentaIn, p: PrincipalEditaDep, s: SesionDep, clave: ClaveIdempotencia
 ) -> TarifaCuentaOut:
     """Tarifa nueva de la cuenta: la primera desde hoy y las siguientes desde mañana (D-08)."""
-    # Antes de buscar la clave: un reenvío simultáneo espera aquí y ya encuentra la tarifa del primero.
-    precios.excluir(s, cuenta_id)
-    tarifa, _ = idempotente_sin_datos(
+    return _crear(p, s, clave, cuenta_id, datos)
+
+
+# `general` y `destinos` se declaran antes de cualquier ruta con `{tarifa_id}`.
+@router.get("/tarifas/general", response_model=PanelTarifasOut)
+def tarifa_general(s: SesionDep) -> PanelTarifasOut:
+    """La tarifa de las cuentas que no son aliados y no tienen la suya (D-05)."""
+    return consulta.panel(s, None, hoy=_hoy())
+
+
+@router.post("/tarifas/general", response_model=TarifaCuentaOut, status_code=201)
+def crear_tarifa_general(
+    datos: TarifaCuentaIn, p: PrincipalEditaDep, s: SesionDep, clave: ClaveIdempotencia
+) -> TarifaCuentaOut:
+    """Tarifa general nueva, con la misma regla de fechas que la de una cuenta."""
+    return _crear(p, s, clave, None, datos)
+
+
+@router.get("/tarifas/destinos", response_model=list[DestinoTarifaOut])
+def destinos_de_tarifa(s: SesionDep) -> list[DestinoTarifaOut]:
+    """Destinos que pueden tener excepción: cada municipio y las zonas del que tenga varias (D-03)."""
+    return consulta.destinos(s)
+
+
+@router.get("/tarifas/{tarifa_id}", response_model=TarifaDetalleOut)
+def obtener_tarifa(tarifa_id: uuid.UUID, p: PrincipalVeDep, s: SesionDep) -> TarifaDetalleOut:
+    """Una tarifa con sus cambios y lo que esta persona puede hacer con ella."""
+    return consulta.detalle(s, tarifa_id, p, hoy=_hoy())
+
+
+@router.patch("/tarifas/{tarifa_id}", response_model=TarifaCuentaOut)
+def editar_tarifa_programada(
+    tarifa_id: uuid.UUID, datos: TarifaCuentaIn, p: PrincipalEditaDep, s: SesionDep, clave: ClaveIdempotencia
+) -> TarifaCuentaOut:
+    """Reemplaza la fecha, los valores y las excepciones de una tarifa que aún no empieza; si no, 409."""
+    vigencia.excluir_de(s, tarifa_id)
+    return _escribir(
+        p,
         s,
-        ambito=f"tarifas:{p.org_id or 'lucg'}",
-        clave=clave,
-        cuerpo={"cuenta_id": str(cuenta_id), **datos.model_dump(mode="json")},
-        ejecutar=lambda: consulta.obtener(
-            s,
-            vigencia.crear(s, cuenta_id, datos, hoy=_hoy(), actor_id=uuid.UUID(p.user_id)),
-            hoy=_hoy(),
-        ),
-        releer=lambda tarifa_id: consulta.obtener(s, tarifa_id, hoy=_hoy()),
+        clave,
+        {"tarifa_id": str(tarifa_id)},
+        datos,
+        lambda: vigencia.editar_programada(s, tarifa_id, datos, hoy=_hoy(), actor_id=uuid.UUID(p.user_id)),
     )
-    return tarifa
-
-
-@router.get("/tarifas/{tarifa_id}", response_model=TarifaCuentaOut)
-def obtener_tarifa(tarifa_id: uuid.UUID, s: SesionDep) -> TarifaCuentaOut:
-    return consulta.obtener(s, tarifa_id, hoy=_hoy())

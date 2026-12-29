@@ -5,7 +5,7 @@ antes de impuestos (D-17).
 """
 
 import uuid
-from datetime import date
+from datetime import date, datetime
 from typing import Annotated, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -22,6 +22,12 @@ _Kilos = Annotated[int, Field(strict=True, ge=0, le=1_000)]
 EstadoTarifa = Literal["VIGENTE", "PROGRAMADA", "CERRADA"]
 #: Por qué la fecha mínima es esa: nada rige ni está programado, hay una vigente o hay una programada.
 RazonFechaMinima = Literal["PRIMERA", "SIGUIENTE", "CON_PROGRAMADA"]
+#: Con qué se cobra hoy (D-05): su tarifa, la general, o nada, según sea aliado o no. El panel de la general
+#: solo usa CON_TARIFA y SIN_GENERAL.
+SituacionTarifa = Literal["CON_TARIFA", "ALIADO_SIN_TARIFA", "USA_GENERAL", "SIN_GENERAL"]
+AccionTarifa = Literal["EDITAR", "CORREGIR"]
+TipoRevision = Literal["CREADA", "EDITADA", "CORREGIDA"]
+CampoTarifa = Literal["BASE", "KILOS_INCLUIDOS", "KILO_ADICIONAL", "BULTO_ADICIONAL", "DEVOLUCION"]
 
 
 class ValoresTarifaIn(BaseModel):
@@ -80,7 +86,9 @@ class ValoresTarifaOut(BaseModel):
 
 class ExcepcionTarifaOut(ValoresTarifaOut):
     municipio_codigo: str
+    municipio: str
     zona_id: uuid.UUID | None
+    zona: str | None
 
 
 class FechaMinimaOut(BaseModel):
@@ -97,12 +105,98 @@ class TarifaCuentaOut(BaseModel):
     #: Nulo en la tarifa general.
     cuenta_id: uuid.UUID | None
     servicio: str
+    servicio_nombre: str
     vigente_desde: date
     vigente_hasta: date | None
     estado: EstadoTarifa
     revision_actual: int
     valores: ValoresTarifaOut
+    #: Por nombre del destino.
     excepciones: list[ExcepcionTarifaOut]
+
+
+class TarifaResumenOut(BaseModel):
+    """Una tarifa del historial."""
+
+    id: uuid.UUID
+    vigente_desde: date
+    vigente_hasta: date | None
+    estado: EstadoTarifa
+    #: El precio de todos los destinos.
+    base: int
+    excepciones: int
+    #: La última corrección; nulo si nunca se corrigió.
+    corregida_en: datetime | None
+
+
+class PanelTarifasOut(BaseModel):
+    """Lo que se le cobra a una cuenta, o la tarifa general, y desde cuándo (D-05, D-08)."""
+
+    situacion: SituacionTarifa
+    #: Envíos de la cuenta que siguen sin tarifa; nulo en el panel de la general.
+    envios_sin_tarifa: int | None
+    #: Cuentas activas a las que hoy les toca la general; nulo en el panel de una cuenta.
+    cuentas_que_la_usan: int | None
+    #: La de una tarifa nueva; la de una programada que se edita va en su detalle.
+    fecha_minima: FechaMinimaOut
+    vigente: TarifaCuentaOut | None
+    #: La más reciente primero; las de la general no salen en el de una cuenta.
+    historial: list[TarifaResumenOut]
+
+
+class CambioValorOut(BaseModel):
+    """Nulo es que el destino no tenía ese valor, o que no se cobra."""
+
+    campo: CampoTarifa
+    antes: int | None
+    despues: int | None
+
+
+class CambioDestinoOut(BaseModel):
+    """Lo que una revisión cambió en un destino; sin municipio es el precio de todos los destinos."""
+
+    municipio: str | None
+    zona: str | None
+    tipo: Literal["NUEVO", "QUITADO", "CAMBIADO"]
+    valores: list[CambioValorOut]
+
+
+class CambioFechaOut(BaseModel):
+    antes: date
+    despues: date
+
+
+class RevisionTarifaOut(BaseModel):
+    numero: int
+    tipo: TipoRevision
+    autor: str
+    creado_en: datetime
+    motivo: str | None
+    #: Envíos cuyo precio cambió con una corrección.
+    envios_cambiados: int
+    #: Solo si la edición movió la fecha.
+    vigente_desde: CambioFechaOut | None
+    #: Frente a la revisión anterior; vacío en la primera.
+    cambios: list[CambioDestinoOut]
+
+
+class TarifaDetalleOut(TarifaCuentaOut):
+    #: Nulo en la tarifa general.
+    cuenta_nombre: str | None
+    acciones_permitidas: list[AccionTarifa]
+    #: Desde cuándo puede empezar al editarla; nulo si ya no se edita.
+    fecha_minima: FechaMinimaOut | None
+    #: La más reciente primero.
+    revisiones: list[RevisionTarifaOut]
+
+
+class DestinoTarifaOut(BaseModel):
+    """Un destino que puede tener excepción (D-03); sin zona es todo el municipio."""
+
+    municipio_codigo: str
+    municipio: str
+    zona_id: uuid.UUID | None
+    zona: str | None
 
 
 class LineaPrecioOut(BaseModel):
