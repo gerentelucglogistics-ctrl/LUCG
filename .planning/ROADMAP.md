@@ -1201,9 +1201,9 @@ Plans:
 - [x] 05.1-07-PLAN.md — (ola 4) peso en «Nuevo envío» y en la plantilla
 
 **Wave 5** *(blocked on Wave 4 completion)*
-- [ ] 05.1-08-PLAN.md — (ola 5) corrección de una tarifa con efecto previo, motivo y huella
-- [ ] 05.1-09-PLAN.md — (ola 5) corregir el peso y detalle completo del precio
-- [ ] 05.1-10-PLAN.md — (ola 5) facturables con valores: contenido versión 2, lista de envíos y Excel
+- [x] 05.1-08-PLAN.md — (ola 5) corrección de una tarifa con efecto previo, motivo y huella
+- [x] 05.1-09-PLAN.md — (ola 5) corregir el peso y detalle completo del precio
+- [x] 05.1-10-PLAN.md — (ola 5) facturables con valores: contenido versión 2, lista de envíos y Excel
 
 **Wave 6** *(blocked on Wave 5 completion)*
 - [ ] 05.1-12-PLAN.md — (ola 6) precios por resolver y asignación de tarifa, uno o en lote

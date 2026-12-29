@@ -30,3 +30,26 @@
   la próxima migración: `(objeto_id) where accion = 'TARIFA_EDITADA'`. Visto en el código, sin medir.
 - La conversión de una fila de `app.eventos` a `EventoAplicable` está en `tarifas/completar.py`, `inventario/reporte.py` y
   `envios/cli_custodia.py`. Va en `envios/derivacion.py`, que no cambia en esta fase.
+
+## Vistos en la ola 5 (planes 08, 09 y 10)
+
+- **No desplegar el plan 10 sin el 13:** confirmar todavía no escribe `valor` en `lista_facturable_envios`. Una devolución cobrada quedaría
+  como no cobrada y el envío podría cobrarse otra vez; las filas confirmadas no se corrigen.
+- **Plan 13, fuera de su texto actual:** nadie avisa si una devolución ya cobrada se deshace y el envío no se vuelve a entregar.
+  `CORREGIDO_TRAS_CONFIRMAR` solo mira renglones FACTURABLE. Decidirlo ahí.
+- **Plan 13:** `confirmacion._congelada` calcula `panorama` solo para `corregidos_despues`; `/envios`, `/por-revisar` y `/excel` lo descartan
+  en cada petición. Hace falta leer el contenido confirmado sin calcularlo.
+- **Plan 13:** cada código nuevo de `reportes/errores.py` (LISTA_OCUPADA) necesita su texto en `textosFacturables.ts` en el mismo plan:
+  `textosReportes.test.ts` falla sin él y las pruebas de la API no lo ven.
+- **Plan 11:** `lotes.calcular_filas` busca el destino en la lista por cada envío; si pesa, guardar el resultado por municipio y zona.
+- **Decisión de cobro pendiente:** un envío con un bulto entregado, otro devuelto y otro siniestrado queda SINIESTRADO. La lista no cobra ni la
+  entrega ni la devolución; el detalle dice ENTREGA_PARCIAL y el efecto de una corrección suma el total. D-20 pide el precio completo, pero
+  no nombra el siniestro.
+- **Contrato con `evento_facturable` distinto de ENTREGADO:** si el envío se devuelve completo después de ese hecho, la lista cobra el total,
+  mientras el detalle y el efecto de una corrección cuentan la devolución. El valor por defecto y la semilla usan ENTREGADO.
+- **Envío que se descongela:** si el peso se corrigió con el precio congelado, la CORRECCION que lo descongela no recalcula. Repetir el peso sí
+  lo pone al día.
+- **Efecto de una corrección:** la huella cubre todos los envíos de la tarifa; uno nuevo al que no afecta también da 409.
+- **Plan 20:** una entrada DESTINO o CORRECCION del historial puede cambiar solo la devolución, y el UI-SPEC no tiene texto para eso.
+- **Limpieza no aplicada:** pasar la escritura del peso de `bodega/peso.py` a `envios/servicio.py`, para que `app.envios` y `app.pesos_envio`
+  tengan un solo escritor; y mover los ayudantes de `test_recorrido.py` y `test_precios.py` a `tests/fabricas_tarifas.py`.
