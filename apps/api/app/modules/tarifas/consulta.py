@@ -1,4 +1,7 @@
-"""Lecturas de las tarifas de cuenta (fase 5.1). El día es el de Bogotá y lo entrega quien llama."""
+"""Lecturas de las tarifas de cuenta y del precio de un envío (fase 5.1).
+
+El día es el de Bogotá y lo entrega quien llama.
+"""
 
 import uuid
 from datetime import date
@@ -8,11 +11,16 @@ from sqlalchemy import RowMapping, text
 from sqlalchemy.orm import Session
 
 from app.modules.cuentas.errores import CuentaNoEncontrada
+from app.modules.tarifas.calculo import lineas
 from app.modules.tarifas.errores import TarifaCuentaNoEncontrada
 from app.modules.tarifas.esquemas import (
+    DestinoPrecioOut,
     EstadoTarifa,
     ExcepcionTarifaOut,
+    LineaPrecioOut,
+    PrecioEnvioOut,
     TarifaCuentaOut,
+    TarifaDelPrecioOut,
     ValoresTarifaOut,
 )
 
@@ -71,3 +79,55 @@ def listar(s: Session, cuenta_id: uuid.UUID, *, hoy: date) -> list[TarifaCuentaO
         raise CuentaNoEncontrada()
     filas = list(s.execute(_DE_LA_CUENTA, {"c": cuenta_id}).mappings())
     return _salidas(s, filas, hoy)
+
+
+_PRECIO = text(
+    "select p.situacion_precio, p.motivo, p.total, p.base, p.kilos_incluidos, p.kilo_adicional,"
+    " p.kilos_adicionales, p.bulto_adicional, p.bultos_adicionales, p.fecha_aceptacion, p.fecha_provisional,"
+    " p.sin_peso, p.tarifa_id, p.valores_id, t.cuenta_id is null as general, t.vigente_desde,"
+    " m.nombre as municipio, z.nombre as zona"
+    " from app.precios_envio p"
+    " left join app.tarifas_cuenta t on t.id = p.tarifa_id"
+    " left join app.tarifa_valores v on v.id = p.valores_id"
+    " left join app.municipios m on m.codigo = v.municipio_codigo"
+    " left join app.zonas z on z.id = v.zona_id"
+    " where p.envio_id = :e"
+)
+
+
+def _lineas(f: RowMapping) -> list[LineaPrecioOut]:
+    if f["total"] is None:
+        return []
+    sumandos = lineas(
+        f["base"], f["kilos_adicionales"], f["kilo_adicional"], f["bultos_adicionales"], f["bulto_adicional"]
+    )
+    return [
+        LineaPrecioOut(concepto=x.concepto, cantidad=x.cantidad, unitario=x.unitario, subtotal=x.subtotal)
+        for x in sumandos
+        if x.subtotal
+    ]
+
+
+def precio_de_envio(s: Session, envio_id: uuid.UUID) -> PrecioEnvioOut | None:
+    """El precio guardado del envío; None si no tiene fila. No mira permisos: quien llama lo hace solo con
+    `tarifas.ver` (D-16)."""
+    f = s.execute(_PRECIO, {"e": envio_id}).mappings().one_or_none()
+    if f is None:
+        return None
+    tarifa = None
+    if f["tarifa_id"] is not None:
+        destino = DestinoPrecioOut(municipio=f["municipio"], zona=f["zona"]) if f["valores_id"] else None
+        tarifa = TarifaDelPrecioOut(
+            id=f["tarifa_id"], general=f["general"], vigente_desde=f["vigente_desde"], destino=destino
+        )
+    return PrecioEnvioOut(
+        situacion=f["situacion_precio"],
+        motivo=f["motivo"],
+        total=f["total"],
+        lineas=_lineas(f),
+        kilos_incluidos=f["kilos_incluidos"] if f["kilo_adicional"] else None,
+        tarifa=tarifa,
+        aceptado_el=f["fecha_aceptacion"],
+        provisional=f["fecha_provisional"],
+        sin_peso=f["sin_peso"],
+    )

@@ -161,7 +161,7 @@ def test_el_desglose_suma_el_total_y_nombra_el_destino(
         ("BULTO_ADICIONAL", 1, 2000, 2000),
     ]
     assert precio["total"] == 12500 == sum(x["subtotal"] for x in precio["lineas"])
-    assert precio["tarifa"]["destino"] == {"municipio": "Turbo", "zona": None}
+    assert precio["tarifa"]["destino"] == {"municipio": "TURBO", "zona": None}
     assert precio["sin_peso"] is False
 
 

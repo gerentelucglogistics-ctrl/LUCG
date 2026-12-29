@@ -37,6 +37,7 @@ from app.modules.envios.estados import (
 )
 from app.modules.envios.plazos import BOGOTA
 from app.modules.envios.vencimientos import Nivel
+from app.modules.tarifas.esquemas import PrecioEnvioOut
 
 MAX_PAYLOAD_BYTES = 8192
 # Clave del payload reservada para lo que agrega el servidor (motivo de un conflicto, D-12; Pitfall 4).
@@ -144,6 +145,8 @@ class DatosEnvioNuevo(BaseModel):
     remitente: dict[str, Any] = Field(default_factory=dict)
     monto_recaudo: Decimal | None = None
     valor_declarado: Decimal | None = None
+    #: Del envío completo, con todos sus bultos (D-10 de 5.1); los límites son los de `envios.peso_kg`.
+    peso_kg: Annotated[Decimal, Field(gt=0, max_digits=10, decimal_places=3)] | None = None
 
     @field_validator("destinatario", "remitente")
     @classmethod
@@ -376,6 +379,8 @@ class EnvioOut(ConEstadoPresentado):
     pqr_sin_cerrar: int | None = None
     #: D-03 de 4.3: solo con `pqr.gestionar`; también null si no se declaró.
     valor_declarado: Decimal | None = None
+    #: D-16 de 5.1: precio con su desglose; null sin `tarifas.ver`.
+    precio: PrecioEnvioOut | None = None
 
 
 # --- cadena de custodia (D-14, D-15 de 2.2) ---------------------------------------------------------

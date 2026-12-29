@@ -15,6 +15,9 @@ import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass
 from decimal import ROUND_CEILING, Decimal
+from typing import Literal
+
+Concepto = Literal["BASE", "KILO_ADICIONAL", "BULTO_ADICIONAL"]
 
 
 @dataclass(frozen=True)
@@ -34,6 +37,19 @@ class Destino:
     municipio_codigo: str | None
     zona_id: uuid.UUID | None
     valores: Valores
+
+
+@dataclass(frozen=True)
+class Linea:
+    """Un sumando del precio."""
+
+    concepto: Concepto
+    cantidad: int
+    unitario: int
+
+    @property
+    def subtotal(self) -> int:
+        return self.cantidad * self.unitario
 
 
 @dataclass(frozen=True)
@@ -67,6 +83,17 @@ def elegir_destino(
     return general_de(destinos)
 
 
+def lineas(
+    base: int, kilos: int, kilo_adicional: int, bultos_adicionales: int, bulto_adicional: int
+) -> tuple[Linea, ...]:
+    """Los sumandos del precio: el total es la suma de sus subtotales."""
+    return (
+        Linea("BASE", 1, base),
+        Linea("KILO_ADICIONAL", kilos, kilo_adicional),
+        Linea("BULTO_ADICIONAL", bultos_adicionales, bulto_adicional),
+    )
+
+
 def calcular(valores: Valores, peso: Decimal | None, bultos: int) -> Desglose:
     cobra_kilo = valores.kilo_adicional > 0
     kilos = 0
@@ -75,5 +102,6 @@ def calcular(valores: Valores, peso: Decimal | None, bultos: int) -> Desglose:
         exceso = max(Decimal(0), peso - valores.kilos_incluidos)
         kilos = int(exceso.to_integral_value(rounding=ROUND_CEILING))
     adicionales = max(0, bultos - 1)
-    total = valores.base + kilos * valores.kilo_adicional + adicionales * valores.bulto_adicional
+    sumandos = lineas(valores.base, kilos, valores.kilo_adicional, adicionales, valores.bulto_adicional)
+    total = sum(linea.subtotal for linea in sumandos)
     return Desglose(valores, kilos, adicionales, total, sin_peso=cobra_kilo and peso is None)

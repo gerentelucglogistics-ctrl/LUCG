@@ -10,6 +10,8 @@ from typing import Annotated, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from app.modules.tarifas.calculo import Concepto
+
 _MAXIMO = 1_000_000_000
 #: Las excepciones son por municipio o zona de la cobertura: de sobra, y acota el cuerpo.
 MAX_EXCEPCIONES = 200
@@ -92,3 +94,46 @@ class TarifaCuentaOut(BaseModel):
     revision_actual: int
     valores: ValoresTarifaOut
     excepciones: list[ExcepcionTarifaOut]
+
+
+class LineaPrecioOut(BaseModel):
+    concepto: Concepto
+    cantidad: int
+    unitario: int
+    subtotal: int
+
+
+class DestinoPrecioOut(BaseModel):
+    """El destino de la tarifa que se aplicó, por nombre; los dos nulos: todos los destinos."""
+
+    municipio: str | None
+    zona: str | None
+
+
+class TarifaDelPrecioOut(BaseModel):
+    id: uuid.UUID
+    #: La tarifa general de LUCG, no una propia de la cuenta (D-05).
+    general: bool
+    vigente_desde: date
+    #: Nulo si falta el destino (SIN_DESTINO).
+    destino: DestinoPrecioOut | None
+
+
+class PrecioEnvioOut(BaseModel):
+    """Precio guardado de un envío, antes de impuestos (D-07, D-17). Solo para quien tiene `tarifas.ver`."""
+
+    situacion: Literal["PRECIO_AL_LLEGAR", "CON_PRECIO", "SIN_TARIFA"]
+    motivo: Literal["SIN_DESTINO"] | None
+    #: Nulo es «sin precio»; 0 es un precio.
+    total: int | None
+    #: Los sumandos del total, sin los que suman 0; vacío sin precio.
+    lineas: list[LineaPrecioOut]
+    #: Los que cubre el base; nulo si la tarifa no cobra kilo adicional.
+    kilos_incluidos: int | None
+    tarifa: TarifaDelPrecioOut | None
+    #: Día de Bogotá que decidió la tarifa; nulo mientras un aliado no llega.
+    aceptado_el: date | None
+    #: La fecha es la de la entrega porque falta la llegada (D-21).
+    provisional: bool
+    #: Se cobró el base porque falta el peso (D-11).
+    sin_peso: bool

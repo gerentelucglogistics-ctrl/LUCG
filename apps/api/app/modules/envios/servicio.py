@@ -32,6 +32,7 @@ Orden (RESEARCH, Patrón 4):
    INSERT del evento con
    su `bulto_id` y UPDATE del envío con el estado y la custodia agregados y de cada bulto cuyo estado o
    custodia cambió (D-05), anunciando el evento en `app.evento_en_curso` (D-02) y limpiándolo al terminar.
+   Enseguida, el precio (`precios.al_registrar`, fase 5.1, ADR-040): su fila nace con el envío.
    CORRECCION: payload validado (`leer_correccion`), el evento corregido debe ser del mismo envío
    (CorreccionInvalida) y una fila en `app.auditoria` con el actor, la proyección agregada antes y después,
    el motivo y el enlace al evento (`evento_id`, `corrige_evento_id` y, si es por bulto, `bulto_id` en
@@ -161,6 +162,7 @@ from app.modules.envios.intentos import (
 )
 from app.modules.envios.permisos_evento import PERMISO_EVENTO
 from app.modules.envios.plazos import BOGOTA, calcular_fecha_limite
+from app.modules.tarifas import precios
 
 
 @dataclass(frozen=True)
@@ -304,6 +306,7 @@ def _registrar(
         # D-17 (ADR-030 §4): si el servidor descartó la hora del teléfono (`hora_dispositivo_descartada` en
         # `anotaciones`), la llegada es la hora efectiva, es decir la del servidor.
         fecha_limite = None
+        fecha_llegada = None
         if resultado.completa_llegada:
             efectiva = hora_efectiva(ev.hora_dispositivo, hora, {CLAVE_SERVIDOR: anotaciones})
             llegada = hora if ev.tipo in LLEGADA_CON_HORA_DEL_SERVIDOR else (efectiva or hora)
@@ -323,6 +326,16 @@ def _registrar(
             payload[CLAVE_SERVIDOR] = servidor
         _insertar_evento(s, ev, envio, hora, payload)
         _actualizar_proyeccion(s, envio, nueva, fecha_limite, ev.id)
+        precios.al_registrar(
+            s,
+            envio_id=envio.id,
+            cuenta_id=envio.cuenta_id,
+            creado=envio_creado,
+            aceptado=fecha_llegada,
+            provisional=False,
+            zona_cambio=nueva.zona_id != envio.proyeccion.zona_id,
+            actor_id=ev.actor_id,
+        )
         if motivo is not None:  # la auditoría va después del INSERT del evento
             _auditar_correccion(s, ev, envio, nueva, motivo)
 
@@ -1073,7 +1086,7 @@ def _resolver_o_crear(s: Session, ev: EventoNuevo, d: DatosEnvioNuevo) -> tuple[
     creado = encontrado is None
     if creado:
         exigir_cuenta_activa(s, d.cuenta_id)
-    envio_id = _crear_envio(s, d) if creado else uuid.UUID(str(encontrado))
+    envio_id = _crear_envio(s, d, ev.actor_id) if creado else uuid.UUID(str(encontrado))
     if ev.envio_id is not None and ev.envio_id != envio_id:
         raise PayloadInvalido("envio_id no corresponde al envío de la referencia")
     return envio_id, creado
@@ -1093,16 +1106,18 @@ def exigir_cuenta_activa(s: Session, cuenta_id: uuid.UUID) -> None:
         raise CuentaInactiva()
 
 
-def _crear_envio(s: Session, d: DatosEnvioNuevo) -> uuid.UUID:
-    """INSERT con la proyección por defecto (el trigger de D-02 lo exige); el primer evento la fija."""
+def _crear_envio(s: Session, d: DatosEnvioNuevo, actor_id: uuid.UUID | None) -> uuid.UUID:
+    """INSERT con la proyección por defecto (el trigger de D-02 lo exige); el primer evento la fija.
+
+    Sin servicio es última milla (D-04 de 5.1). El peso, si viene, abre su historial como DECLARADO."""
     envio_id = uuid.UUID(
         str(
             s.execute(
                 text(
                     "insert into app.envios (cuenta_id, destinatario, remitente, direccion, municipio_codigo,"
-                    " servicio, monto_recaudo, valor_declarado, estado_recaudo)"
+                    " servicio, monto_recaudo, valor_declarado, peso_kg, estado_recaudo)"
                     " values (:c, cast(:dest as jsonb), cast(:rem as jsonb), :dir, :mun, :serv, :monto,"
-                    " :valor, cast(:recaudo as app.estado_recaudo)) returning id"
+                    " :valor, :peso, cast(:recaudo as app.estado_recaudo)) returning id"
                 ),
                 {
                     "c": d.cuenta_id,
@@ -1110,9 +1125,10 @@ def _crear_envio(s: Session, d: DatosEnvioNuevo) -> uuid.UUID:
                     "rem": serializar_json(d.remitente),
                     "dir": d.direccion,
                     "mun": d.municipio_codigo,
-                    "serv": d.servicio,
+                    "serv": d.servicio or precios.ULTIMA_MILLA,
                     "monto": d.monto_recaudo,
                     "valor": d.valor_declarado,
+                    "peso": d.peso_kg,
                     # El trigger de D-02 exige el recaudo inicial que corresponde al monto.
                     "recaudo": inicial(d.monto_recaudo).estado_recaudo.value,
                 },
@@ -1130,6 +1146,14 @@ def _crear_envio(s: Session, d: DatosEnvioNuevo) -> uuid.UUID:
         text("insert into app.bultos (envio_id, cuenta_id, codigo) values (:e, :c, :cod)"),
         [{"e": envio_id, "c": d.cuenta_id, "cod": codigo} for codigo in d.bultos],
     )
+    if d.peso_kg is not None:
+        s.execute(
+            text(
+                "insert into app.pesos_envio (envio_id, cuenta_id, nuevo, origen, actor_id)"
+                " values (:e, :c, :p, 'DECLARADO', :a)"
+            ),
+            {"e": envio_id, "c": d.cuenta_id, "p": d.peso_kg, "a": actor_id},
+        )
     return envio_id
 
 

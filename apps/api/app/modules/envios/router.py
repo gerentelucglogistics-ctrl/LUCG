@@ -48,8 +48,8 @@ def detalle(envio_id: uuid.UUID, s: SesionDep, p: Annotated[Principal, Depends(_
     custodia, y sin la clave `_servidor` del payload (los campos van en null; mismo esquema). La devolución
     (tarjeta, marca y acciones) solo llega a quien tiene `devoluciones.ver`; quién la recibió y su
     observación, solo a quien tiene `devoluciones.confirmar`. Trae el semáforo del plazo (`nivel` a la hora
-    `calculado_en`) o, ya entregado, si fue a tiempo; el número de PQR sin cerrar solo con `pqr.ver` y el
-    valor declarado solo con `pqr.gestionar`.
+    `calculado_en`) o, ya entregado, si fue a tiempo; el número de PQR sin cerrar solo con `pqr.ver`, el
+    valor declarado solo con `pqr.gestionar` y el precio solo con `tarifas.ver`.
     """
     permisos = permisos_de(p.roles)
     detalle = obtener_envio(
@@ -61,6 +61,7 @@ def detalle(envio_id: uuid.UUID, s: SesionDep, p: Annotated[Principal, Depends(_
         ahora=datetime.now(UTC),
         con_pqr="pqr.ver" in permisos,
         con_valor_declarado="pqr.gestionar" in permisos,
+        con_precio="tarifas.ver" in permisos,
     )
     return EnvioOut.model_validate(detalle)
 
