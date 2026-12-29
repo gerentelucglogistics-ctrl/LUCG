@@ -1,14 +1,17 @@
 """Genera las fixtures sintéticas de la plantilla de relación de llegada (fase 2.3, D-01).
 
-Datos inventados (nombres «Destinatario Prueba N», teléfonos 300000000N): ningún dato real. Se ejecuta una
-vez y los archivos se versionan; regenerarlos solo si cambia la plantilla:
+Datos inventados (nombres «Destinatario Prueba N», teléfonos 300000000N): ningún dato real. Los archivos se
+versionan y solo se escriben los que falten; para regenerar uno, bórralo antes:
 
     cd apps/api && uv run python tests/fixtures/relaciones/generar.py
+
+Los archivos sin `peso_kg` son de la plantilla anterior a la fase 5.1 y no se regeneran con la columna:
+prueban que se siguen aceptando.
 """
 
 import csv
 from datetime import datetime
-from io import BytesIO
+from io import BytesIO, StringIO
 from pathlib import Path
 from typing import Any
 
@@ -27,7 +30,8 @@ COLUMNAS = [
     "recaudo",
     "observaciones",
 ]
-# Fecha fija en las propiedades del libro: regenerar sin cambios da los mismos bytes.
+COLUMNAS_CON_PESO = [*COLUMNAS, "peso_kg"]
+# Fecha de creación fija en las propiedades del libro.
 FECHA_FIJA = datetime(2026, 12, 1, 0, 0, 0)
 
 
@@ -96,6 +100,14 @@ CON_ERRORES = [
     _fila(8, "ERR-0008", 1, recaudo=-5000),  # 9: RECAUDO_INVALIDO
 ]
 
+# Plantilla con la columna opcional `peso_kg` (fase 5.1, D-10), filas de Excel 2..5.
+CON_PESO = [
+    [*_fila(1, "PESO-0001", 1), "4,5"],
+    [*_fila(2, "PESO-0002", 2), 7.25],  # número nativo de Excel; el peso es de todo el envío
+    [*_fila(3, "PESO-0003", 1), None],  # sin peso
+    [*_fila(4, "PESO-0004", 1), "4.500"],  # PESO_INVALIDO: ambiguo
+]
+
 # Excel es-CO: BOM, separador «;», cabecera con mayúsculas, acentos y espacios, coma decimal y punto de miles.
 CSV_CABECERA = [
     " Referencia",
@@ -137,15 +149,26 @@ CSV_FILAS = [
 ]
 
 
+def _csv() -> bytes:
+    salida = StringIO(newline="")
+    escritor = csv.writer(salida, delimiter=";", lineterminator="\r\n")
+    escritor.writerow(CSV_CABECERA)
+    escritor.writerows(CSV_FILAS)
+    escritor.writerow([""] * len(CSV_CABECERA))  # fila vacía de Excel: se salta
+    return salida.getvalue().encode("utf-8-sig")
+
+
 def generar() -> None:
-    (AQUI / "valida.xlsx").write_bytes(libro(VALIDA))
-    (AQUI / "con_codigos.xlsx").write_bytes(libro(CON_CODIGOS))
-    (AQUI / "con_errores.xlsx").write_bytes(libro(CON_ERRORES))
-    with (AQUI / "excel_es_co.csv").open("w", encoding="utf-8-sig", newline="") as f:
-        escritor = csv.writer(f, delimiter=";", lineterminator="\r\n")
-        escritor.writerow(CSV_CABECERA)
-        escritor.writerows(CSV_FILAS)
-        escritor.writerow([""] * len(CSV_CABECERA))  # fila vacía de Excel: se salta
+    archivos = {
+        "valida.xlsx": lambda: libro(VALIDA),
+        "con_codigos.xlsx": lambda: libro(CON_CODIGOS),
+        "con_errores.xlsx": lambda: libro(CON_ERRORES),
+        "con_peso.xlsx": lambda: libro(CON_PESO, COLUMNAS_CON_PESO),
+        "excel_es_co.csv": _csv,
+    }
+    for nombre, contenido in archivos.items():
+        if not (AQUI / nombre).exists():
+            (AQUI / nombre).write_bytes(contenido())
 
 
 if __name__ == "__main__":

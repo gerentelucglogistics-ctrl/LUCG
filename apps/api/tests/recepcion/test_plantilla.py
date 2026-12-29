@@ -45,6 +45,7 @@ BASE: dict[str, Any] = {
     "valor_declarado": None,
     "recaudo": None,
     "observaciones": None,
+    "peso_kg": None,
 }
 
 
@@ -103,8 +104,10 @@ def test_columnas_de_la_plantilla() -> None:
         "valor_declarado",
         "recaudo",
         "observaciones",
+        "peso_kg",
     )
     assert set(OBLIGATORIAS) <= set(COLUMNAS)
+    assert "peso_kg" not in OBLIGATORIAS
     assert MAX_FILAS == 5000
 
 
@@ -116,6 +119,9 @@ def test_plantilla_xlsx_trae_la_cabecera_y_una_fila_valida() -> None:
     filas = validar_todas(datos, "XLSX")
     assert len(filas) == 1
     assert isinstance(filas[0], FilaRelacion)
+    assert filas[0].peso_kg == Decimal("4.5")
+    ayuda = [f[0] for f in wb["instrucciones"].iter_rows(min_row=2, values_only=True)]
+    assert tuple(ayuda) == COLUMNAS
 
 
 # --- lectura de fixtures ------------------------------------------------------------------------------
@@ -172,6 +178,26 @@ def test_csv_con_coma_y_sin_bom() -> None:
     assert fila.bultos == 2
     assert fila.valor_declarado == Decimal("1234.5")
     assert fila.recaudo == Decimal("10")
+
+
+def test_con_peso_xlsx_la_fila_ambigua_no_detiene_a_las_demas() -> None:
+    filas = validar_todas(fixture_bytes("con_peso.xlsx"), "XLSX")
+    assert [f.peso_kg if isinstance(f, FilaRelacion) else f for f in filas] == [
+        Decimal("4.5"),
+        Decimal("7.25"),
+        None,
+        "PESO_INVALIDO",
+    ]
+
+
+@pytest.mark.parametrize("nombre", ["valida.xlsx", "con_codigos.xlsx", "con_errores.xlsx", "excel_es_co.csv"])
+def test_plantilla_anterior_sin_la_columna_del_peso(nombre: str) -> None:
+    datos = fixture_bytes(nombre)
+    formato = nombre.rsplit(".", 1)[1].upper()
+    assert all(f.valores["peso_kg"] is None for f in leer_filas(datos, formato))  # type: ignore[arg-type]
+    filas = validar_todas(datos, formato)
+    assert "PESO_INVALIDO" not in filas
+    assert all(f.peso_kg is None for f in filas if isinstance(f, FilaRelacion))
 
 
 def test_con_errores_xlsx_un_codigo_por_fila_sin_valores() -> None:
@@ -521,6 +547,8 @@ CAMPOS_INVALIDOS: list[tuple[str, Any, str]] = [
     ("valor_declarado", "abc", "VALOR_INVALIDO"),
     ("recaudo", "-5", "RECAUDO_INVALIDO"),
     ("observaciones", "o" * 501, "OBSERVACIONES_INVALIDAS"),
+    ("peso_kg", "4.500", "PESO_INVALIDO"),
+    ("peso_kg", 0, "PESO_INVALIDO"),
 ]
 
 
