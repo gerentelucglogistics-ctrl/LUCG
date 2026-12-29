@@ -42,11 +42,13 @@ _INTENTAR = text("select pg_try_advisory_xact_lock(hashtextextended(:k, 0))").bi
 _CUENTA = text("select 1 from app.cuentas where id = :c for key share")
 #: Estados terminales que cuentan como aceptación si no hubo llegada (D-21). En ANULADO no se aceptó nada.
 FINALES_ACEPTADOS: Final = TERMINALES - {EstadoOperativo.ANULADO}
-#: Condición SQL sobre `app.envios e`: el precio ya salió en una lista confirmada y no cambia (ADR-040 §7). La
+#: Condición SQL sobre un renglón de lista `l` y su envío `app.envios e`: congela el precio (ADR-040 §7). La
 #: base protege la fila `cobrado`; la del devuelto sin valor, solo esta condición.
+RENGLON_CONGELA: Final = "(l.cobrado or (l.clase = 'DEVUELTO' and e.estado_operativo = 'DEVUELTO_REMITENTE'))"
+#: Condición SQL sobre `app.envios e`: el precio ya salió en una lista confirmada y no cambia.
 CONGELADO: Final = (
-    "exists (select 1 from app.lista_facturable_envios l where l.envio_id = e.id and (l.cobrado"
-    " or (l.clase = 'DEVUELTO' and e.estado_operativo = 'DEVUELTO_REMITENTE')))"
+    "exists (select 1 from app.lista_facturable_envios l"  # noqa: S608 (constantes)
+    f" where l.envio_id = e.id and {RENGLON_CONGELA})"
 )
 #: Condición SQL sobre `app.precios_envio p`: el precio espera una fecha. Son los casos que admite `aceptar`.
 ABIERTO: Final = "(p.situacion_precio = 'PRECIO_AL_LLEGAR' or p.fecha_provisional)"
@@ -108,6 +110,7 @@ class PrecioGuardado:
     valores_id: uuid.UUID | None
     devolucion: int | None
     total: int | None
+    peso_del_precio: Decimal | None
     asignada_a_mano: bool
 
 
@@ -150,7 +153,7 @@ _LEER = text(
     " (e.creado_en at time zone 'America/Bogota')::date as creado_el,"
     f" p.envio_id, p.cuenta_id, c.tipo = 'ALIADO' as de_aliado, {CONGELADO} as congelado,"
     " p.situacion_precio, p.fecha_aceptacion, p.fecha_provisional, p.tarifa_id, p.valores_id,"
-    " p.devolucion, p.total, p.asignada_a_mano"
+    " p.devolucion, p.total, p.peso_kg as peso_del_precio, p.asignada_a_mano"
     " from app.envios e join app.precios_envio p on p.envio_id = e.id"
     " join app.cuentas c on c.id = e.cuenta_id where e.id = :e"
 )
@@ -250,7 +253,7 @@ def guardar(
     actor_id: uuid.UUID | None,
 ) -> None:
     """Escribe el precio y su entrada en el historial, con el candado de `compartir` o `excluir` tomado. Sin
-    `causa` no deja entrada: solo para un cambio de zona que no mueve lo que se cobra.
+    `causa` no deja entrada: solo para un cambio de zona o de peso que no mueve lo que se cobra.
 
     La fila ya existe (nace con el envío); si falta, falla en vez de perder el precio en silencio."""
     s.execute(
@@ -301,18 +304,43 @@ def aceptar(
     return True
 
 
-def _recalcular(s: Session, f: PrecioGuardado, *, causa: Causa, actor_id: uuid.UUID | None) -> None:
-    """El precio con la tarifa guardada y su revisión actual, nunca con «la vigente ese día» (D-07). Deja
-    historial solo si cambia lo que se cobraría: el total o la devolución (D-20)."""
-    if f.tarifa_id is None or f.fecha_aceptacion is None or f.congelado:
-        return
-    tarifa = _tarifa(s.execute(_TARIFA, {"t": f.tarifa_id}).mappings().all())
+def _recalcular(s: Session, f: PrecioGuardado, *, causa: Causa, actor_id: uuid.UUID | None) -> int | None:
+    """El precio con la tarifa guardada y su revisión actual, nunca con «la vigente ese día» (D-07); responde
+    el total que queda. Deja historial solo si cambia lo que se cobraría: el total o la devolución (D-20). El
+    peso con que se calculó se guarda aunque el total sea el mismo: de él sale la marca «sin peso» (D-11)."""
+    if f.fecha_aceptacion is None or f.congelado:
+        return f.total
+    tarifa = None
+    if f.tarifa_id is not None:
+        tarifa = _tarifa(s.execute(_TARIFA, {"t": f.tarifa_id}).mappings().all())
     precio = _precio(tarifa, f, aceptado=f.fecha_aceptacion, provisional=f.fecha_provisional)
-    if (precio.valores_id, precio.total) == (f.valores_id, f.total):
-        return
+    if (precio.valores_id, precio.total, precio.peso_kg) == (f.valores_id, f.total, f.peso_del_precio):
+        return f.total
     precio = replace(precio, asignada_a_mano=f.asignada_a_mano)
     cambia_el_cobro = (precio.total, precio.devolucion) != (f.total, f.devolucion)
     guardar(s, f.envio_id, precio, causa=causa if cambia_el_cobro else None, actor_id=actor_id)
+    return precio.total
+
+
+@dataclass(frozen=True)
+class Recalculo:
+    """El total antes y después (nulo: sin precio). `congelado`: ya salió en una lista confirmada."""
+
+    antes: int | None
+    despues: int | None
+    congelado: bool
+
+
+def recalcular(
+    s: Session, envio_id: uuid.UUID, *, causa: Causa, actor_id: uuid.UUID | None
+) -> Recalculo | None:
+    """Recalcula con la tarifa guardada tras un cambio del envío, que quien llama ya bloqueó y escribió. None
+    si no tiene fila de precio: la completa el worker, con lo que el envío tenga entonces."""
+    compartir(s)
+    f = leer(s, envio_id)
+    if f is None:
+        return None
+    return Recalculo(f.total, _recalcular(s, f, causa=causa, actor_id=actor_id), f.congelado)
 
 
 def es_hecho_terminal(antes: EstadoOperativo | None, despues: EstadoOperativo) -> bool:

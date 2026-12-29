@@ -32,6 +32,13 @@ class NoUbicadoInvalido(ErrorDominio):
         super().__init__("NO_UBICADO_INVALIDO", mensaje)
 
 
+class PesoNoCorregible(ErrorDominio):
+    """El envío está anulado: su peso ya no se corrige (D-10 de 5.1). 409."""
+
+    def __init__(self) -> None:
+        super().__init__("PESO_NO_CORREGIBLE", "El peso de un envío anulado no se puede corregir")
+
+
 class ZonaNoCorregible(ErrorDominio):
     """El envío no admite corregir la zona (D-06, P4 de ADR-028): es terminal, ningún bulto está
     DISPONIBLE_ASIGNACION, BLOQUEADO_BODEGA o ASIGNADO, o la zona pedida es la que ya tiene. 409."""

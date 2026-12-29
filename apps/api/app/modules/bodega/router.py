@@ -12,6 +12,8 @@
 - `POST /bodega/bloqueos` (`envios.bloquear`, `Idempotency-Key`): retener un envío o un bulto NO_UBICADO.
 - `POST /bodega/desbloqueos` (`envios.desbloquear`: superadministrador y coordinador, `Idempotency-Key`).
 - `POST /bodega/correcciones-zona` (`envios.corregir`, `Idempotency-Key`): CORRECCION de la zona.
+- `POST /bodega/pesos` (`envios.corregir_peso`, `Idempotency-Key`): corrige el peso del envío (D-10 de 5.1);
+  el precio que resulta solo va a quien tiene `tarifas.ver`.
 - `GET /bodega/retenidos` (`envios.bloquear`): un renglón por bulto retenido, filtrable y paginado.
 - `POST /bodega/envios/{envio_id}/fotos` y `GET .../fotos/{sha256}/url` (`envios.bloquear`): foto del
   bloqueo en Storage privado y su URL firmada de 300 s (regla 6).
@@ -29,7 +31,7 @@ from app.core.auth import Principal, requiere_permiso
 from app.core.db import SesionDep, fijar_contexto
 from app.core.idempotency import ClaveIdempotencia
 from app.core.paginacion import Limite, Posicion
-from app.modules.bodega import bloqueos, clasificacion, comun, retenidos
+from app.modules.bodega import bloqueos, clasificacion, comun, peso, retenidos
 from app.modules.bodega.esquemas import (
     ClasificacionIn,
     ClasificacionOut,
@@ -41,6 +43,8 @@ from app.modules.bodega.esquemas import (
     LecturaClasificacionOut,
     MotivoOut,
     PaginaRetenidos,
+    PesoCorregidoOut,
+    PesoIn,
     RetencionIn,
     RetencionOut,
     ZonaEnvioOut,
@@ -60,11 +64,13 @@ _puede_clasificar = requiere_permiso("envios.clasificar")
 _puede_bloquear = requiere_permiso("envios.bloquear")
 _puede_desbloquear = requiere_permiso("envios.desbloquear")
 _puede_corregir = requiere_permiso("envios.corregir")
+_puede_corregir_peso = requiere_permiso("envios.corregir_peso")
 
 ClasificadorDep = Annotated[Principal, Depends(_puede_clasificar)]
 RetenedorDep = Annotated[Principal, Depends(_puede_bloquear)]
 LiberadorDep = Annotated[Principal, Depends(_puede_desbloquear)]
 CorrectorDep = Annotated[Principal, Depends(_puede_corregir)]
+CorrectorPesoDep = Annotated[Principal, Depends(_puede_corregir_peso)]
 Sha256 = Annotated[str, Path(pattern="^[0-9a-f]{64}$")]
 
 
@@ -138,6 +144,15 @@ def corregir_zona(
 ) -> CorreccionZonaOut:
     """Corrige la zona del envío con una CORRECCION (no cambia estados ni custodia)."""
     return bloqueos.corregir_zona(s, p, datos=datos, clave=clave)
+
+
+@router.post("/pesos", response_model=PesoCorregidoOut, operation_id="bodega_corregir_peso")
+def corregir_peso(
+    datos: PesoIn, p: CorrectorPesoDep, s: SesionDep, clave: ClaveIdempotencia
+) -> PesoCorregidoOut:
+    """Corrige el peso del envío completo y recalcula su precio con la misma tarifa (D-07, D-10 de 5.1). El
+    mismo peso no agrega nada; un envío ya cobrado cambia de peso y no de precio."""
+    return peso.corregir_peso(s, p, datos=datos, clave=clave)
 
 
 @router.get("/retenidos", response_model=PaginaRetenidos, operation_id="bodega_listar_retenidos")

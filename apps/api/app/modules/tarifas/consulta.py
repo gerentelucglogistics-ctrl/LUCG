@@ -14,20 +14,28 @@ from sqlalchemy.orm import Session
 from app.core.auth import Principal
 from app.core.permisos import permisos_de
 from app.modules.cuentas.errores import CuentaNoEncontrada
-from app.modules.tarifas.calculo import lineas
+from app.modules.envios.estados import TERMINALES, EstadoOperativo
+from app.modules.tarifas.calculo import exceso, lineas
 from app.modules.tarifas.errores import TarifaCuentaNoEncontrada
 from app.modules.tarifas.esquemas import (
     AccionTarifa,
     CambioDestinoOut,
+    CambioDestinoPrecioOut,
+    CambioDevolucionOut,
     CambioFechaOut,
+    CambioPesoOut,
+    CambioPrecioOut,
     CambioValorOut,
     CampoTarifa,
     DestinoPrecioOut,
     DestinoTarifaOut,
+    DevolucionPrecioOut,
     EstadoTarifa,
     LineaPrecioOut,
+    ListaDelPrecioOut,
     PanelTarifasOut,
     PrecioEnvioOut,
+    RedondeoPrecioOut,
     RevisionTarifaOut,
     SituacionTarifa,
     TarifaCuentaOut,
@@ -35,7 +43,7 @@ from app.modules.tarifas.esquemas import (
     TarifaDetalleOut,
     TarifaResumenOut,
 )
-from app.modules.tarifas.precios import CONGELADO
+from app.modules.tarifas.precios import CONGELADO, RENGLON_CONGELA
 from app.modules.tarifas.vigencia import fecha_minima
 
 _CUENTA = text("select tipo::text from app.cuentas where id = :c")
@@ -250,17 +258,49 @@ def destinos(s: Session) -> list[DestinoTarifaOut]:
 # --- precio de un envío -----------------------------------------------------------------------------------
 
 _PRECIO = text(
-    "select p.situacion_precio, p.motivo, p.total, p.base, p.kilos_incluidos, p.kilo_adicional,"
+    "select p.situacion_precio, p.motivo, p.total, p.base, p.kilos_incluidos, p.kilo_adicional,"  # noqa: S608
     " p.kilos_adicionales, p.bulto_adicional, p.bultos_adicionales, p.fecha_aceptacion, p.fecha_provisional,"
-    " p.sin_peso, p.tarifa_id, p.valores_id, t.cuenta_id is null as general, t.vigente_desde,"
-    " m.nombre as municipio, z.nombre as zona"
-    " from app.precios_envio p"
+    " p.sin_peso, p.peso_kg, p.devolucion, p.tarifa_id, p.valores_id, t.cuenta_id is null as general,"
+    " t.vigente_desde, m.nombre as municipio, z.nombre as zona, li.clase as clase_en_lista, li.periodo,"
+    " li.cuenta_id as cuenta_de_lista,"
+    " array(select b.estado::text from app.bultos b where b.envio_id = p.envio_id) as bultos"
+    " from app.precios_envio p join app.envios e on e.id = p.envio_id"
+    " left join lateral (select l.clase, l.cuenta_id, x.periodo from app.lista_facturable_envios l"
+    "   join app.listas_facturables x on x.id = l.lista_id"
+    f"  where l.envio_id = e.id and {RENGLON_CONGELA} order by l.cobrado desc, x.periodo desc limit 1)"
+    "   li on true"
     " left join app.tarifas_cuenta t on t.id = p.tarifa_id"
     " left join app.tarifa_valores v on v.id = p.valores_id"
     " left join app.municipios m on m.codigo = v.municipio_codigo"
     " left join app.zonas z on z.id = v.zona_id"
     " where p.envio_id = :e"
 )
+
+# Los montos y los ids están en el JSON de cada fila; el peso se convierte aquí para no pasar por `float`.
+_CAMBIOS = text(
+    "select h.causa, h.motivo, h.creado_en, u.nombre as autor,"
+    " cast(h.antes ->> 'total' as bigint) as antes, cast(h.despues ->> 'total' as bigint) as despues,"
+    " h.antes is null as es_el_primero,"
+    " cast(h.antes ->> 'peso_kg' as numeric(10, 3)) as peso_antes,"
+    " cast(h.despues ->> 'peso_kg' as numeric(10, 3)) as peso_despues,"
+    " cast(h.antes ->> 'devolucion' as bigint) as devolucion_antes,"
+    " cast(h.despues ->> 'devolucion' as bigint) as devolucion_despues,"
+    " va.municipio_codigo as municipio_codigo_antes, vd.municipio_codigo as municipio_codigo_despues,"
+    " va.zona_id as zona_id_antes, vd.zona_id as zona_id_despues,"
+    " ma.nombre as municipio_antes, za.nombre as zona_antes,"
+    " md.nombre as municipio_despues, zd.nombre as zona_despues"
+    " from app.precios_envio_historial h"
+    " left join app.usuarios u on u.id = h.actor_id"
+    " left join app.tarifa_valores va on va.id = cast(h.antes ->> 'valores_id' as uuid)"
+    " left join app.municipios ma on ma.codigo = va.municipio_codigo"
+    " left join app.zonas za on za.id = va.zona_id"
+    " left join app.tarifa_valores vd on vd.id = cast(h.despues ->> 'valores_id' as uuid)"
+    " left join app.municipios md on md.codigo = vd.municipio_codigo"
+    " left join app.zonas zd on zd.id = vd.zona_id"
+    " where h.envio_id = :e order by h.creado_en desc, h.id desc"
+)
+_ENTREGADO = EstadoOperativo.ENTREGADO.value
+_DEVUELTO = EstadoOperativo.DEVUELTO_REMITENTE.value
 
 
 def _lineas(f: RowMapping) -> list[LineaPrecioOut]:
@@ -272,9 +312,62 @@ def _lineas(f: RowMapping) -> list[LineaPrecioOut]:
     return [LineaPrecioOut.model_validate(x, from_attributes=True) for x in sumandos if x.subtotal]
 
 
+def _redondeo(f: RowMapping) -> RedondeoPrecioOut | None:
+    if not f["kilos_adicionales"]:  # sin precio, sin kilo adicional o dentro de los incluidos
+        return None
+    kilos = exceso(f["peso_kg"], f["kilos_incluidos"])
+    if kilos == f["kilos_adicionales"]:
+        return None
+    return RedondeoPrecioOut(peso_kg=f["peso_kg"], exceso_kg=kilos, cobrados=f["kilos_adicionales"])
+
+
+def _devolucion(f: RowMapping) -> DevolucionPrecioOut | None:
+    """Mira los bultos como la lista de facturables: solo se cobra la devolución si todos terminaron, alguno
+    volvió y ninguno se entregó. Si ya se cobró lo contrario en una lista confirmada, no dice nada."""
+    estados = f["bultos"]
+    if f["total"] is None or _DEVUELTO not in estados:
+        return None
+    parcial = _ENTREGADO in estados
+    if not parcial and any(x not in TERMINALES for x in estados):
+        return None
+    if f["clase_en_lista"] is not None and (f["clase_en_lista"] == "FACTURABLE") is not parcial:
+        return None
+    if parcial:
+        return DevolucionPrecioOut(caso="ENTREGA_PARCIAL", valor=None)
+    if f["devolucion"] is None:
+        return DevolucionPrecioOut(caso="DEVOLUCION_SIN_COBRO", valor=None)
+    return DevolucionPrecioOut(caso="DEVOLUCION_COBRADA", valor=f["devolucion"])
+
+
+def _cambio_de_precio(f: RowMapping) -> CambioPrecioOut:
+    peso = destino = devolucion = None
+    if not f["es_el_primero"] and f["peso_antes"] != f["peso_despues"]:
+        peso = CambioPesoOut(antes=f["peso_antes"], despues=f["peso_despues"])
+    if f["antes"] is not None and f["despues"] is not None:
+        previo = (f["municipio_codigo_antes"], f["zona_id_antes"])
+        if previo != (f["municipio_codigo_despues"], f["zona_id_despues"]):
+            destino = CambioDestinoPrecioOut(
+                antes=DestinoPrecioOut(municipio=f["municipio_antes"], zona=f["zona_antes"]),
+                despues=DestinoPrecioOut(municipio=f["municipio_despues"], zona=f["zona_despues"]),
+            )
+        if f["devolucion_antes"] != f["devolucion_despues"]:
+            devolucion = CambioDevolucionOut(antes=f["devolucion_antes"], despues=f["devolucion_despues"])
+    return CambioPrecioOut(
+        causa=f["causa"],
+        antes=f["antes"],
+        despues=f["despues"],
+        peso=peso,
+        destino=destino,
+        devolucion=devolucion,
+        motivo=f["motivo"],
+        autor=f["autor"],
+        creado_en=f["creado_en"],
+    )
+
+
 def precio_de_envio(s: Session, envio_id: uuid.UUID) -> PrecioEnvioOut | None:
-    """El precio guardado del envío; None si no tiene fila. No mira permisos: quien llama lo hace solo con
-    `tarifas.ver` (D-16)."""
+    """El precio guardado del envío y sus cambios; None si no tiene fila. No mira permisos: quien llama lo
+    hace solo con `tarifas.ver` (D-16)."""
     f = s.execute(_PRECIO, {"e": envio_id}).mappings().one_or_none()
     if f is None:
         return None
@@ -284,6 +377,9 @@ def precio_de_envio(s: Session, envio_id: uuid.UUID) -> PrecioEnvioOut | None:
         tarifa = TarifaDelPrecioOut(
             id=f["tarifa_id"], general=f["general"], vigente_desde=f["vigente_desde"], destino=destino
         )
+    lista = None
+    if f["periodo"] is not None:
+        lista = ListaDelPrecioOut(periodo=f["periodo"], cuenta_id=f["cuenta_de_lista"])
     return PrecioEnvioOut(
         situacion=f["situacion_precio"],
         motivo=f["motivo"],
@@ -294,4 +390,8 @@ def precio_de_envio(s: Session, envio_id: uuid.UUID) -> PrecioEnvioOut | None:
         aceptado_el=f["fecha_aceptacion"],
         provisional=f["fecha_provisional"],
         sin_peso=f["sin_peso"],
+        redondeo=_redondeo(f),
+        devolucion=_devolucion(f),
+        lista=lista,
+        historial=[_cambio_de_precio(x) for x in s.execute(_CAMBIOS, {"e": envio_id}).mappings()],
     )

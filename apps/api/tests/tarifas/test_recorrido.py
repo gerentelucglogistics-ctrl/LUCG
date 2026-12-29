@@ -119,6 +119,7 @@ def test_de_la_tarifa_al_precio_del_envio(
 
     precio = _precio(api, cabeceras("coordinador"), creado.json()["id"])
 
+    assert [h["causa"] for h in precio.pop("historial")] == ["INICIAL"]
     assert precio == {
         "situacion": "CON_PRECIO",
         "motivo": None,
@@ -134,6 +135,9 @@ def test_de_la_tarifa_al_precio_del_envio(
         "aceptado_el": hoy_bogota().isoformat(),
         "provisional": False,
         "sin_peso": True,
+        "redondeo": None,
+        "devolucion": None,
+        "lista": None,
     }
 
 

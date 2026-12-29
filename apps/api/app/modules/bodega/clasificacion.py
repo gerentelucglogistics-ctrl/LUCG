@@ -19,6 +19,7 @@ from sqlalchemy.orm import Session
 from app.core.auth import Principal
 from app.core.db import fijar_contexto
 from app.core.idempotency import idempotente
+from app.core.permisos import permisos_de
 from app.modules.bodega.comun import (
     ADMITE_BLOQUEAR,
     ADMITE_CLASIFICAR,
@@ -36,6 +37,7 @@ from app.modules.bodega.esquemas import (
 )
 from app.modules.envios.esquemas import EventoNuevo
 from app.modules.envios.estados import ActorTipo, EstadoOperativo, TipoEvento
+from app.modules.envios.pesos import ORIGEN_SQL, admite_corregir_peso
 from app.modules.envios.resolver import BultoIdentificado, Terminal, identificar_bulto
 from app.modules.envios.servicio import registrar_evento
 from app.modules.etiquetas.codigo import codigo_mostrado
@@ -52,7 +54,8 @@ _NIVELES_DEL_ENVIO = frozenset({"guia_lucg", "referencia"})
 # (IMILE) la posición es el orden por (codigo, id) dentro del envío; `de_captura`, como en
 # recepcion/lecturas.py.
 _DETALLE = text(
-    "select e.estado_operativo::text as estado_envio, e.municipio_codigo, m.nombre as municipio,"
+    "select e.estado_operativo::text as estado_envio, e.municipio_codigo, m.nombre as municipio,"  # noqa: S608
+    f" e.peso_kg, {ORIGEN_SQL} as peso_origen,"
     " c.nombre as cuenta, coalesce(r.origen = 'CAPTURA' or not rb.anunciado, false) as de_captura,"
     " coalesce(rb.posicion, (select count(*) from app.bultos x where x.envio_id = b.envio_id"
     "   and (x.codigo, x.id) <= (b.codigo, b.id))) as posicion,"
@@ -83,7 +86,8 @@ def leer_para_clasificar(s: Session, principal: Principal, *, codigo: str) -> Le
     identificado = identificar_bulto(s, codigo, admite=ADMITE_CLASIFICAR)
     if isinstance(identificado, Terminal):
         return _terminal(identificado)
-    return _identificado(s, identificado)
+    corrige_peso = "envios.corregir_peso" in permisos_de(principal.roles)
+    return _identificado(s, identificado, corrige_peso=corrige_peso)
 
 
 def _terminal(t: Terminal) -> LecturaClasificacionOut:
@@ -107,7 +111,7 @@ def _terminal(t: Terminal) -> LecturaClasificacionOut:
     return LecturaClasificacionOut(resultado=t.resultado)
 
 
-def _identificado(s: Session, b: BultoIdentificado) -> LecturaClasificacionOut:
+def _identificado(s: Session, b: BultoIdentificado, *, corrige_peso: bool) -> LecturaClasificacionOut:
     d = s.execute(_DETALLE, {"b": b.bulto_id, "bloqueables": _BLOQUEABLES}).mappings().one()
     posicion = int(d["posicion"])
     clasificable = b.estado in ADMITE_CLASIFICAR
@@ -132,6 +136,10 @@ def _identificado(s: Session, b: BultoIdentificado) -> LecturaClasificacionOut:
         aviso_envio_con_diferencia=d["estado_envio"] == _CON_DIFERENCIA and not con_diferencia,
         retenible=bool(d["retenible"]),
         elegido_por_guia=b.nivel in _NIVELES_DEL_ENVIO and b.total_bultos > 1,
+        total_bultos=b.total_bultos,
+        peso_kg=d["peso_kg"],
+        peso_origen=d["peso_origen"],
+        puede_corregir_peso=corrige_peso and admite_corregir_peso(d["estado_envio"]),
     )
 
 
