@@ -93,3 +93,16 @@
 - **Limpieza no aplicada:** `_en_hilo` y `_esperar_bloqueo` de `tests/hojas_ruta/test_concurrencia.py` siguen aparte de las de
   `tests/reportes/test_confirmacion_concurrencia.py`, que ya usan las tarifas.
 - **Autoría:** los commits del plan 15 dicen Claude Opus 5.6, pero los hizo el ejecutor en Sonnet 5.6.
+
+## Vistos en la ola 10 (plan 17)
+
+- **Compuerta de cada plan de pantallas (18 a 22):** correr también `pnpm --filter web build`. `pnpm typecheck` no revisa las pruebas y
+  dejó pasar un build roto.
+- **Textos sin contrato:** los de la tabla «Textos que no están en el UI-SPEC» de `05.1-17-SUMMARY.md` están puestos y por revisar.
+- **La consola deduce qué cambió en un recálculo por destino:** la API manda el destino de la fila de la tarifa, no el del envío, y no
+  dice si cambiaron los bultos. Propuesta: que `consulta._cambio_de_precio` lo diga con códigos.
+- **`textoAyudaVigencia` resta un día a la fecha mínima** para nombrar la tarifa programada. Propuesta: que `FechaMinimaOut` traiga esa
+  fecha.
+- **Corregir la zona cambia el precio en la API, pero `useCorregirZona` no refresca facturables:** la pantalla puede mostrar el valor
+  viejo hasta 45 s. Plan 21. Por lectura del código, sin probarlo.
+- **Limpieza no aplicada:** `envios(n)` está repetido en cinco módulos de textos, y el arranque de las pruebas de hooks en doce archivos.

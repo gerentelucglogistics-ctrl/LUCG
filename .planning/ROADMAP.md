@@ -1221,7 +1221,7 @@ Plans:
 - [x] 05.1-16-PLAN.md — (ola 9) siete carreras de concurrencia
 
 **Wave 10** *(blocked on Wave 9 completion)*
-- [ ] 05.1-17-PLAN.md — (ola 10) formato, textos y consultas de la consola
+- [x] 05.1-17-PLAN.md — (ola 10) formato, textos y consultas de la consola
 
 **Wave 11** *(blocked on Wave 10 completion)*
 - [ ] 05.1-18-PLAN.md — (ola 11) pestaña «Tarifas», «Tarifa general» y detalle
