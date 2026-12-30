@@ -7,6 +7,7 @@ import { useClasificar, useLeerParaClasificar, useYo, useZonasBodega } from "../
 import { senalLectura } from "../lib/senal";
 import { TEXTO_RESULTADO_CLASIFICACION, textoErrorBodega, textoEstadoOperativo } from "../lib/textosBodega";
 import { textoPesoEnvio, TEXTOS_PESO } from "../lib/textosTarifas";
+import { useEnfocarTrasDialogo } from "../lib/useEnfocarTrasDialogo";
 import { useEnLinea } from "../lib/useEnLinea";
 import { DialogoCorregirPeso, type PesoCorregido } from "./DialogoCorregirPeso";
 import { DialogoRetener } from "./DialogosBodega";
@@ -128,12 +129,7 @@ export default function Clasificar() {
     }
   }
 
-  useEffect(() => {
-    if (!pesoGuardado) return;
-    // Radix devuelve el foco al botón en una tarea posterior al cierre del diálogo: este va después, al campo del código.
-    const espera = setTimeout(() => campo.current?.focus(), 0);
-    return () => clearTimeout(espera);
-  }, [pesoGuardado]);
+  useEnfocarTrasDialogo(campo, pesoGuardado);
 
   /** La lectura se queda en pantalla con el peso que dejó la API; no se vuelve a leer, así no se pierde la zona. */
   function alGuardarPeso(mensaje: string, { peso_kg }: PesoCorregido) {
@@ -324,9 +320,10 @@ function TarjetaLectura({
   const r = leido;
   const conBulto = r.resultado === "IDENTIFICADO" || r.resultado === "NO_CLASIFICABLE";
   // «Retener» lo ofrece la API (`retenible`); el permiso solo decide si se ve (la API responde 403 de todos modos).
+  // Mientras se clasifica no se abren diálogos: al terminar, la lectura sale de la pantalla y se los llevaría.
   const botonRetener =
     conBulto && r.retenible && puedeRetener ? (
-      <Boton variante="secundario" disabled={!enLinea} onClick={alRetener}>
+      <Boton variante="secundario" disabled={!enLinea || ocupado} onClick={alRetener}>
         Retener
       </Boton>
     ) : null;
@@ -335,7 +332,7 @@ function TarjetaLectura({
     conBulto && r.puede_corregir_peso && r.envio_id ? (
       <Boton
         variante="secundario"
-        disabled={!enLinea}
+        disabled={!enLinea || ocupado}
         aria-label={TEXTOS_PESO.botonGuia(r.guia_lucg ?? "")}
         onClick={alCorregirPeso}
       >

@@ -108,8 +108,8 @@ describe("textos con contador", () => {
   });
 
   it("tarjetas con valores", () => {
-    expect(T.detalleTotal({ sinTarifa: 0, devueltosCobrados: 0, entregas: 10, devoluciones: 0 })).toBe("Antes de impuestos");
-    expect(T.detalleTotal({ sinTarifa: 2, devueltosCobrados: 1, entregas: 1200000, devoluciones: 34000 })).toBe(
+    expect(T.detalleTotal({ sin_tarifa: 0, devueltos_cobrados: 0, total_entregas: 10, total_devoluciones: 0 })).toBe("Antes de impuestos");
+    expect(T.detalleTotal({ sin_tarifa: 2, devueltos_cobrados: 1, total_entregas: 1200000, total_devoluciones: 34000 })).toBe(
       "Antes de impuestos. No incluye 2 envíos sin tarifa. Entregas $ 1.200.000 · Devoluciones $ 34.000",
     );
     expect([0, 1, 2].map(T.devueltosCobrados)).toEqual(["No se cobran", "1 se cobra", "2 se cobran"]);

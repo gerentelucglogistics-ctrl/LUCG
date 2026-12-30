@@ -49,10 +49,10 @@ const esAviso = (valor: string | null): valor is Aviso => valor !== null && Obje
  * usa `posicion`. Sin envíos y sin filtro, la sección no sale.
  */
 export default function EnviosFacturables({ cuentaId, periodo }: { cuentaId: string; periodo: string }) {
-  const { params, poner, conCuenta } = useParamsUrl();
+  const { params, poner, pagina, conCuenta } = useParamsUrl();
   const pedido = params.get("aviso_envios");
   const aviso = esAviso(pedido) ? pedido : undefined;
-  const posicion = Math.max(0, Number.parseInt(params.get("pagina_envios") ?? "0", 10) || 0);
+  const posicion = pagina("pagina_envios");
   const consulta = useEnviosFacturables(cuentaId, periodo, { aviso, posicion });
   const irA = (p: number) => poner({ pagina_envios: String(p) });
   useNoQuedarEnPaginaVacia(consulta.data, posicion, irA);

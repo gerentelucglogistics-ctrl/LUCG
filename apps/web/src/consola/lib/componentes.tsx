@@ -226,6 +226,7 @@ export function PieFormulario({
   ocupado,
   textoGuardar,
   textoVolver = "Cancelar",
+  esperarAlGuardar = false,
 }: {
   alCerrar: () => void;
   alGuardar: () => void;
@@ -233,17 +234,42 @@ export function PieFormulario({
   ocupado: boolean;
   textoGuardar: string;
   textoVolver?: string;
+  /** Mientras guarda no se puede volver: quien cierra creería que canceló algo que la API ya guardó. */
+  esperarAlGuardar?: boolean;
 }) {
   const enLinea = useEnLinea();
   return (
     <>
-      <Boton variante="secundario" onClick={alCerrar}>
+      <Boton variante="secundario" disabled={esperarAlGuardar && ocupado} onClick={alCerrar}>
         {textoVolver}
       </Boton>
       <Boton ocupado={ocupado} disabled={!habilitado || !enLinea || ocupado} onClick={alGuardar}>
         {textoGuardar}
       </Boton>
     </>
+  );
+}
+
+/** «antes → después»: la flecha no se lee; el lector de pantalla oye «de … a …». */
+function DeAntesADespues({ antes, despues }: { antes: string; despues: string }) {
+  return (
+    <span className="tabular-nums">
+      <span className="sr-only">de </span>
+      {antes}
+      <span aria-hidden="true"> → </span>
+      <span className="sr-only">a </span>
+      {despues}
+    </span>
+  );
+}
+
+/** «etiqueta: antes → después». */
+export function CambioValor({ etiqueta, ...cambio }: { etiqueta: string; antes: string; despues: string }) {
+  return (
+    <span className="text-base wrap-anywhere text-ink">
+      {`${etiqueta}: `}
+      <DeAntesADespues {...cambio} />
+    </span>
   );
 }
 

@@ -104,6 +104,15 @@ describe("DialogoAsignarTarifa", () => {
     expect(pedido.params.header["Idempotency-Key"]).toEqual(expect.any(String));
   });
 
+  it("varios: una tarifa que no le sirve a ninguno se dice y no se puede asignar", async () => {
+    postear({ [EFECTO]: [efecto(0, "h0", 0)] });
+    pintar(VARIOS);
+    expect(await screen.findByText("Esta tarifa no se puede asignar a ninguno de estos envíos.")).toBeInTheDocument();
+    expect(screen.queryByText(/0 envíos/)).not.toBeInTheDocument();
+    await userEvent.type(motivo(), MOTIVO);
+    expect(boton()).toBeDisabled();
+  });
+
   it("un envío sin municipio lo advierte", async () => {
     postear({ [EFECTO]: [efecto(8000)] });
     pintar({ ...UNO, sinMunicipio: true });

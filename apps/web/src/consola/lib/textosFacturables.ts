@@ -10,6 +10,10 @@ type Esquemas = components["schemas"];
 export type CodigoVerificacion = Esquemas["VerificacionFacturablesOut"]["codigo"];
 export type EstadoLista = Esquemas["ListaFacturablesOut"]["estado"];
 export type HechoFacturado = Esquemas["HechoFacturadoOut"];
+type TotalesConValor = Pick<
+  Esquemas["ListaFacturablesOut"]["totales"],
+  "sin_tarifa" | "devueltos_cobrados" | "total_entregas" | "total_devoluciones"
+>;
 
 const envios = (n: number) => (n === 1 ? "1 envío" : `${n} envíos`);
 const bultos = (n: number) => (n === 1 ? "1 bulto" : `${n} bultos`);
@@ -84,7 +88,7 @@ export function textoConfirmacion(datos: {
   bultos: number;
   porRevisar: number;
   hecho: Pick<HechoFacturado, "es_entrega">;
-  /** Los dos solo en una lista con valores; `total` es nulo si ningún envío tiene valor. */
+  /** Nulos en una lista sin valores; `total` es nulo si ningún envío tiene valor. */
   total?: number | null;
   sinTarifa?: number | null;
 }): string {
@@ -143,16 +147,13 @@ export const TEXTOS_FACTURABLES = {
     sinPeso: "Sin peso",
   },
   /** Las cifras las suma la API; aquí solo se escriben. */
-  detalleTotal: (d: {
-    sinTarifa: number | null;
-    devueltosCobrados: number | null;
-    entregas: number | null;
-    devoluciones: number | null;
-  }) =>
+  detalleTotal: (t: TotalesConValor) =>
     [
       "Antes de impuestos",
-      d.sinTarifa ? `No incluye ${envios(d.sinTarifa)} sin tarifa` : null,
-      d.devueltosCobrados ? `Entregas ${pesos(d.entregas ?? 0)} · Devoluciones ${pesos(d.devoluciones ?? 0)}` : null,
+      t.sin_tarifa ? `No incluye ${envios(t.sin_tarifa)} sin tarifa` : null,
+      t.devueltos_cobrados
+        ? `Entregas ${pesos(t.total_entregas ?? 0)} · Devoluciones ${pesos(t.total_devoluciones ?? 0)}`
+        : null,
     ]
       .filter(Boolean)
       .join(". "),

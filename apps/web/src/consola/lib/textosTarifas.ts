@@ -1,5 +1,6 @@
 import type { components } from "@lucg/api-client";
 import { ErrorApi } from "./errores";
+import { MIN_MOTIVO } from "./etiquetas";
 import { diaAnterior, diaBogota, fechaCorta, kilos, mesTexto, pesos } from "./formato";
 import { textoRechazo } from "./textosReportes";
 
@@ -32,7 +33,7 @@ const ASIGNAR = "Asignar tarifa";
 const CORREGIR_PESO = "Corregir peso";
 const CORREGIR_TARIFA = "Corregir tarifa";
 const VER_TARIFA_GENERAL = "Ver tarifa general";
-const MOTIVO_MINIMO = "Escribe al menos 10 caracteres.";
+const MOTIVO_MINIMO = `Escribe al menos ${MIN_MOTIVO} caracteres.`;
 
 export const TEXTOS_PRECIO = {
   titulo: "Precio",
@@ -160,7 +161,8 @@ export const ESTADO_TARIFA: Record<Esquemas["TarifaResumenOut"]["estado"], strin
 };
 
 type SinTarifaPropia = Exclude<PanelTarifas["situacion"], "CON_TARIFA">;
-const SITUACION: Record<SinTarifaPropia, { tipo: "info" | "alerta"; texto: string }> = {
+type AvisoSituacion = { tipo: "info" | "alerta"; texto: string };
+const SITUACION: Record<SinTarifaPropia, AvisoSituacion> = {
   ALIADO_SIN_TARIFA: {
     tipo: "alerta",
     texto: "Este aliado no tiene tarifa. Sus envíos quedan sin tarifa hasta que se cargue una.",
@@ -176,7 +178,7 @@ const SITUACION: Record<SinTarifaPropia, { tipo: "info" | "alerta"; texto: strin
 export const textoSituacionTarifa = (s: PanelTarifas["situacion"]) =>
   s === "CON_TARIFA"
     ? null
-    : deCodigo(SITUACION, s, { tipo: "info", texto: "Situación desconocida" });
+    : deCodigo<AvisoSituacion>(SITUACION, s, { tipo: "info", texto: "Situación desconocida" });
 
 export const CAMPO_TARIFA: Record<CampoTarifa, string> = {
   BASE: "Precio base",
@@ -451,6 +453,7 @@ export const TEXTOS_ASIGNAR = {
   uno: (guia: string, aceptado: string) => `Guía ${guia}, aceptada el ${fechaCorta(aceptado)}.`,
   varios: (n: number, cuenta: string) => `Se asigna la misma tarifa a ${envios(n)} sin tarifa de ${cuenta}.`,
   sinMunicipio: "A un envío sin municipio se le aplica el precio de todos los destinos.",
+  sinEnvios: "Esta tarifa no se puede asignar a ninguno de estos envíos.",
   tarifa: "Tarifa",
   eligeLaTarifa: "Elige la tarifa.",
   efecto: ({ envios: n, total }: Esquemas["AsignacionTarifaOut"]) =>

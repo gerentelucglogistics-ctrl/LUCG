@@ -26,6 +26,7 @@ import { textoEntregadoTarde, textoLimiteEntrega, TEXTOS_PLAZO } from "../lib/te
 import { TEXTOS_PQR, textoPqrSinCerrar } from "../lib/textosPqr";
 import { textoPesoEnvio, TEXTOS_PESO, TEXTOS_PRECIO } from "../lib/textosTarifas";
 import { useCuenta } from "../lib/useCuenta";
+import { useEnfocarTrasDialogo } from "../lib/useEnfocarTrasDialogo";
 import { useEnLinea } from "../lib/useEnLinea";
 import { useParamsUrl } from "../lib/useParamsUrl";
 import { DialogoAsignarTarifa } from "./DialogoAsignarTarifa";
@@ -529,12 +530,7 @@ export function DetalleEnvio() {
   // Lo guardado desde «Corregir peso» o «Asignar tarifa»: su aviso recibe el foco, porque el botón puede ya no estar.
   const [guardado, setGuardado] = useState<string | null>(null);
   const cajaGuardado = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!guardado) return;
-    // Radix devuelve el foco al botón en una tarea posterior al cierre del diálogo: este va después.
-    const espera = setTimeout(() => cajaGuardado.current?.focus(), 0);
-    return () => clearTimeout(espera);
-  }, [guardado]);
+  useEnfocarTrasDialogo(cajaGuardado, guardado);
   const abrirDeTarifas = (d: "peso" | "asignar") => {
     setExito(null);
     setGuardado(null);

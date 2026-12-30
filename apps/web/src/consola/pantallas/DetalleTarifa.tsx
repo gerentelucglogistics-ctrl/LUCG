@@ -1,8 +1,7 @@
 import type { components } from "@lucg/api-client";
 import { Aviso, Boton, EstadoLista } from "@lucg/ui";
-import { useCallback } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
-import { EstadoConsulta, LineaSinConexion } from "../lib/componentes";
+import { CambioValor, EstadoConsulta, LineaSinConexion } from "../lib/componentes";
 import { useTarifa } from "../lib/consultas";
 import { ErrorApi } from "../lib/errores";
 import { fechaCorta, fechaHoraCorta } from "../lib/formato";
@@ -18,7 +17,7 @@ import {
 } from "../lib/textosTarifas";
 import { useEnLinea } from "../lib/useEnLinea";
 import { useParamsUrl } from "../lib/useParamsUrl";
-import { CambioValor, InsigniaTarifa, TablaValores } from "./PanelTarifas";
+import { InsigniaTarifa, TablaValores } from "./PanelTarifas";
 
 type Tarifa = components["schemas"]["TarifaDetalleOut"];
 type Revision = components["schemas"]["RevisionTarifaOut"];
@@ -96,23 +95,22 @@ function Acciones({ tarifa }: { tarifa: Tarifa }) {
   );
 }
 
+/** Al aparecer, el aviso toma el foco: quien usa lector de pantalla oye que se guardó. */
+const enfocar = (nodo: HTMLDivElement | null) => nodo?.focus();
+
 function Ficha({ id }: { id: string }) {
   const consulta = useTarifa(id);
-  const { conCuenta } = useParamsUrl();
+  const { conCuenta, enlace } = useParamsUrl();
   const aviso = (useLocation().state as Partial<EstadoDetalleTarifa> | null)?.aviso;
-  // Al aparecer, el aviso toma el foco: quien usa lector de pantalla oye que se guardó.
-  const enfocar = useCallback((nodo: HTMLDivElement | null) => nodo?.focus(), []);
 
   if (consulta.error instanceof ErrorApi && consulta.error.status === 404) {
     return <EstadoLista estado="vacio" titulo={T.noEncontrada} />;
   }
 
-  const volver = (tarifa: Tarifa) => {
-    if (tarifa.cuenta_id === null) return `/consola/tarifas/general${conCuenta}`;
-    const filtro = new URLSearchParams(conCuenta);
-    filtro.set("pestana", "tarifas");
-    return `/consola/cuentas/${tarifa.cuenta_id}?${filtro}`;
-  };
+  const volver = (tarifa: Tarifa) =>
+    tarifa.cuenta_id === null
+      ? `/consola/tarifas/general${conCuenta}`
+      : enlace(`/consola/cuentas/${tarifa.cuenta_id}`, { pestana: "tarifas" });
 
   return (
     <EstadoConsulta consulta={consulta} queCargar={T.queCargarDetalle} forma="tarjetas">

@@ -121,6 +121,19 @@ describe("DialogoCorregirPeso", () => {
     expect(POST).toHaveBeenCalledTimes(1);
   });
 
+  it("mientras guarda no se puede cerrar: el peso pudo quedar guardado", async () => {
+    let responder: (r: unknown) => void = () => undefined;
+    POST.mockReturnValue(new Promise((r) => (responder = r)));
+    pintar();
+    await escribir("7,2");
+    await userEvent.click(guardar());
+    await waitFor(() => expect(screen.getByRole("button", { name: "Cancelar" })).toBeDisabled());
+    await userEvent.keyboard("{Escape}");
+    expect(alCerrar).not.toHaveBeenCalled();
+    responder(salida());
+    await waitFor(() => expect(alGuardado).toHaveBeenCalled());
+  });
+
   it("sin conexión no deja guardar y lo avisa; «Cancelar» cierra", async () => {
     act(() => onlineManager.setOnline(false));
     pintar();

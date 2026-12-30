@@ -350,6 +350,20 @@ describe("Clasificar", () => {
     expect(llamadas(PESOS)[0].body).toEqual({ envio_id: "e1", peso: "7,2" });
   });
 
+  it("mientras se confirma la zona no deja abrir «Corregir peso» ni «Retener»", async () => {
+    responder(["envios.clasificar", "envios.bloquear"]);
+    POST.mockImplementation((ruta: string) =>
+      ruta === LEER ? Promise.resolve(ok(leida("IDENTIFICADO", conPeso))) : new Promise(() => {}),
+    );
+    const campo = await abrir();
+    await userEvent.type(campo, "X{Enter}");
+    const boton = await botonPeso();
+    expect(boton).toBeEnabled();
+    await userEvent.click(screen.getByRole("button", { name: "Confirmar zona" }));
+    await waitFor(() => expect(boton).toBeDisabled());
+    expect(screen.getByRole("button", { name: "Retener" })).toBeDisabled();
+  });
+
   it("con el diálogo de peso abierto, ni la cámara ni el lector clasifican otro bulto (T-5.1-51)", async () => {
     responder();
     postear({ [LEER]: [leida("IDENTIFICADO", conPeso)] });

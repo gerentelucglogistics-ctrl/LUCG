@@ -6,6 +6,8 @@ import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { TarjetaPrecio } from "./TarjetaPrecio";
 
+vi.mock("../../lib", () => ({ api: {}, supabase: {} }));
+
 type Precio = components["schemas"]["PrecioEnvioOut"];
 
 // Montos ficticios. Las cifras no cuadran a propósito (5 + 3 + 2 no da 11.500): la tarjeta muestra las de la API.
@@ -32,9 +34,9 @@ const PRECIO: Precio = {
 const SIN_TARIFA: Precio = { ...PRECIO, situacion: "SIN_TARIFA", total: null, lineas: [], kilos_incluidos: null, tarifa: null };
 
 const alAsignar = vi.fn();
-const pintar = (cambios: Partial<Precio> = {}, base = PRECIO) =>
+const pintar = (cambios: Partial<Precio> = {}, base = PRECIO, ruta = "/") =>
   render(
-    <MemoryRouter>
+    <MemoryRouter initialEntries={[ruta]}>
       <TarjetaPrecio precio={{ ...base, ...cambios }} guia="LUCG-0001" alAsignar={alAsignar} />
     </MemoryRouter>,
   );
@@ -182,6 +184,14 @@ describe("TarjetaPrecio", () => {
     expect(
       screen.getByRole("link", { name: "En la lista de facturables de noviembre de 2026. El precio ya no cambia." }),
     ).toHaveAttribute("href", "/consola/reportes/facturables?cuenta_id=c1&periodo=2026-11");
+  });
+
+  it("el enlace a la lista conserva la cuenta del encabezado", () => {
+    pintar({ lista: { periodo: "2026-11", cuenta_id: "c1" } }, PRECIO, "/?cuenta=c2");
+    expect(screen.getByRole("link", { name: /En la lista de facturables/ })).toHaveAttribute(
+      "href",
+      "/consola/reportes/facturables?cuenta=c2&cuenta_id=c1&periodo=2026-11",
+    );
   });
 
   it("con una sola entrada no hay historial", () => {

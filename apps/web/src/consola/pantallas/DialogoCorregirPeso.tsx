@@ -58,7 +58,7 @@ export function DialogoCorregirPeso({
   return (
     <Dialogo
       abierto
-      alCambiarAbierto={(a) => (a ? undefined : alCerrar())}
+      alCambiarAbierto={(a) => (a || corregir.isPending ? undefined : alCerrar())}
       titulo={T.titulo}
       descripcion={T.guia(envio.guia)}
       pie={
@@ -69,6 +69,7 @@ export function DialogoCorregirPeso({
           ocupado={corregir.isPending}
           textoGuardar={T.guardar}
           textoVolver={T.cancelar}
+          esperarAlGuardar
         />
       }
     >

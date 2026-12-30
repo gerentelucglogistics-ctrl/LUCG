@@ -4,7 +4,8 @@ import { useCallback, useEffect, useState } from "react";
 import { useIntencion } from "../lib/clave";
 import { LineaSinConexion, PieFormulario } from "../lib/componentes";
 import { claves, useAsignarTarifa, useEfectoAsignacion, useOpcionesAsignacion } from "../lib/consultas";
-import { ErrorApi } from "../lib/errores";
+import { MIN_MOTIVO } from "../lib/etiquetas";
+import { codigoError } from "../lib/textosBodega";
 import {
   FALLOS_TARIFAS,
   textoErrorTarifas,
@@ -18,9 +19,6 @@ import { useEnLinea } from "../lib/useEnLinea";
 export type AlcanceAsignacion =
   | { tipo: "UNO"; envioId: string; cuentaId: string; guia: string; aceptado: string | null; sinMunicipio: boolean }
   | { tipo: "VARIOS"; cuentaId: string; cuenta: string };
-
-const MOTIVO_MINIMO = 10;
-const codigoDe = (e: unknown) => (e instanceof ErrorApi ? e.message : "");
 
 /**
  * Asignar una tarifa a uno o a varios envíos sin precio (5.1, D-12). Se monta al abrir. Las tarifas posibles, cuántos
@@ -48,26 +46,19 @@ export function DialogoAsignarTarifa({
   const envioId = alcance.tipo === "UNO" ? alcance.envioId : null;
   const { cuentaId } = alcance;
 
-  const cuerpoDelEfecto = useCallback(
-    (tarifaId: string) => ({
-      alcance: envioId ? { envio_id: envioId } : { cuenta_id: cuentaId, aviso: "SIN_TARIFA" as const },
-      tarifa_id: tarifaId,
-    }),
-    [envioId, cuentaId],
-  );
-
   const calcular = useCallback(
     (tarifaId: string) => {
-      pedirEfecto(cuerpoDelEfecto(tarifaId), {
+      const alcanceApi = envioId ? { envio_id: envioId } : { cuenta_id: cuentaId, aviso: "SIN_TARIFA" as const };
+      pedirEfecto({ alcance: alcanceApi, tarifa_id: tarifaId }, {
         // Otra persona le puso precio mientras tanto: se recarga el envío.
         onError: (e) => {
-          if (envioId && codigoDe(e) === "ENVIO_CON_PRECIO") {
+          if (envioId && codigoError(e) === "ENVIO_CON_PRECIO") {
             void cliente.invalidateQueries({ queryKey: claves.envio(envioId), exact: true });
           }
         },
       });
     },
-    [envioId, cliente, pedirEfecto, cuerpoDelEfecto],
+    [envioId, cuentaId, cliente, pedirEfecto],
   );
 
   useEffect(() => {
@@ -76,18 +67,20 @@ export function DialogoAsignarTarifa({
 
   // Solo vale el efecto de la tarifa elegida.
   const vigente = efecto.variables?.tarifa_id === tarifa ? efecto.data : undefined;
+  // En lote, una tarifa puede no servirle a ninguno: la API rechazaría asignarla.
+  const asignable = vigente !== undefined && vigente.envios > 0;
 
   function guardar() {
-    const corto = motivo.trim().length < MOTIVO_MINIMO;
+    const corto = motivo.trim().length < MIN_MOTIVO;
     setFaltas({ tarifa: tarifa ? undefined : T.eligeLaTarifa, motivo: corto ? T.ayudaMotivo : undefined });
-    if (!tarifa || corto || !vigente) return;
-    const cuerpo = { ...cuerpoDelEfecto(tarifa), motivo: motivo.trim(), huella: vigente.huella };
+    if (!tarifa || corto || !vigente || !asignable || !efecto.variables) return;
+    const cuerpo = { ...efecto.variables, motivo: motivo.trim(), huella: vigente.huella };
     asignar.mutate(
       { ...cuerpo, clave: intencion(cuerpo).clave },
       {
         onSuccess: (r) => alAsignada(T.exito(r.envios)),
         onError: (e) => {
-          if (codigoDe(e) === "EFECTO_CAMBIO") calcular(tarifa);
+          if (codigoError(e) === "EFECTO_CAMBIO") calcular(tarifa);
         },
       },
     );
@@ -96,17 +89,18 @@ export function DialogoAsignarTarifa({
   return (
     <Dialogo
       abierto
-      alCambiarAbierto={(a) => (a ? undefined : alCerrar())}
+      alCambiarAbierto={(a) => (a || asignar.isPending ? undefined : alCerrar())}
       titulo={T.titulo}
       pie={
         <PieFormulario
           alCerrar={alCerrar}
           alGuardar={guardar}
           // Sin tarifa elegida se puede tocar, para decir qué falta; con ella, hace falta su efecto.
-          habilitado={tarifa === "" || vigente !== undefined}
+          habilitado={tarifa === "" || asignable}
           ocupado={asignar.isPending}
           textoGuardar={T.boton}
           textoVolver={T.cancelar}
+          esperarAlGuardar
         />
       }
     >
@@ -114,7 +108,7 @@ export function DialogoAsignarTarifa({
         <p className="text-base text-ink">
           {alcance.aceptado ? T.uno(alcance.guia, alcance.aceptado) : `${TEXTOS_PESO.guia(alcance.guia)}.`}
         </p>
-      ) : vigente ? (
+      ) : vigente && asignable ? (
         <p className="text-base text-ink">{T.varios(vigente.envios, alcance.cuenta)}</p>
       ) : null}
       {alcance.tipo === "VARIOS" || alcance.sinMunicipio ? (
@@ -152,7 +146,7 @@ export function DialogoAsignarTarifa({
           </div>
         ) : null}
         {vigente && !efecto.isPending ? (
-          <p className="text-base font-bold text-ink tabular-nums">{T.efecto(vigente)}</p>
+          <p className="text-base font-bold text-ink tabular-nums">{asignable ? T.efecto(vigente) : T.sinEnvios}</p>
         ) : null}
       </div>
       {efecto.isError && tarifa ? (

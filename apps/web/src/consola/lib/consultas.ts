@@ -1361,10 +1361,11 @@ export function useLeerParaClasificar() {
 
 /**
  * Escritura de bodega: como `useEscritura`, pero invalida el envío que tocó (el de la respuesta o, si falló, el que se
- * mandó; sin ninguno, todos), los retenidos y la búsqueda.
+ * mandó; sin ninguno, todos), los retenidos, la búsqueda y lo que se le pida en `ademas`.
  */
 function useEscrituraBodega<V extends ConClave & { envio_id?: string | null; conteo_id?: string | null }, T extends object>(
   pedir: (valores: V) => Promise<{ data?: T; error?: unknown; response: Response }>,
+  ademas: readonly (readonly string[])[] = [],
 ) {
   const cliente = useQueryClient();
   return useMutation({
@@ -1379,6 +1380,7 @@ function useEscrituraBodega<V extends ConClave & { envio_id?: string | null; con
         cliente.invalidateQueries({ queryKey: claves.operacion.todo }),
         // Retener como no ubicado desde un conteo (ME-02): la ficha vuelve a decir qué se puede retener.
         valores.conteo_id ? cliente.invalidateQueries({ queryKey: claves.conteos }) : undefined,
+        ...ademas.map((queryKey) => cliente.invalidateQueries({ queryKey })),
       ]);
     },
   });
@@ -1403,9 +1405,12 @@ export function useDesbloquear() {
   );
 }
 
+/** La zona puede cambiar el precio (5.1): refresca también por resolver y facturables. */
 export function useCorregirZona() {
-  return useEscrituraBodega(({ clave, ...correccion }: Esquemas["CorreccionZonaIn"] & ConClave) =>
-    api.POST("/api/v1/bodega/correcciones-zona", { params: { header: cabecera(clave) }, body: correccion }),
+  return useEscrituraBodega(
+    ({ clave, ...correccion }: Esquemas["CorreccionZonaIn"] & ConClave) =>
+      api.POST("/api/v1/bodega/correcciones-zona", { params: { header: cabecera(clave) }, body: correccion }),
+    [claves.tarifasCuenta.porResolverTodo, ["facturables"]],
   );
 }
 

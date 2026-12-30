@@ -147,12 +147,7 @@ function TarjetaTotal({ totales: t }: { totales: Lista["totales"] }) {
       <TarjetaIndicador
         etiqueta={T.tarjetas.total}
         cifra={t.total === null ? "—" : pesos(t.total)}
-        detalle={T.detalleTotal({
-          sinTarifa: t.sin_tarifa,
-          devueltosCobrados: t.devueltos_cobrados,
-          entregas: t.total_entregas,
-          devoluciones: t.total_devoluciones,
-        })}
+        detalle={T.detalleTotal(t)}
       />
     </div>
   );
@@ -214,7 +209,7 @@ function Cifras({ lista }: { lista: Lista }) {
 
 /** Los enlaces de un ítem pendiente; el de importaciones lleva la cuenta elegida aquí, no la del encabezado. */
 function EnlaceVerificacion({ cuentaId, item }: { cuentaId: string; item: Lista["verificacion"][number] }) {
-  const { params, conCuenta } = useParamsUrl();
+  const { params, conCuenta, enlace } = useParamsUrl();
   let destino: { a: string; texto: string };
   if (item.codigo === "MES_ANTERIOR_SIN_CONFIRMAR" && item.periodo) {
     const siguiente = new URLSearchParams(params);
@@ -224,10 +219,8 @@ function EnlaceVerificacion({ cuentaId, item }: { cuentaId: string; item: Lista[
   } else if (item.codigo === "IMPORTACIONES_SIN_TERMINAR") {
     destino = { a: `/consola/imile/importaciones?${new URLSearchParams({ cuenta: cuentaId })}`, texto: T.verImportaciones };
   } else if (AVISO_DE[item.codigo]) {
-    const filtro = new URLSearchParams({ cuenta_id: cuentaId, aviso: AVISO_DE[item.codigo]! });
-    const cuenta = params.get("cuenta");
-    if (cuenta) filtro.set("cuenta", cuenta);
-    destino = { a: `/consola/reportes/precios?${filtro}`, texto: TEXTOS_TARIFAS.verPorResolver };
+    const filtros = { cuenta_id: cuentaId, aviso: AVISO_DE[item.codigo]! };
+    destino = { a: enlace("/consola/reportes/precios", filtros), texto: TEXTOS_TARIFAS.verPorResolver };
   } else if (item.codigo === "CONFLICTOS_ABIERTOS") {
     destino = { a: `/consola/rutas/conflictos${conCuenta}`, texto: T.verConflictos };
   } else {
@@ -395,7 +388,8 @@ function Mes({ cuentaId, periodo }: { cuentaId: string; periodo: string }) {
           bultos: vista.totales.bultos_entregados,
           porRevisar: vista.totales.por_revisar,
           hecho: vista.hecho_facturado,
-          ...(vista.con_valores ? { total: vista.totales.total, sinTarifa: vista.totales.sin_tarifa } : {}),
+          total: vista.totales.total,
+          sinTarifa: vista.totales.sin_tarifa,
         })}
         textoVolver={T.seguirRevisando}
         textoConfirmar={T.confirmar}

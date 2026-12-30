@@ -11,10 +11,7 @@ import { NuevaTarifa, PanelTarifas } from "./PanelTarifas";
 export default function TarifasCuenta({ cuentaId }: { cuentaId: string }) {
   const consulta = useTarifasCuenta(cuentaId);
   const puedeEditar = useYo().data?.permisos.includes("tarifas.editar") ?? false;
-  const { conCuenta } = useParamsUrl();
-  // `cuenta_id` es el filtro de «Precios por resolver»; `cuenta`, la del encabezado, se conserva.
-  const filtro = new URLSearchParams(conCuenta);
-  filtro.set("cuenta_id", cuentaId);
+  const { conCuenta, enlace } = useParamsUrl();
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -28,8 +25,7 @@ export default function TarifasCuenta({ cuentaId }: { cuentaId: string }) {
           return (
             <div className="flex flex-col gap-4">
               {situacion ? (
-                // `textoSituacionTarifa` tipa `tipo` como `string`: aquí se estrecha a los dos que usa.
-                <Aviso tipo={situacion.tipo === "alerta" ? "alerta" : "info"}>
+                <Aviso tipo={situacion.tipo}>
                   {situacion.texto}
                   {panel.situacion === "USA_GENERAL" ? (
                     <Link to={`/consola/tarifas/general${conCuenta}`} className={`${ENLACE} mt-1 block`}>
@@ -41,7 +37,7 @@ export default function TarifasCuenta({ cuentaId }: { cuentaId: string }) {
               {sinTarifa > 0 ? (
                 <p className="flex flex-wrap gap-x-3 gap-y-1 text-base text-ink">
                   <span>{T.enviosSinTarifa(sinTarifa)}</span>
-                  <Link to={`/consola/reportes/precios?${filtro}`} className={ENLACE}>
+                  <Link to={enlace("/consola/reportes/precios", { cuenta_id: cuentaId })} className={ENLACE}>
                     {T.verPorResolver}
                   </Link>
                 </p>

@@ -846,8 +846,8 @@ describe("facturables con valores (5.1)", () => {
       "Pendiente: 2 envíos sin peso van con el precio baseVer precios por resolver",
     ]);
     expect(screen.getAllByRole("link", { name: "Ver precios por resolver" }).map((a) => a.getAttribute("href"))).toEqual([
-      "/consola/reportes/precios?cuenta_id=c1&aviso=SIN_TARIFA&cuenta=c9",
-      "/consola/reportes/precios?cuenta_id=c1&aviso=SIN_PESO&cuenta=c9",
+      "/consola/reportes/precios?cuenta=c9&cuenta_id=c1&aviso=SIN_TARIFA",
+      "/consola/reportes/precios?cuenta=c9&cuenta_id=c1&aviso=SIN_PESO",
     ]);
     expect(confirmar()).toBeEnabled();
   });

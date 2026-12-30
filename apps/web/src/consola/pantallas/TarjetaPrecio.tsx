@@ -1,5 +1,6 @@
 import { Boton, InsigniaMarca, Tarjeta } from "@lucg/ui";
 import { Link } from "react-router-dom";
+import { CambioValor } from "../lib/componentes";
 import { fechaHora, pesos } from "../lib/formato";
 import { ENLACE } from "../lib/textos";
 import {
@@ -13,7 +14,6 @@ import {
   textoTarifa,
   TEXTOS_POR_RESOLVER,
   TEXTOS_PRECIO as T,
-  type AntesDespues,
   type PrecioEnvio,
 } from "../lib/textosTarifas";
 import { useEnLinea } from "../lib/useEnLinea";
@@ -30,19 +30,6 @@ function Renglon({ concepto, valor, className = "" }: { concepto: string; valor:
   );
 }
 
-/** «antes → después»: la flecha no se lee; el lector oye «de … a …». */
-function Cambio({ antes, despues }: AntesDespues) {
-  return (
-    <span className="tabular-nums">
-      <span className="sr-only">de </span>
-      {antes}
-      <span aria-hidden="true"> → </span>
-      <span className="sr-only">a </span>
-      {despues}
-    </span>
-  );
-}
-
 /** Historial del precio (D-07): las entradas en el orden de la API, la más reciente arriba; el motivo, completo. */
 function Historial({ cambios }: { cambios: PrecioEnvio["historial"] }) {
   return (
@@ -55,21 +42,8 @@ function Historial({ cambios }: { cambios: PrecioEnvio["historial"] }) {
           const { titulo, cambio, devolucion } = textoEntradaPrecio(c);
           return (
             <li key={`${c.creado_en}-${i}`} className="flex flex-col border-l-4 border-line pl-3 text-base break-words text-ink">
-              <span>
-                {titulo}
-                {cambio ? (
-                  <>
-                    {": "}
-                    <Cambio {...cambio} />
-                  </>
-                ) : null}
-              </span>
-              {devolucion ? (
-                <span>
-                  {`${CAMPO_TARIFA.DEVOLUCION}: `}
-                  <Cambio {...devolucion} />
-                </span>
-              ) : null}
+              {cambio ? <CambioValor etiqueta={titulo} {...cambio} /> : <span>{titulo}</span>}
+              {devolucion ? <CambioValor etiqueta={CAMPO_TARIFA.DEVOLUCION} {...devolucion} /> : null}
               {c.motivo ? <span className="text-sm break-words whitespace-pre-wrap">{c.motivo}</span> : null}
               <span className="text-sm text-muted">{[c.autor, fechaHora(c.creado_en)].filter(Boolean).join(" · ")}</span>
             </li>
@@ -95,7 +69,7 @@ export function TarjetaPrecio({
   alAsignar: () => void;
 }) {
   const enLinea = useEnLinea();
-  const { conCuenta } = useParamsUrl();
+  const { conCuenta, enlace } = useParamsUrl();
   const { total, situacion } = p;
   const conPrecio = total !== null;
   return (
@@ -156,7 +130,7 @@ export function TarjetaPrecio({
       ) : null}
       {p.lista ? (
         <Link
-          to={`/consola/reportes/facturables?${new URLSearchParams({ cuenta_id: p.lista.cuenta_id, periodo: p.lista.periodo })}`}
+          to={enlace("/consola/reportes/facturables", { cuenta_id: p.lista.cuenta_id, periodo: p.lista.periodo })}
           className={`${ENLACE_TARJETA} self-start`}
         >
           {T.enLista(p.lista.periodo)}
