@@ -1,4 +1,4 @@
-import { CalendarClock, ChartColumn, Gauge, MessageSquareWarning, ReceiptText } from "lucide-react";
+import { CalendarClock, ChartColumn, CircleDollarSign, Gauge, MessageSquareWarning, ReceiptText } from "lucide-react";
 import { matchRoutes } from "react-router-dom";
 import { describe, expect, it, vi } from "vitest";
 import { rutaLoteDevolucion } from "./lib/textosDevolucion";
@@ -252,7 +252,30 @@ describe("rutas de la consola: sección Reportes (4.2, D-05)", () => {
     expect(ruta).toMatchObject({ seccion: "Reportes", texto: "Facturables", permiso: "facturables.ver", Icono: ReceiptText });
     expect(ruta?.oculta).toBeFalsy();
     expect(ruta?.conector).toBeUndefined();
-    expect(indice("reportes/facturables")).toBe(indice("reportes/diario/:id") + 1);
+    expect(indice("reportes/facturables")).toBe(indice("reportes/precios") + 1);
+  });
+
+  it("«Precios por resolver» pide tarifas.ver y va en el menú, antes de «Facturables» (5.1, D-12, D-16)", () => {
+    const ruta = porPath("reportes/precios");
+    expect(ruta).toMatchObject({
+      seccion: "Reportes",
+      texto: "Precios por resolver",
+      permiso: "tarifas.ver",
+      Icono: CircleDollarSign,
+    });
+    expect(ruta?.oculta).toBeFalsy();
+    expect(ruta?.conector).toBeUndefined();
+    expect(indice("reportes/precios")).toBe(indice("reportes/diario/:id") + 1);
+  });
+
+  // Enlaces que escriben las tarifas de la cuenta y Facturables.
+  it.each([
+    "/consola/reportes/precios?cuenta_id=c1",
+    "/consola/reportes/precios?cuenta=c9&cuenta_id=c1&aviso=SIN_TARIFA",
+    "/consola/reportes/precios?cuenta=c9&cuenta_id=c1&aviso=SIN_PESO",
+  ])("el enlace %s abre «Precios por resolver»", (enlace) => {
+    const registradas = rutasConsola.map((r) => ({ path: `/consola/${r.path}` }));
+    expect(matchRoutes(registradas, enlace.split("?")[0]!)?.at(-1)?.route.path).toBe("/consola/reportes/precios");
   });
 
   it("no cambia el índice de quien además ve reportes", () => {
@@ -324,18 +347,6 @@ describe("rutas de la consola: cruce de un día (fase 4.4, D-09)", () => {
     expect(matchRoutes(registradas, "/consola/imile/cruce/2026-12-24")?.at(-1)?.route.path).toBe(
       "/consola/imile/cruce/:dia",
     );
-  });
-});
-
-describe("rutas de la consola: tarifas (fase 5.1, D-05, D-16)", () => {
-  const indice = (path: string) => rutasConsola.findIndex((r) => r.path === path);
-
-  it("«Tarifa general» va en el menú de Administración, después de «Cuentas», con tarifas.ver", () => {
-    const ruta = porPath("tarifas/general");
-    expect(ruta).toMatchObject({ texto: "Tarifa general", seccion: "Administración", permiso: "tarifas.ver" });
-    expect(Boolean(ruta?.oculta)).toBe(false);
-    expect(indice("cuentas")).toBeLessThan(indice("tarifas/general"));
-    expect(indice("tarifas/general")).toBeLessThan(indice("usuarios"));
   });
 });
 
