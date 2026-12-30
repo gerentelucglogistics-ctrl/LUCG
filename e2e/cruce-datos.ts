@@ -26,10 +26,15 @@ export function diaAtras(n: number): string {
 
 export const nuevaMarca = () => `${Date.now().toString(36)}${randomUUID().slice(0, 4)}`.toUpperCase();
 
-export async function crearCuentaCruce(page: Page, marca: string): Promise<Cuenta> {
-  const nombre = `IMILE E2E Cruce ${marca}`;
+/** Cuenta ficticia con contrato desde hoy. Un aliado cuyo nombre empieza por «IMILE» recibe el conector. */
+export async function crearCuentaE2e(
+  page: Page,
+  tipo: "ALIADO" | "DIRECTO",
+  nombre: string,
+  marca: string,
+): Promise<Cuenta> {
   const { id } = await escribir<{ id: string }>(page, "POST", "/api/v1/cuentas", {
-    tipo: "ALIADO",
+    tipo,
     nombre,
     contrato_inicial: {
       vigente_desde: hoyBogota(),
@@ -39,6 +44,9 @@ export async function crearCuentaCruce(page: Page, marca: string): Promise<Cuent
   });
   return { id, nombre, marca };
 }
+
+export const crearCuentaCruce = (page: Page, marca: string) =>
+  crearCuentaE2e(page, "ALIADO", `IMILE E2E Cruce ${marca}`, marca);
 
 /** Una fila: la guía y su hora de Bogotá; `null` deja la hora ilegible (el importador la rechaza). */
 export type Fila = [guia: string, hora: string | null];

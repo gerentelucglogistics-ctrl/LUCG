@@ -3,8 +3,10 @@ import type { Page } from "@playwright/test";
 import { expect } from "./bypass";
 import { apiConSesion, haySesion, testConSesion as test } from "./consola";
 import { importar, nuevaMarca } from "./cruce-datos";
+import { fecha, sinDesplazamiento, texto, titulo } from "./pantalla";
 import { escribir, hoyBogota } from "./recepcion-datos";
 import { claveSesion, sesionPorApi } from "./sesion";
+import { soloLocal } from "./solo-local";
 import {
   aLas,
   capturar,
@@ -12,7 +14,6 @@ import {
   crearCuentaDirecta,
   crearTarifa,
   envioPorReferencia,
-  exigirGeneralLocal,
   guias,
   mesAnterior,
   soloBase,
@@ -28,6 +29,7 @@ const api = process.env.BASE_URL_API;
 const bodega = { email: process.env.E2E_USER_BODEGA, password: process.env.E2E_PASS_BODEGA };
 /** Contra dev, la lista de facturables y su verificación tardan más que la espera por defecto. */
 const LENTO = { timeout: 20_000 };
+const TELEFONO = { width: 412, height: 915 };
 
 test.use({ screenshot: "off", trace: "off", video: "off" });
 test.setTimeout(240_000);
@@ -38,15 +40,6 @@ test.beforeEach(() => {
   test.skip(!api, "falta BASE_URL_API");
 });
 
-/** Fecha corta como la escribe la consola: «23 dic 2026». */
-const fecha = (dia: string) => {
-  const [a, m, d] = dia.split("-").map(Number);
-  return `${d} ${["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"][m! - 1]} ${a}`;
-};
-
-const titulo = (page: Page, nombre: string) => page.getByRole("heading", { level: 1, name: nombre, exact: true });
-/** El texto, dentro del contenido (el menú y los filtros repiten algunos). */
-const texto = (page: Page, t: string | RegExp) => page.getByRole("main").getByText(t, { exact: true });
 const dialogo = (page: Page, nombre: string | RegExp) =>
   page.getByRole("dialog", { name: nombre }).or(page.getByRole("alertdialog", { name: nombre }));
 const valorPrecio = (page: Page) => page.getByTestId("valor-precio");
@@ -59,15 +52,12 @@ async function elegir(page: Page, etiqueta: string, opcion: string) {
 
 const campoTarifa = (page: Page, etiqueta: string) => page.getByRole("textbox", { name: etiqueta, exact: true });
 
-/** Ni la página ni el contenido se desplazan a lo ancho en los anchos de la UI-SPEC. Deja la vista como estaba. */
-async function sinDesplazamiento(page: Page, pantalla: string) {
+/** `sinDesplazamiento` en los tres anchos del plan. Deja la vista como estaba. */
+async function sinDesplazamientoEnAnchos(page: Page, pantalla: string) {
   const antes = page.viewportSize()!;
-  for (const width of [412, 1024, 1440]) {
+  for (const width of [TELEFONO.width, 1024, 1440]) {
     await page.setViewportSize({ width, height: 900 });
-    const sobra = await page.evaluate(() =>
-      [document.documentElement, document.querySelector("main")!].map((e) => e.scrollWidth - e.clientWidth),
-    );
-    expect(sobra, `${pantalla} a ${width} px: píxeles de más (página, contenido)`).toEqual([0, 0]);
+    await sinDesplazamiento(page, `${pantalla} a ${width} px`);
   }
   await page.setViewportSize(antes);
 }
@@ -218,7 +208,7 @@ test("aliado: lo aceptado antes de la tarifa se asigna, se confirma el mes y el 
   const tabla = page.getByRole("table", { name: "Precios por resolver" });
   const filas = tabla.getByRole("row").filter({ hasText: "Aceptado antes de la primera tarifa" });
   await expect(filas).toHaveCount(3, LENTO);
-  await sinDesplazamiento(page, "Precios por resolver");
+  await sinDesplazamientoEnAnchos(page, "Precios por resolver");
 
   // Uno, desde su detalle.
   await filas.first().getByRole("link").click();
@@ -267,9 +257,7 @@ test("aliado: lo aceptado antes de la tarifa se asigna, se confirma el mes y el 
 });
 
 test("la tarifa general se programa y la toma una cuenta sin tarifa propia", async ({ page }) => {
-  const proyecto = test.info().project.name;
-  test.skip(proyecto !== "local", "la tarifa general es única y afecta a todas las cuentas: solo contra la base local");
-  exigirGeneralLocal(proyecto);
+  await soloLocal(page, "la tarifa general es única y afecta a todas las cuentas: solo contra la base local");
 
   await page.goto("/consola/tarifas/general");
   await page.getByRole("button", { name: "Nueva tarifa", exact: true }).click();
@@ -301,7 +289,7 @@ test("la tarifa general se programa y la toma una cuenta sin tarifa propia", asy
 });
 
 test.describe("en un teléfono", () => {
-  test.use({ viewport: { width: 412, height: 915 }, hasTouch: true });
+  test.use({ viewport: TELEFONO, hasTouch: true });
 
   test("E3 overflow: con nueve excepciones la revisión se desplaza por dentro y sus dos botones se tocan", async ({
     page,
@@ -357,16 +345,16 @@ test.describe("en un teléfono", () => {
     await guardar.tap();
     await expect(texto(page, `Tarifa guardada. Rige desde el ${fecha(hoyBogota())}.`)).toBeVisible(LENTO);
 
-    await sinDesplazamiento(page, "detalle de la tarifa");
+    await sinDesplazamientoEnAnchos(page, "detalle de la tarifa");
     await page.goto(`/consola/cuentas/${cuenta.id}?pestana=tarifas`);
     // En el teléfono la tabla de valores son tarjetas.
     await expect(page.getByRole("list", { name: "Valores de la tarifa" })).toContainText(municipios[8]!);
-    await sinDesplazamiento(page, "pestaña «Tarifas»");
+    await sinDesplazamientoEnAnchos(page, "pestaña «Tarifas»");
   });
 });
 
 test("E4 overflow: 600 envíos sin tarifa salen paginados y se asignan en una sola acción", async ({ page }) => {
-  test.skip(test.info().project.name !== "local", "el caso de volumen corre solo contra la base local");
+  await soloLocal(page, "el caso de volumen corre solo contra la base local");
   test.setTimeout(420_000);
   await page.goto("/consola");
   const cuenta = await crearCuentaAliada(page, nuevaMarca());
@@ -383,19 +371,19 @@ test("E4 overflow: 600 envíos sin tarifa salen paginados y se asignan en una so
       "GET",
       `/api/v1/tarifas/por-resolver?cuenta_id=${cuenta.id}&aviso=SIN_TARIFA&limite=500&posicion=${posicion}`,
     );
-  const [primera, resto] = [await porResolver(0), await porResolver(500)];
+  const [primera, resto] = await Promise.all([porResolver(0), porResolver(500)]);
   expect(primera.total).toBe(600);
   const motivos = [...primera.items, ...resto.items].map((i) => i.motivo);
   expect(motivos).toHaveLength(600);
   expect(new Set(motivos)).toEqual(new Set(["ANTERIOR_A_LA_TARIFA"]));
 
-  await page.setViewportSize({ width: 412, height: 915 });
+  await page.setViewportSize(TELEFONO);
   await page.goto(`/consola/reportes/precios?cuenta_id=${cuenta.id}&aviso=SIN_TARIFA`);
   const paginas = page.getByRole("navigation", { name: "Paginación" });
   await expect(paginas).toContainText("1–50 de 600", LENTO);
   await paginas.getByRole("button", { name: "Siguiente" }).click();
   await expect(paginas).toContainText("51–100 de 600", LENTO);
-  await sinDesplazamiento(page, "Precios por resolver con 600 envíos");
+  await sinDesplazamientoEnAnchos(page, "Precios por resolver con 600 envíos");
 
   await page.getByRole("button", { name: "Asignar tarifa a los 600", exact: true }).click();
   await expect(
@@ -412,12 +400,12 @@ test("E5 overflow: un historial de veinte cambios se lee entero sin ensanchar la
   const cuenta = await crearCuentaDirecta(page, nuevaMarca());
   // Con kilo adicional desde el primer kilo, cada peso distinto es otro precio.
   await crearTarifa(page, cuenta.id, { ...soloBase(8_000), kilos_incluidos: 1, kilo_adicional: 500 });
-  const envio = await capturar(page, cuenta.id, { peso: "1" });
+  const envio = await capturar(page, cuenta.id, "1");
   for (let peso = 2; peso <= 21; peso++) {
     await escribir(page, "POST", "/api/v1/bodega/pesos", { envio_id: envio.id, peso: String(peso) });
   }
 
-  await page.setViewportSize({ width: 412, height: 915 });
+  await page.setViewportSize(TELEFONO);
   await page.goto(`/consola/envios/${envio.id}`);
   const cambios = historialPrecio(page);
   await expect(cambios).toHaveCount(21, LENTO);
@@ -431,7 +419,7 @@ test("E5 overflow: un historial de veinte cambios se lee entero sin ensanchar la
   expect(cortadas).toHaveLength(0);
   await cambios.last().scrollIntoViewIfNeeded();
   await expect(cambios.last()).toBeInViewport();
-  await sinDesplazamiento(page, "envío con veinte cambios de precio");
+  await sinDesplazamientoEnAnchos(page, "envío con veinte cambios de precio");
 });
 
 test("E7 overflow: un total de diez cifras cabe en su tarjeta sin cortarse ni partirse", async ({ page }) => {
@@ -443,7 +431,7 @@ test("E7 overflow: un total de diez cifras cabe en su tarjeta sin cortarse ni pa
   await importar(page, cuenta, "llegada", aLas([guia], hoy, "00:01:00"));
   await importar(page, cuenta, "entregas", aLas([guia], hoy, "00:02:00"));
 
-  await page.setViewportSize({ width: 412, height: 915 });
+  await page.setViewportSize(TELEFONO);
   await page.goto(`/consola/reportes/facturables?cuenta_id=${cuenta.id}&periodo=${hoy.slice(0, 7)}`);
   // La primera es la de la tarjeta «Total»: va antes de las tablas.
   const cifra = texto(page, "$ 1.000.000.000").first();
@@ -460,5 +448,7 @@ test("E7 overflow: un total de diez cifras cabe en su tarjeta sin cortarse ni pa
     };
   });
   expect(medida).toEqual({ lineas: 1, sobra: 0, dentro: true, etiqueta: "Total" });
-  await sinDesplazamiento(page, "Facturables");
+  // La tabla ancha llega en otra consulta: sin esperarla se mediría la página sin ella.
+  await expect(page.getByRole("heading", { name: "Envíos (1)", exact: true })).toBeVisible(LENTO);
+  await sinDesplazamientoEnAnchos(page, "Facturables");
 });

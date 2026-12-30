@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import path from "node:path";
 import type { Page } from "@playwright/test";
 import { apiConSesion } from "./consola";
-import type { Cuenta, Fila } from "./cruce-datos";
+import { crearCuentaE2e, type Fila } from "./cruce-datos";
 import { escribir, hoyBogota } from "./recepcion-datos";
 
 // Datos sintéticos del e2e de las tarifas (fase 5.1, plan 05.1-23). Todo entra por la API de la plataforma, igual en local
@@ -11,7 +11,7 @@ import { escribir, hoyBogota } from "./recepcion-datos";
 // se toca en local (T-5.1-56).
 
 /** Valores de un destino como los pide la API: 0 en un adicional y `null` en la devolución son «no se cobra». */
-export type Valores = {
+type Valores = {
   base: number;
   kilos_incluidos: number | null;
   kilo_adicional: number;
@@ -27,67 +27,34 @@ export const soloBase = (base: number): Valores => ({
   devolucion: null,
 });
 
-const ES_DE_ESTA_MAQUINA = ["localhost", "127.0.0.1"];
-
-/**
- * Antes de cualquier escritura de la tarifa general. Además del nombre del proyecto mira las direcciones: `local` con
- * `BASE_URL_API` o `BASE_URL_WEB` de otro ambiente también escribiría allá.
- */
-export function exigirGeneralLocal(proyecto: string): void {
-  const destinos = [process.env.BASE_URL_API, process.env.BASE_URL_WEB ?? "http://localhost:5173"];
-  const local = destinos.every((url) => url && ES_DE_ESTA_MAQUINA.includes(new URL(url).hostname));
-  if (proyecto !== "local" || !local) {
-    throw new Error("la tarifa general solo se prueba contra la base local (D-05, T-5.1-56)");
-  }
-}
-
-const modalidad = {
-  modalidad_legal: "SUBCONTRATISTA",
-  operador_responsable: { razon_social: "E2E Operador", nit: "900000000-1" },
-};
-
-async function crearCuenta(page: Page, tipo: "DIRECTO" | "ALIADO", nombre: string, marca: string): Promise<Cuenta> {
-  const { id } = await escribir<{ id: string }>(page, "POST", "/api/v1/cuentas", {
-    tipo,
-    nombre,
-    contrato_inicial: { ...modalidad, vigente_desde: hoyBogota() },
-  });
-  return { id, nombre, marca };
-}
-
 export const crearCuentaDirecta = (page: Page, marca: string) =>
-  crearCuenta(page, "DIRECTO", `E2E Tarifas ${marca}`, marca);
+  crearCuentaE2e(page, "DIRECTO", `E2E Tarifas ${marca}`, marca);
 
 /** El nombre que empieza por «IMILE» le da el conector: así `importar` puede cargarle archivos. */
 export const crearCuentaAliada = (page: Page, marca: string) =>
-  crearCuenta(page, "ALIADO", `IMILE E2E Tarifas ${marca}`, marca);
+  crearCuentaE2e(page, "ALIADO", `IMILE E2E Tarifas ${marca}`, marca);
 
 /** Primera tarifa de una cuenta, desde hoy. */
-export async function crearTarifa(page: Page, cuentaId: string, valores: Valores): Promise<string> {
-  const { id } = await escribir<{ id: string }>(page, "POST", `/api/v1/cuentas/${cuentaId}/tarifas`, {
+export async function crearTarifa(page: Page, cuentaId: string, valores: Valores): Promise<void> {
+  await escribir(page, "POST", `/api/v1/cuentas/${cuentaId}/tarifas`, {
     vigente_desde: hoyBogota(),
     valores,
     excepciones: [],
   });
-  return id;
 }
 
-/** Envío de mostrador de un bulto, sin peso si no se dice. El municipio se resuelve por su nombre. */
-export async function capturar(
-  page: Page,
-  cuentaId: string,
-  { municipio = "Apartadó", peso }: { municipio?: string; peso?: string } = {},
-): Promise<{ id: string; guia_lucg: string }> {
+/** Envío de mostrador de un bulto a Apartadó, sin peso si no se dice. */
+export async function capturar(page: Page, cuentaId: string, peso?: string): Promise<{ id: string }> {
   return escribir(page, "POST", "/api/v1/capturas", {
     cuenta_id: cuentaId,
     caja_aqui: true,
     hora_dispositivo: new Date().toISOString(),
     bultos: 1,
-    ...(peso ? { peso } : {}),
+    peso,
     destinatario: "Destinatario de prueba",
     telefono: "3000000000",
     direccion: "Calle 1 # 1-1",
-    municipio,
+    municipio: "Apartadó",
   });
 }
 

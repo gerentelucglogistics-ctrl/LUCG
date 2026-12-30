@@ -155,3 +155,16 @@
   pasaron. Limitar los procesos de Vitest: `--minWorkers=1 --maxWorkers=5`.
 - **Limpieza no aplicada:** `FiltroUrl` sirve también en `Actas`, `Importaciones`, `Retenidos` y `CruceDiario`; el enlace de la guía está
   en cuatro tablas, y el aviso de éxito con foco se repite en `Envio`.
+
+## Vistos en la ola 14 (plan 23)
+
+- **D-16 como bodega no se comprueba en dev:** ningún workflow define `E2E_USER_BODEGA` ni `E2E_PASS_BODEGA`, y esa parte de
+  `tarifas.spec` queda anotada como omitida. En local pasó. Propuesta: sembrar un usuario de bodega de e2e en dev con sus secretos.
+- **`pnpm typecheck` y `pnpm lint` no revisan `e2e/`:** no hay `tsconfig` que incluya la carpeta.
+- **El detalle del envío muestra el municipio como código** («05045»). Visto en una captura.
+- **La prueba usa las 00:01 y las 00:02 de hoy** (lo fija el plan): entre las 00:00 y las 00:02 de Bogotá serían horas futuras.
+- **Limpieza no aplicada en los e2e:** `soloLocal` sirve también para el caso de volumen de `cruce.spec` y el de `pqr.spec`, que
+  hoy solo miran el nombre del proyecto; el `beforeEach` de precondiciones está en unas doce specs; el contrato sintético, en unos
+  diez archivos; la consulta a `/envios/resolver` y la sesión de otro usuario, en varios; y `testMatch` repite la misma lista en
+  `local` y `dev`.
+- **Sin aplicar, por tiempo de corrida:** `tarifas.spec` siembra dos veces un mes en curso (plan 23, prueba 2 y E7).
