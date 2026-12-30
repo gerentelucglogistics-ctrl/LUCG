@@ -27,6 +27,12 @@ export const MOTIVO_SIN_TARIFA: Record<NonNullable<PrecioEnvio["motivo"]>, strin
   SIN_DESTINO: "El envío no tiene municipio",
 };
 
+/** Los de «Precios por resolver»: los de un envío sin tarifa y el de uno sin peso (superficie 5). */
+export const MOTIVO_POR_RESOLVER: Record<Esquemas["PrecioPorResolverOut"]["motivo"], string> = {
+  ...MOTIVO_SIN_TARIFA,
+  SIN_PESO: "Cobrado con el precio base",
+};
+
 const porUnidad = (uno: string, varios: string) => (l: LineaPrecio) =>
   `${l.cantidad} ${l.cantidad === 1 ? uno : varios} × ${pesos(l.unitario)}`;
 
