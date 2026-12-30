@@ -1224,9 +1224,9 @@ Plans:
 - [x] 05.1-17-PLAN.md — (ola 10) formato, textos y consultas de la consola
 
 **Wave 11** *(blocked on Wave 10 completion)*
-- [ ] 05.1-18-PLAN.md — (ola 11) pestaña «Tarifas», «Tarifa general» y detalle
-- [ ] 05.1-20-PLAN.md — (ola 11) precio y peso en el envío y en «Clasificar»
-- [ ] 05.1-21-PLAN.md — (ola 11) pantalla de facturables con valores y peso en la captura
+- [x] 05.1-18-PLAN.md — (ola 11) pestaña «Tarifas», «Tarifa general» y detalle
+- [x] 05.1-20-PLAN.md — (ola 11) precio y peso en el envío y en «Clasificar»
+- [x] 05.1-21-PLAN.md — (ola 11) pantalla de facturables con valores y peso en la captura
 
 **Wave 12** *(blocked on Wave 11 completion)*
 - [ ] 05.1-19-PLAN.md — (ola 12) formulario de tarifa, revisión y corrección

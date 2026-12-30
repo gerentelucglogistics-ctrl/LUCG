@@ -106,3 +106,20 @@
 - **Corregir la zona cambia el precio en la API, pero `useCorregirZona` no refresca facturables:** la pantalla puede mostrar el valor
   viejo hasta 45 s. Plan 21. Por lectura del código, sin probarlo.
 - **Limpieza no aplicada:** `envios(n)` está repetido en cinco módulos de textos, y el arranque de las pruebas de hooks en doce archivos.
+
+## Vistos en la ola 11 (planes 18, 20 y 21)
+
+- **Planes 19 y 22, antes de fusionar a dev:** faltan las rutas `cuentas/:id/tarifas/nueva`, `tarifas/general/nueva`,
+  `tarifas/:id/editar`, `tarifas/:id/corregir` (19) y `reportes/precios` (22). Sus botones y enlaces ya están y hoy abren en blanco.
+- **Plan 23, sin mirar en navegador:** las pantallas de la ola a 412, 1024 y 1440 px, el total de diez cifras en su tarjeta y un
+  historial de veinte cambios, los dos a 412 px.
+- **Facturables calcula la lista dos veces al abrir un mes en borrador:** `/envios` rehace la lista completa, con su verificación y su
+  huella, y «Por revisar» lo hace otra vez. Sin medir. Propuesta: que `/envios` y `/por-revisar` no pasen por `verificar` ni la huella.
+- **PESO_INVALIDO no dice su campo:** lo ponen `captura.ts` y `DialogoCorregirPeso`. Propuesta: `extra={"campo": "peso"}` en
+  `envios/pesos.py`.
+- **`PesoCorregidoOut` no trae `peso_origen`:** «Clasificar» muestra el peso recién corregido sin su origen.
+- **«Peso guardado: … → …»** es un solo texto: el lector de pantalla lee la flecha.
+- **Asignar vuelve a pedir las tarifas del diálogo que se cierra** y espera esa respuesta.
+- **Limpieza no aplicada:** no poder cerrar un diálogo mientras guarda (`esperarAlGuardar`) y el foco al cerrarlo
+  (`useEnfocarTrasDialogo`) irían en `Dialogo`; `CrucesDiarios` y `CruceDiario` tienen su copia del foco. `InsigniaTarifa` repite
+  `InsigniaContrato`, y el enlace de la guía está en tres tablas.
