@@ -1,25 +1,28 @@
 import fs from "node:fs";
 import type { Page } from "@playwright/test";
 import { expect } from "./bypass";
-import { haySesion, testConSesion as test } from "./consola";
+import { apiConSesion, haySesion, testConSesion as test } from "./consola";
 import { importar, nuevaMarca } from "./cruce-datos";
-import { hoyBogota } from "./recepcion-datos";
+import { escribir, hoyBogota } from "./recepcion-datos";
 import { claveSesion, sesionPorApi } from "./sesion";
 import {
   aLas,
   capturar,
   crearCuentaAliada,
   crearCuentaDirecta,
+  crearTarifa,
   envioPorReferencia,
   exigirGeneralLocal,
   guias,
   mesAnterior,
+  soloBase,
   sumarExcel,
 } from "./tarifas-datos";
 
 // Tarifas de punta a punta por la consola, con API, worker y base reales (R60; plan 05.1-23). local y dev: cada corrida usa
 // sus propias cuentas, una DIRECTO «E2E Tarifas …» y una aliada «IMILE E2E Tarifas …», ficticias y con montos inventados.
 // La tarifa general solo se prueba en local (D-05, T-5.1-56). Sin capturas, trazas ni video: guardan tokens (T-5.1-57).
+// Las pruebas «E3», «E4», «E5» y «E7 overflow» son los respaldos del UI-SPEC; E4 siembra 600 envíos y corre solo en local.
 
 const api = process.env.BASE_URL_API;
 const bodega = { email: process.env.E2E_USER_BODEGA, password: process.env.E2E_PASS_BODEGA };
@@ -55,6 +58,19 @@ async function elegir(page: Page, etiqueta: string, opcion: string) {
 }
 
 const campoTarifa = (page: Page, etiqueta: string) => page.getByRole("textbox", { name: etiqueta, exact: true });
+
+/** Ni la página ni el contenido se desplazan a lo ancho en los anchos de la UI-SPEC. Deja la vista como estaba. */
+async function sinDesplazamiento(page: Page, pantalla: string) {
+  const antes = page.viewportSize()!;
+  for (const width of [412, 1024, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    const sobra = await page.evaluate(() =>
+      [document.documentElement, document.querySelector("main")!].map((e) => e.scrollWidth - e.clientWidth),
+    );
+    expect(sobra, `${pantalla} a ${width} px: píxeles de más (página, contenido)`).toEqual([0, 0]);
+  }
+  await page.setViewportSize(antes);
+}
 
 /** «Asignar tarifa» con la única tarifa que hay, ya elegida. */
 async function asignar(page: Page, efecto: string) {
@@ -202,6 +218,7 @@ test("aliado: lo aceptado antes de la tarifa se asigna, se confirma el mes y el 
   const tabla = page.getByRole("table", { name: "Precios por resolver" });
   const filas = tabla.getByRole("row").filter({ hasText: "Aceptado antes de la primera tarifa" });
   await expect(filas).toHaveCount(3, LENTO);
+  await sinDesplazamiento(page, "Precios por resolver");
 
   // Uno, desde su detalle.
   await filas.first().getByRole("link").click();
@@ -281,4 +298,167 @@ test("la tarifa general se programa y la toma una cuenta sin tarifa propia", asy
   await page.goto(`/consola/envios/${envio.id}`);
   await expect(valorPrecio(page)).toHaveText(/^\$ \d/);
   await expect(page.getByRole("link", { name: /^General, desde el / })).toBeVisible();
+});
+
+test.describe("en un teléfono", () => {
+  test.use({ viewport: { width: 412, height: 915 }, hasTouch: true });
+
+  test("E3 overflow: con nueve excepciones la revisión se desplaza por dentro y sus dos botones se tocan", async ({
+    page,
+  }) => {
+    await page.goto("/consola");
+    const cuenta = await crearCuentaDirecta(page, nuevaMarca());
+    const catalogo = await apiConSesion<{ municipio: string; zona_id: string | null }[]>(
+      page,
+      "GET",
+      "/api/v1/tarifas/destinos",
+    );
+    const municipios = catalogo.filter((d) => d.zona_id === null).map((d) => d.municipio);
+    expect(municipios).toHaveLength(9);
+
+    await page.goto(`/consola/cuentas/${cuenta.id}/tarifas/nueva`);
+    await page.getByLabel("Vigente desde", { exact: true }).fill(hoyBogota());
+    await campoTarifa(page, "Precio base por envío ($)").fill("8000");
+    await campoTarifa(page, "Kilo adicional ($, opcional)").fill("500");
+    await campoTarifa(page, "Kilos incluidos en el precio base").fill("5");
+    const agregar = page.getByRole("button", { name: "Agregar excepción", exact: true });
+    for (const [i, municipio] of municipios.entries()) {
+      await agregar.tap();
+      await page.getByRole("group", { name: `Excepción ${i + 1}` }).getByRole("combobox", { name: "Destino" }).click();
+      await page.getByRole("option", { name: municipio, exact: true }).click();
+    }
+    await expect(agregar).toBeDisabled();
+
+    const revisar = page.getByRole("button", { name: "Revisar tarifa", exact: true });
+    await revisar.tap();
+    const revision = dialogo(page, "Guardar tarifa");
+    const volver = revision.getByRole("button", { name: "Volver", exact: true });
+    const guardar = revision.getByRole("button", { name: "Guardar tarifa", exact: true });
+    // Todos los destinos y las nueve excepciones.
+    const destinos = revision.getByRole("listitem");
+    await expect(destinos).toHaveCount(10);
+    const desplazables = () =>
+      revision.evaluate(
+        (d) =>
+          [d, ...d.querySelectorAll("*")].filter(
+            (e) => e.scrollHeight > e.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(e).overflowY),
+          ).length,
+      );
+    await expect.poll(desplazables).toBeGreaterThan(0);
+    await expect(destinos.last()).not.toBeInViewport();
+    await destinos.last().scrollIntoViewIfNeeded();
+    await expect(destinos.last()).toBeInViewport();
+    // Con la lista al final, el pie sigue entero en la pantalla.
+    await expect(volver).toBeInViewport({ ratio: 1 });
+    await expect(guardar).toBeInViewport({ ratio: 1 });
+    await volver.tap();
+    await expect(revision).toHaveCount(0);
+    await revisar.tap();
+    await guardar.tap();
+    await expect(texto(page, `Tarifa guardada. Rige desde el ${fecha(hoyBogota())}.`)).toBeVisible(LENTO);
+
+    await sinDesplazamiento(page, "detalle de la tarifa");
+    await page.goto(`/consola/cuentas/${cuenta.id}?pestana=tarifas`);
+    // En el teléfono la tabla de valores son tarjetas.
+    await expect(page.getByRole("list", { name: "Valores de la tarifa" })).toContainText(municipios[8]!);
+    await sinDesplazamiento(page, "pestaña «Tarifas»");
+  });
+});
+
+test("E4 overflow: 600 envíos sin tarifa salen paginados y se asignan en una sola acción", async ({ page }) => {
+  test.skip(test.info().project.name !== "local", "el caso de volumen corre solo contra la base local");
+  test.setTimeout(420_000);
+  await page.goto("/consola");
+  const cuenta = await crearCuentaAliada(page, nuevaMarca());
+  const antes = mesAnterior();
+  const referencias = guias(cuenta.marca, 600);
+  await importar(page, cuenta, "llegada", aLas(referencias.slice(0, 300), antes.llegada, "05:00:00"));
+  await importar(page, cuenta, "llegada", aLas(referencias.slice(300), antes.llegada, "05:00:00"));
+  await crearTarifa(page, cuenta.id, soloBase(8_000));
+
+  type PorResolver = { total: number; items: { motivo: string }[] };
+  const porResolver = (posicion: number) =>
+    apiConSesion<PorResolver>(
+      page,
+      "GET",
+      `/api/v1/tarifas/por-resolver?cuenta_id=${cuenta.id}&aviso=SIN_TARIFA&limite=500&posicion=${posicion}`,
+    );
+  const [primera, resto] = [await porResolver(0), await porResolver(500)];
+  expect(primera.total).toBe(600);
+  const motivos = [...primera.items, ...resto.items].map((i) => i.motivo);
+  expect(motivos).toHaveLength(600);
+  expect(new Set(motivos)).toEqual(new Set(["ANTERIOR_A_LA_TARIFA"]));
+
+  await page.setViewportSize({ width: 412, height: 915 });
+  await page.goto(`/consola/reportes/precios?cuenta_id=${cuenta.id}&aviso=SIN_TARIFA`);
+  const paginas = page.getByRole("navigation", { name: "Paginación" });
+  await expect(paginas).toContainText("1–50 de 600", LENTO);
+  await paginas.getByRole("button", { name: "Siguiente" }).click();
+  await expect(paginas).toContainText("51–100 de 600", LENTO);
+  await sinDesplazamiento(page, "Precios por resolver con 600 envíos");
+
+  await page.getByRole("button", { name: "Asignar tarifa a los 600", exact: true }).click();
+  await expect(
+    dialogo(page, "Asignar tarifa").getByText(`Se asigna la misma tarifa a 600 envíos sin tarifa de ${cuenta.nombre}.`),
+  ).toBeVisible(LENTO);
+  await asignar(page, "Total de los 600 envíos: $ 4.800.000");
+  await expect(texto(page, "Tarifa asignada a 600 envíos.")).toBeVisible();
+  await expect(page.getByText("Ningún envío coincide", { exact: true })).toBeVisible(LENTO);
+  expect((await porResolver(0)).total).toBe(0);
+});
+
+test("E5 overflow: un historial de veinte cambios se lee entero sin ensanchar la página", async ({ page }) => {
+  await page.goto("/consola");
+  const cuenta = await crearCuentaDirecta(page, nuevaMarca());
+  // Con kilo adicional desde el primer kilo, cada peso distinto es otro precio.
+  await crearTarifa(page, cuenta.id, { ...soloBase(8_000), kilos_incluidos: 1, kilo_adicional: 500 });
+  const envio = await capturar(page, cuenta.id, { peso: "1" });
+  for (let peso = 2; peso <= 21; peso++) {
+    await escribir(page, "POST", "/api/v1/bodega/pesos", { envio_id: envio.id, peso: String(peso) });
+  }
+
+  await page.setViewportSize({ width: 412, height: 915 });
+  await page.goto(`/consola/envios/${envio.id}`);
+  const cambios = historialPrecio(page);
+  await expect(cambios).toHaveCount(21, LENTO);
+  await expect(cambios.first()).toContainText("Peso corregido, de 20 kg a 21 kg");
+  await expect(cambios.nth(19)).toContainText("Peso corregido, de 1 kg a 2 kg");
+  await expect(cambios.last()).toContainText("Precio inicial: $ 8.000");
+  // Ninguna entrada se sale de la pantalla ni recorta su texto.
+  const cortadas = await cambios.evaluateAll((entradas) =>
+    entradas.filter((e) => e.scrollWidth > e.clientWidth || e.getBoundingClientRect().right > window.innerWidth),
+  );
+  expect(cortadas).toHaveLength(0);
+  await cambios.last().scrollIntoViewIfNeeded();
+  await expect(cambios.last()).toBeInViewport();
+  await sinDesplazamiento(page, "envío con veinte cambios de precio");
+});
+
+test("E7 overflow: un total de diez cifras cabe en su tarjeta sin cortarse ni partirse", async ({ page }) => {
+  await page.goto("/consola");
+  const cuenta = await crearCuentaAliada(page, nuevaMarca());
+  await crearTarifa(page, cuenta.id, soloBase(1_000_000_000));
+  const hoy = hoyBogota();
+  const [guia] = guias(cuenta.marca, 1) as [string];
+  await importar(page, cuenta, "llegada", aLas([guia], hoy, "00:01:00"));
+  await importar(page, cuenta, "entregas", aLas([guia], hoy, "00:02:00"));
+
+  await page.setViewportSize({ width: 412, height: 915 });
+  await page.goto(`/consola/reportes/facturables?cuenta_id=${cuenta.id}&periodo=${hoy.slice(0, 7)}`);
+  // La primera es la de la tarjeta «Total»: va antes de las tablas.
+  const cifra = texto(page, "$ 1.000.000.000").first();
+  await expect(cifra).toBeVisible(LENTO);
+  const medida = await cifra.evaluate((e) => {
+    const rango = document.createRange();
+    rango.selectNodeContents(e);
+    const tarjeta = e.parentElement!;
+    return {
+      lineas: rango.getClientRects().length,
+      sobra: tarjeta.scrollWidth - tarjeta.clientWidth,
+      dentro: rango.getBoundingClientRect().right <= tarjeta.getBoundingClientRect().right,
+      etiqueta: tarjeta.firstElementChild?.textContent,
+    };
+  });
+  expect(medida).toEqual({ lineas: 1, sobra: 0, dentro: true, etiqueta: "Total" });
+  await sinDesplazamiento(page, "Facturables");
 });

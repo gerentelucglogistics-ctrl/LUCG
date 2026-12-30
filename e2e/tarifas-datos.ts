@@ -10,6 +10,23 @@ import { escribir, hoyBogota } from "./recepcion-datos";
 // los montos son inventados. La tarifa general es única, no se borra y afecta a todas las cuentas que no son aliados: solo
 // se toca en local (T-5.1-56).
 
+/** Valores de un destino como los pide la API: 0 en un adicional y `null` en la devolución son «no se cobra». */
+export type Valores = {
+  base: number;
+  kilos_incluidos: number | null;
+  kilo_adicional: number;
+  bulto_adicional: number;
+  devolucion: number | null;
+};
+
+export const soloBase = (base: number): Valores => ({
+  base,
+  kilos_incluidos: null,
+  kilo_adicional: 0,
+  bulto_adicional: 0,
+  devolucion: null,
+});
+
 const ES_DE_ESTA_MAQUINA = ["localhost", "127.0.0.1"];
 
 /**
@@ -44,6 +61,16 @@ export const crearCuentaDirecta = (page: Page, marca: string) =>
 /** El nombre que empieza por «IMILE» le da el conector: así `importar` puede cargarle archivos. */
 export const crearCuentaAliada = (page: Page, marca: string) =>
   crearCuenta(page, "ALIADO", `IMILE E2E Tarifas ${marca}`, marca);
+
+/** Primera tarifa de una cuenta, desde hoy. */
+export async function crearTarifa(page: Page, cuentaId: string, valores: Valores): Promise<string> {
+  const { id } = await escribir<{ id: string }>(page, "POST", `/api/v1/cuentas/${cuentaId}/tarifas`, {
+    vigente_desde: hoyBogota(),
+    valores,
+    excepciones: [],
+  });
+  return id;
+}
 
 /** Envío de mostrador de un bulto, sin peso si no se dice. El municipio se resuelve por su nombre. */
 export async function capturar(
