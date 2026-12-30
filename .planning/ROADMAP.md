@@ -1214,7 +1214,7 @@ Plans:
 
 **Wave 8** *(blocked on Wave 7 completion)*
 *Orquestador: `gsd-executor` de vuelta en `sonnet` antes de lanzar esta ola.*
-- [ ] 05.1-14-PLAN.md — (ola 8) S-8 cerrado: recálculo en el worker solo si la medición lo pide
+- [x] 05.1-14-PLAN.md — (ola 8) S-8 cerrado: recálculo en el worker solo si la medición lo pide
 
 **Wave 9** *(blocked on Wave 8 completion)*
 - [ ] 05.1-15-PLAN.md — (ola 9) precio oculto por rol, entradas extremas y contrato de API sin tarifa general

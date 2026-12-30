@@ -78,3 +78,8 @@
   un alta o corrección de tarifa, que respondería TARIFAS_OCUPADAS.
 - **Limpieza no aplicada:** el día que decide la tarifa está en SQL (`_LEER_CON_TARIFA`) y en Python (`_decidir`), porque se lee todo en una
   sentencia: quien cambie uno cambia el otro. `completar.py` repite la expresión del día de creación (`_CREADO_EL`).
+
+## Vistos en la ola 8 (plan 14)
+
+- **Planes 17, 18, 21 y 24:** S-8 quedó síncrono, así que no aplica lo que condicionan a «si S-8 quedó en worker»: la consulta cada 5 s,
+  «Recálculo en curso», PRECIOS_RECALCULANDO y la migración 20261229000100, que no existe.
