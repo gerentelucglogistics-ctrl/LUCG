@@ -1235,7 +1235,7 @@ Plans:
 - [x] 05.1-22-PLAN.md — (ola 13) pantalla «Precios por resolver»
 
 **Wave 14** *(blocked on Wave 13 completion)*
-- [ ] 05.1-23-PLAN.md — (ola 14) prueba de punta a punta y respaldos de la interfaz
+- [x] 05.1-23-PLAN.md — (ola 14) prueba de punta a punta y respaldos de la interfaz
 
 **Wave 15** *(blocked on Wave 14 completion)*
 - [ ] 05.1-24-PLAN.md — (ola 15) revisión final, suite desde cero y ciclo 1 en dev

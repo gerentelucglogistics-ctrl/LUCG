@@ -3,18 +3,18 @@ gsd_state_version: "1.0"
 milestone: v1.0
 current_phase: "5.1"
 current_phase_name: Tarifas con historial
-current_plan: 23
+current_plan: 24
 status: executing
-stopped_at: "Fase 5.1: olas 1 a 13 de 16 completas (planes 01 a 22 y 26); siguiente: /gsd:execute-phase 5.1 --wave 14 (plan 23)"
-last_updated: "2026-12-30T19:38:28.000Z"
+stopped_at: "Fase 5.1: olas 1 a 14 de 16 completas (planes 01 a 23 y 26); siguiente: /gsd:execute-phase 5.1 --wave 15 (plan 24)"
+last_updated: "2026-12-30T21:09:57.000Z"
 last_activity: 2026-12-30
-last_activity_desc: "Fase 5.1: ola 13 completa, 23 de 26 planes"
+last_activity_desc: "Fase 5.1: ola 14 completa, 24 de 26 planes"
 state_head: 6f35f04623d3b2f92903a9de89f6e7944f971b77
 progress:
   total_phases: 40
   completed_phases: 28
   total_plans: 477
-  completed_plans: 474
+  completed_plans: 475
   percent: 70
 milestone_name: milestone
 ---
@@ -26,13 +26,13 @@ milestone_name: milestone
 **Fase 4.4 (Inventario inicial, capacitación y operación en paralelo) completada en dev y promovida el 2026-12-28**
 (ADR-038 y ADR-039): 30 planes en 17 olas, con las migraciones 0032 (cruce) y 0033 (rol de copias); ciclos en los PR #134 y #135;
 promoción en el #136 (merge `eb70e80`). Prod: run 52258765671, en espera de la aprobación de jaras97 (leído el
-2026-12-28). Sigue la 5.1: planeada el 2026-12-28, 26 planes en 16 olas; olas 1 a 13 ejecutadas en local
+2026-12-28). Sigue la 5.1: planeada el 2026-12-28, 26 planes en 16 olas; olas 1 a 14 ejecutadas en local
 (migración 0034, ADR-040, fórmula del precio, medida base de la importación, primera tarifa de una cuenta, precio
 visible en el envío, precio de los aliados, vigencias, tarifa general, peso declarado,
 corrección de una tarifa, corrección del peso, facturables con valores, precios por resolver, asignación de tarifa, confirmación con valores
 medidas de volumen, con S-8 cerrado como síncrono, precio oculto por rol, contrato de API, carreras de candados, textos y
 consultas de la consola, pantallas de tarifas, de precio y peso en el envío y de facturables con valores, formulario de
-tarifa con revisión y corrección, y pantalla «Precios por resolver»).
+tarifa con revisión y corrección, pantalla «Precios por resolver», y recorrido de tarifas en el navegador).
 Las olas se lanzan con `--wave`
 por el cambio de modelo del ejecutor (ROADMAP, Phase 5.1).
 
@@ -750,22 +750,22 @@ See: .planning/PROJECT.md (updated 2026-11-26)
 ## Current Position
 
 Phase: 5.1 (Tarifas con historial) — EXECUTING
-Plan: 23 of 26 completos (01 a 22 y 26); sigue el 23, solo en la ola 14
+Plan: 24 of 26 completos (01 a 23 y 26); sigue el 24, solo en la ola 15
 **Current Phase:** 5.1
 **Current Phase Name:** Tarifas con historial
-**Current Plan:** 23
+**Current Plan:** 24
 **Total Plans in Phase:** 26
 **Status:** Executing Phase 5.1
-**Last Activity:** 2026-12-30 — Fase 5.1, ola 13 completa
-**Last Activity Description:** Fase 5.1: ola 13 completa, 23 de 26 planes
+**Last Activity:** 2026-12-30 — Fase 5.1, ola 14 completa
+**Last Activity Description:** Fase 5.1: ola 14 completa, 24 de 26 planes
 
 Progress: [███████░░░] 70% (28 de 40 fases completas)
 
 ## Session Continuity
 
-**Last session:** 2026-12-30T19:38:28.000Z
-**Stopped at:** Fase 5.1: olas 1 a 13 de 16 completas (planes 01 a 22 y 26); siguiente: /gsd:execute-phase 5.1 --wave 14 (plan 23)
-**Resume File:** .planning/phases/05.1-tarifas-con-historial/05.1-23-PLAN.md
+**Last session:** 2026-12-30T21:09:57.000Z
+**Stopped at:** Fase 5.1: olas 1 a 14 de 16 completas (planes 01 a 23 y 26); siguiente: /gsd:execute-phase 5.1 --wave 15 (plan 24)
+**Resume File:** .planning/phases/05.1-tarifas-con-historial/05.1-24-PLAN.md
 
 ## Performance Metrics
 
