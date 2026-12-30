@@ -360,3 +360,23 @@ describe("rutas de la consola: detalle de la tarifa (fase 5.1)", () => {
     expect(matchRoutes(rutas, "/consola/tarifas/abc")?.[0]?.route.path).toBe("/consola/tarifas/:id");
   });
 });
+
+describe("rutas de la consola: formulario de tarifa (fase 5.1)", () => {
+  const registradas = rutasConsola.map((r) => ({ path: `/consola/${r.path}` }));
+
+  it.each([
+    ["cuentas/:id/tarifas/nueva", "Nueva tarifa", "/consola/cuentas/c1/tarifas/nueva"],
+    ["tarifas/general/nueva", "Nueva tarifa general", "/consola/tarifas/general/nueva"],
+    ["tarifas/:id/editar", "Editar tarifa programada", "/consola/tarifas/t1/editar"],
+    ["tarifas/:id/corregir", "Corregir tarifa", "/consola/tarifas/t1/corregir"],
+  ])("«%s» va oculta y exige tarifas.editar", (path, texto, url) => {
+    expect(porPath(path)).toMatchObject({ texto, permiso: "tarifas.editar", oculta: true, seccion: "Administración" });
+    expect(matchRoutes(registradas, url)?.at(-1)?.route.path).toBe(`/consola/${path}`);
+  });
+
+  it("«tarifas/general/nueva» va antes que «tarifas/:id»", () => {
+    const indice = (path: string) => rutasConsola.findIndex((r) => r.path === path);
+    expect(indice("tarifas/general/nueva")).toBeGreaterThan(-1);
+    expect(indice("tarifas/general/nueva")).toBeLessThan(indice("tarifas/:id"));
+  });
+});

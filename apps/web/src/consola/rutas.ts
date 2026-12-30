@@ -40,6 +40,7 @@ import CruceDiario from "./pantallas/CruceDiario";
 import CrucesDiarios from "./pantallas/CrucesDiarios";
 import { DetalleActa } from "./pantallas/Acta";
 import DetalleTarifa from "./pantallas/DetalleTarifa";
+import { CorregirTarifa, EditarTarifa, NuevaTarifaCuenta, NuevaTarifaGeneral } from "./pantallas/FormularioTarifa";
 import { ListaActas } from "./pantallas/Actas";
 import Carga from "./pantallas/Carga";
 import Clasificar from "./pantallas/Clasificar";
@@ -297,8 +298,27 @@ export const rutasConsola: RutaConsola[] = [
     permiso: "cuentas.ver",
     oculta: true,
   },
+  {
+    path: "cuentas/:id/tarifas/nueva",
+    texto: "Nueva tarifa",
+    Icono: Building2,
+    seccion: "Administración",
+    Pantalla: NuevaTarifaCuenta,
+    permiso: "tarifas.editar",
+    oculta: true,
+  },
   // Tarifas de cuenta (5.1, D-05): la general no pertenece a ninguna cuenta, por eso tiene entrada propia.
   { path: "tarifas/general", texto: "Tarifa general", Icono: Tag, seccion: "Administración", Pantalla: TarifaGeneral, permiso: "tarifas.ver" },
+  // Ruta propia para la general: sin cuenta en una ruta compartida se crearía una tarifa para todos (T-5.1-44).
+  {
+    path: "tarifas/general/nueva",
+    texto: "Nueva tarifa general",
+    Icono: Tag,
+    seccion: "Administración",
+    Pantalla: NuevaTarifaGeneral,
+    permiso: "tarifas.editar",
+    oculta: true,
+  },
   // `tarifas/general` va antes: el path fijo gana al parámetro.
   {
     path: "tarifas/:id",
@@ -307,6 +327,24 @@ export const rutasConsola: RutaConsola[] = [
     seccion: "Administración",
     Pantalla: DetalleTarifa,
     permiso: "tarifas.ver",
+    oculta: true,
+  },
+  {
+    path: "tarifas/:id/editar",
+    texto: "Editar tarifa programada",
+    Icono: Tag,
+    seccion: "Administración",
+    Pantalla: EditarTarifa,
+    permiso: "tarifas.editar",
+    oculta: true,
+  },
+  {
+    path: "tarifas/:id/corregir",
+    texto: "Corregir tarifa",
+    Icono: Tag,
+    seccion: "Administración",
+    Pantalla: CorregirTarifa,
+    permiso: "tarifas.editar",
     oculta: true,
   },
   { path: "usuarios", texto: "Usuarios", Icono: UserCog, seccion: "Administración", Pantalla: Usuarios, permiso: "usuarios.ver" },
