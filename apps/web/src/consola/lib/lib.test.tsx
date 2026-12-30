@@ -15,7 +15,7 @@ import {
   textoTipoCuenta,
   textoTipoDocumento,
 } from "./etiquetas";
-import { fechaHora, kilos, pesos, textoMulta } from "./formato";
+import { conMiles, fechaHora, kilos, leerPesos, pesos, textoMulta } from "./formato";
 import { useCuenta } from "./useCuenta";
 
 const GET = vi.fn();
@@ -166,6 +166,31 @@ function clienteConLista(lista: unknown[]) {
   cliente.setQueryData(claves.cuentas, lista);
   return cliente;
 }
+
+describe("pesos escritos a mano (D-17)", () => {
+  it.each([
+    ["30.000", 30000],
+    ["30000", 30000],
+    [" 3000 ", 3000],
+    ["1.234.567", 1234567],
+    ["0", 0],
+  ])("leerPesos(%s) → %s", (texto, valor) => {
+    expect(leerPesos(texto)).toBe(valor);
+  });
+
+  it.each(["3.00", "30.00", "30,5", "30.000,5", "1.0000", "-1", "+1", "1e3", "abc", "$ 3000", "30 000", "", "  "])(
+    "leerPesos(%j) → null: decimales, letras, signos y vacío no entran",
+    (texto) => {
+      expect(leerPesos(texto)).toBeNull();
+    },
+  );
+
+  it("conMiles deja el campo como se muestra, y leerPesos lo vuelve a leer", () => {
+    expect(conMiles(30000)).toBe("30.000");
+    expect(conMiles(500)).toBe("500");
+    expect(leerPesos(conMiles(1234567))).toBe(1234567);
+  });
+});
 
 describe("useCuentas", () => {
   it("pide las cuentas aliadas activas e invalidar el prefijo de cuentas las vuelve a pedir", async () => {

@@ -30,6 +30,17 @@ export function pesos(valor: number | string): string {
   return `$ ${PESOS.format(Number(valor))}`;
 }
 
+/** `30000` → `30.000`: como queda un campo de pesos al salir de él. */
+export function conMiles(valor: number): string {
+  return PESOS.format(valor);
+}
+
+/** «30000» o «30.000» → 30000. Con decimales, letras, signos o vacío, null: «3.00» no se lee como 300 (D-17). */
+export function leerPesos(texto: string): number | null {
+  const limpio = texto.trim();
+  return /^(\d+|\d{1,3}(\.\d{3})+)$/.test(limpio) ? Number(limpio.replaceAll(".", "")) : null;
+}
+
 /** `4.5` → `4,5 kg`: coma decimal, hasta 3 decimales y sin ceros al final. */
 export function kilos(valor: number | string): string {
   return `${KILOS.format(Number(valor))} kg`;
