@@ -1,6 +1,9 @@
 import type { components } from "@lucg/api-client";
-import { render, screen, within } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { onlineManager } from "@tanstack/react-query";
+import { act, render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { MemoryRouter } from "react-router-dom";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { TarjetaPrecio } from "./TarjetaPrecio";
 
 type Precio = components["schemas"]["PrecioEnvioOut"];
@@ -28,7 +31,31 @@ const PRECIO: Precio = {
 };
 const SIN_TARIFA: Precio = { ...PRECIO, situacion: "SIN_TARIFA", total: null, lineas: [], kilos_incluidos: null, tarifa: null };
 
-const pintar = (cambios: Partial<Precio> = {}, base = PRECIO) => render(<TarjetaPrecio precio={{ ...base, ...cambios }} />);
+const alAsignar = vi.fn();
+const pintar = (cambios: Partial<Precio> = {}, base = PRECIO) =>
+  render(
+    <MemoryRouter>
+      <TarjetaPrecio precio={{ ...base, ...cambios }} guia="LUCG-0001" alAsignar={alAsignar} />
+    </MemoryRouter>,
+  );
+type Cambio = Precio["historial"][number];
+const cambio = (c: Partial<Cambio>): Cambio => ({
+  causa: "INICIAL",
+  antes: null,
+  despues: 8000,
+  peso: null,
+  destino: null,
+  devolucion: null,
+  motivo: null,
+  autor: null,
+  creado_en: "2027-01-05T15:00:00Z",
+  ...c,
+});
+const entradas = () =>
+  within(screen.getByRole("list", { name: "Historial del precio" }))
+    .getAllByRole("listitem")
+    .map((li) => li.textContent);
+afterEach(() => act(() => onlineManager.setOnline(true)));
 /** Pares «concepto, valor» del desglose, en orden. */
 const desglose = () =>
   within(screen.getByTestId("desglose-precio"))
@@ -126,5 +153,87 @@ describe("TarjetaPrecio", () => {
     pintar({ total: 0, lineas: [] });
     expect(screen.getByTestId("valor-precio")).toHaveTextContent(/^\$ 0$/);
     expect(screen.queryByText("Sin tarifa")).not.toBeInTheDocument();
+  });
+
+  it("nombra la tarifa usada y enlaza a su detalle", () => {
+    pintar();
+    expect(screen.getByRole("link", { name: "De la cuenta, desde el 1 ene 2027 · TURBO" })).toHaveAttribute(
+      "href",
+      "/consola/tarifas/t1",
+    );
+  });
+
+  it("explica el redondeo del kilo empezado", () => {
+    pintar({ redondeo: { peso_kg: "7.200", exceso_kg: "2.200", cobrados: 3 } });
+    expect(screen.getByText("Pesa 7,2 kg: 2,2 kg por encima de los incluidos se cobran como 3.")).toBeInTheDocument();
+  });
+
+  it.each([
+    ["con cobro", "DEVOLUCION_COBRADA", 4000, ["Se devolvió: el precio de la entrega no se cobra.", "Devolución: $ 4.000"]],
+    ["sin cobro", "DEVOLUCION_SIN_COBRO", null, ["Se devolvió: el precio de la entrega no se cobra.", "Devolución: no se cobra"]],
+    ["parcial", "ENTREGA_PARCIAL", null, ["Se cobra la entrega; la devolución no se cobra aparte."]],
+  ] as const)("devuelto %s (D-13, D-20)", (_caso, caso, valor, lineas) => {
+    pintar({ devolucion: { caso, valor } });
+    for (const linea of lineas) expect(screen.getByText(linea)).toBeInTheDocument();
+  });
+
+  it("en una lista confirmada enlaza al mes", () => {
+    pintar({ lista: { periodo: "2026-11", cuenta_id: "c1" } });
+    expect(
+      screen.getByRole("link", { name: "En la lista de facturables de noviembre de 2026. El precio ya no cambia." }),
+    ).toHaveAttribute("href", "/consola/reportes/facturables?cuenta_id=c1&periodo=2026-11");
+  });
+
+  it("con una sola entrada no hay historial", () => {
+    pintar({ historial: [cambio({})] });
+    expect(screen.queryByRole("heading", { name: "Historial del precio" })).not.toBeInTheDocument();
+  });
+
+  it("dice qué cambió, de cuánto a cuánto, quién y por qué, en el orden de la API (D-07, D-21)", () => {
+    pintar({
+      historial: [
+        cambio({ causa: "LLEGADA", antes: 9000, despues: null }),
+        cambio({ causa: "DESTINO", antes: 8000, despues: 9000 }),
+        cambio({ causa: "ASIGNACION", despues: 8000, motivo: "Acordado con la cuenta", autor: "Ana Pérez" }),
+        cambio({ causa: "CORRECCION", antes: 30000, despues: 3000, motivo: "Valor mal digitado\nen la carga" }),
+        cambio({ causa: "PESO", antes: 8000, despues: 9500, peso: { antes: "4.000", despues: "7.200" } }),
+        cambio({ causa: "INICIAL", despues: 8000 }),
+      ],
+    });
+    expect(screen.getByRole("heading", { level: 3, name: "Historial del precio" })).toBeInTheDocument();
+    const [llegada, destino, asignacion, correccion, peso, inicial] = entradas();
+    expect(llegada).toContain("Llegó la llegada a bodega: de $ 9.000 → a sin tarifa");
+    expect(destino).toContain("Cambiaron los bultos: de $ 8.000 → a $ 9.000");
+    expect(asignacion).toContain("Tarifa asignada: $ 8.000");
+    expect(asignacion).toContain("Acordado con la cuenta");
+    expect(asignacion).toContain("Ana Pérez · 2027-01-05 10:00");
+    expect(correccion).toContain("Tarifa corregida: de $ 30.000 → a $ 3.000");
+    expect(peso).toContain("Peso corregido, de 4 kg a 7,2 kg: de $ 8.000 → a $ 9.500");
+    expect(inicial).toContain("Precio inicial: $ 8.000");
+    // El motivo, completo y en sus líneas.
+    expect(screen.getByText(/Valor mal digitado/)).toHaveClass("whitespace-pre-wrap", "break-words");
+  });
+
+  it("el cambio de lo que se cobra por devolver va en su línea", () => {
+    pintar({
+      historial: [
+        cambio({ causa: "CORRECCION", antes: 8000, despues: 8000, devolucion: { antes: 4000, despues: null } }),
+        cambio({}),
+      ],
+    });
+    expect(entradas()[0]).toContain("Devolución: de $ 4.000 → a no se cobra");
+  });
+
+  it("ofrece «Asignar tarifa» solo si la API la permite, y no sin conexión", async () => {
+    const { unmount } = pintar({}, SIN_TARIFA);
+    expect(screen.queryByRole("button", { name: /Asignar tarifa/ })).not.toBeInTheDocument();
+    unmount();
+    pintar({ motivo: "ANTERIOR_A_LA_TARIFA", acciones_permitidas: ["ASIGNAR"] }, SIN_TARIFA);
+    expect(screen.getByText("Aceptado antes de la primera tarifa")).toBeInTheDocument();
+    const boton = screen.getByRole("button", { name: "Asignar tarifa a la guía LUCG-0001" });
+    await userEvent.click(boton);
+    expect(alAsignar).toHaveBeenCalled();
+    act(() => onlineManager.setOnline(false));
+    expect(boton).toBeDisabled();
   });
 });
