@@ -1229,7 +1229,7 @@ Plans:
 - [x] 05.1-21-PLAN.md — (ola 11) pantalla de facturables con valores y peso en la captura
 
 **Wave 12** *(blocked on Wave 11 completion)*
-- [ ] 05.1-19-PLAN.md — (ola 12) formulario de tarifa, revisión y corrección
+- [x] 05.1-19-PLAN.md — (ola 12) formulario de tarifa, revisión y corrección
 
 **Wave 13** *(blocked on Wave 12 completion)*
 - [ ] 05.1-22-PLAN.md — (ola 13) pantalla «Precios por resolver»

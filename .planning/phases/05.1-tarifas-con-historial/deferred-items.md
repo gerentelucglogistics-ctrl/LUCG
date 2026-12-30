@@ -109,8 +109,8 @@
 
 ## Vistos en la ola 11 (planes 18, 20 y 21)
 
-- **Planes 19 y 22, antes de fusionar a dev:** faltan las rutas `cuentas/:id/tarifas/nueva`, `tarifas/general/nueva`,
-  `tarifas/:id/editar`, `tarifas/:id/corregir` (19) y `reportes/precios` (22). Sus botones y enlaces ya están y hoy abren en blanco.
+- **Plan 22, antes de fusionar a dev:** falta la ruta `reportes/precios`; su enlace ya está y hoy abre en blanco. Las cuatro del
+  plan 19 quedaron en la ola 12.
 - **Plan 23, sin mirar en navegador:** las pantallas de la ola a 412, 1024 y 1440 px, el total de diez cifras en su tarjeta y un
   historial de veinte cambios, los dos a 412 px.
 - **Facturables calcula la lista dos veces al abrir un mes en borrador:** `/envios` rehace la lista completa, con su verificación y su
@@ -123,3 +123,20 @@
 - **Limpieza no aplicada:** no poder cerrar un diálogo mientras guarda (`esperarAlGuardar`) y el foco al cerrarlo
   (`useEnfocarTrasDialogo`) irían en `Dialogo`; `CrucesDiarios` y `CruceDiario` tienen su copia del foco. `InsigniaTarifa` repite
   `InsigniaContrato`, y el enlace de la guía está en tres tablas.
+
+## Vistos en la ola 12 (plan 19)
+
+- **Alta de una tarifa sin revisión vista:** editar y corregir mandan `revision_vista` y la API responde TARIFA_CAMBIO; el alta no
+  manda nada. La consola detecta que la última tarifa cambió y pide recargar, pero solo con el panel ya refrescado: si alguien edita la
+  programada sin que la consola lo sepa, la API guarda la nueva y la revisión habrá mostrado un «antes» viejo. Propuesta: que
+  `TarifaCuentaIn` lleve el id y la revisión de la última, y que la API los compare bajo el candado.
+- **La consola calcula los cambios de una tarifa nueva o editada** (`comparar`), como pide el plan; la API ya lo hace en
+  `consulta.comparar_valores`. El orden difiere: la API ordena por nombre. Propuesta: una vista previa en la API, como la de corregir.
+- **Respuesta perdida al crear, editar o asignar:** dice «No pudimos guardar…» o «No pudimos asignar…», aunque pudo guardarse.
+  Reintentar no duplica. Al corregir ya dice que no se sabe. Propuesta: un ayudante en `lib/` que distinga rechazo de falta de respuesta.
+- **Guardar espera el refresco de las consultas** (`useEscrituraTarifas`) antes de abrir el detalle o mostrar el error. No se cambió: el
+  aviso de que las tarifas cambiaron necesita el panel al día.
+- **Prueba sensible a la carga:** «confirma con las cifras…» de `ReciboDevolucion.test.tsx` pasó de 5 s con el build y el lint a la vez.
+  Sola pasa.
+- **Limpieza no aplicada:** enfocar la primera falta está en `FormularioTarifa`, `NuevaPqr` y `DialogosCruce` (un `useEnfocarCampo`); y
+  el cuerpo que se desplaza con el pie fijo está en `RevisionTarifa` y `FormularioContrato` (iría en `Dialogo`).
