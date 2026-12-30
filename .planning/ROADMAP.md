@@ -1232,7 +1232,7 @@ Plans:
 - [x] 05.1-19-PLAN.md — (ola 12) formulario de tarifa, revisión y corrección
 
 **Wave 13** *(blocked on Wave 12 completion)*
-- [ ] 05.1-22-PLAN.md — (ola 13) pantalla «Precios por resolver»
+- [x] 05.1-22-PLAN.md — (ola 13) pantalla «Precios por resolver»
 
 **Wave 14** *(blocked on Wave 13 completion)*
 - [ ] 05.1-23-PLAN.md — (ola 14) prueba de punta a punta y respaldos de la interfaz
