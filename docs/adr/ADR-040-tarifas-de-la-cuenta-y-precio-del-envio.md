@@ -125,6 +125,13 @@ tarifas del repartidor.
   `precios_envio`.
 - Confirmar usa `nowait`: si un envío está tomado, reintenta y responde 409 `LISTA_OCUPADA`.
 
+**S-8 resuelto: la corrección es síncrona** (medida del 2026-12-29). Corre en la misma petición y en una sola transacción: no
+hay recálculo en el worker, ni recálculo «en curso», ni bloqueo de la confirmación por esa causa.
+- Aplicarla tardó 0,19 s con 2.000 envíos, 1,13 s con 12.000 y 3,67 s con 36.000 (mediana de 3), con un límite de 10 s.
+- **Los volúmenes y el límite son supuestos del investigador**, no requisitos.
+- **La medida es local** y no incluye el COMMIT ni la red. Un ambiente 2,7 veces más lento pasaría de 10 s con 36.000 envíos:
+  conviene probar una corrección grande en dev. El detalle está en `verificacion.md` de la fase.
+
 **Comprobado al planear** en el código, sobre las operaciones que bloquean varios envíos:
 - Bloquean **por id**: devoluciones (`decisiones`, `lotes`, `recibos`), la legalización del recaudo (`_legalizar`) y el
   regreso del vehículo (`_regreso`).
@@ -195,8 +202,8 @@ el compartido. Quien escribe una tarifa toma `for key share` de la cuenta **ante
 - (d) El día del Scan Time no pasa del día de registro, para que una fecha futura no elija una tarifa programada.
 - (e) Corregir el peso de un envío congelado se permite y no cambia su precio.
 - (f) Un candado global de tarifas, no uno por cuenta.
-- (g) La corrección corre en la misma petición. Si la medición de la fase no lo permite, pasa al worker; la fórmula y el
-  modelo no cambian.
+- (g) La corrección corre en la misma petición; la medición de la fase lo permitió (§8). Pasarla al worker no cambiaría la
+  fórmula ni el modelo.
 
 ## Límites conocidos
 - La fecha provisional puede elegir la tarifa siguiente cerca de un cambio de vigencia; la llegada la corrige.
