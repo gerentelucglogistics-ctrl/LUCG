@@ -229,6 +229,11 @@ describe("Precio del envío (5.1)", () => {
     aceptado_el: "2027-01-05",
     provisional: false,
     sin_peso: false,
+    redondeo: null,
+    devolucion: null,
+    lista: null,
+    acciones_permitidas: [],
+    historial: [],
   };
 
   it("con precio, la tarjeta sale después de «Datos del envío»", async () => {
@@ -1176,5 +1181,111 @@ describe("Plazo de entrega y PQR del envío (4.3, D-14)", () => {
     await yaPermisos();
     expect(within(plazo()).getByText("Dentro del plazo")).toBeInTheDocument();
     sinPqr();
+  });
+});
+
+describe("Precio y peso en el envío (5.1)", () => {
+  const PRECIO = {
+    situacion: "SIN_TARIFA",
+    motivo: "ANTERIOR_A_LA_TARIFA",
+    total: null,
+    lineas: [],
+    kilos_incluidos: null,
+    tarifa: null,
+    aceptado_el: "2026-12-01",
+    provisional: false,
+    sin_peso: false,
+    redondeo: null,
+    devolucion: null,
+    lista: null,
+    acciones_permitidas: ["ASIGNAR"],
+    historial: [],
+  };
+  const INTERNO = {
+    ...ENVIO,
+    cuenta_id: "c1",
+    precio: PRECIO,
+    peso_kg: "4.000",
+    peso_origen: "DECLARADO",
+    servicio: { codigo: "ULTIMA_MILLA", nombre: "Última milla" },
+    puede_corregir_peso: true,
+  };
+  const OPCION = { id: "t1", general: false, vigente_desde: "2027-01-01", vigente_hasta: null, base: 8000 };
+
+  function abrirDetalle(detalle: unknown) {
+    responder(null, { data: detalle });
+    const base = GET.getMockImplementation()!;
+    GET.mockImplementation(async (ruta: string) =>
+      ruta === "/api/v1/tarifas/asignacion/opciones" ? { data: [OPCION] } : base(ruta),
+    );
+    renderConConsulta(ui, { ruta: "/consola/envios/e1" });
+    return screen.findByRole("heading", { level: 1, name: "LUCG-0001" });
+  }
+
+  it("con `precio` nulo no hay tarjeta de precio", async () => {
+    await abrirDetalle({ ...INTERNO, precio: null });
+    expect(screen.queryByRole("heading", { name: "Precio" })).not.toBeInTheDocument();
+  });
+
+  it("si el envío no carga, el error es el de la página y no sale un precio", async () => {
+    responder(null, { error: { title: "ERROR" }, response: { status: 500 } });
+    renderConConsulta(ui, { ruta: "/consola/envios/e1" });
+    expect(await screen.findByText(/No pudimos cargar el envío/)).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Precio" })).not.toBeInTheDocument();
+  });
+
+  it("«Datos del envío» trae servicio y peso, con «Corregir peso» si la API lo permite", async () => {
+    await abrirDetalle(INTERNO);
+    expect(screen.getByText("Servicio").nextElementSibling).toHaveTextContent("Última milla");
+    expect(screen.getByText("Peso").nextElementSibling).toHaveTextContent("4 kg · declarado");
+    expect(screen.getByRole("button", { name: "Corregir peso de la guía LUCG-0001" })).toBeInTheDocument();
+  });
+
+  it("sin peso lo dice y sin permiso no ofrece corregir", async () => {
+    await abrirDetalle({ ...INTERNO, peso_kg: null, peso_origen: null, puede_corregir_peso: false });
+    expect(screen.getByText("Peso").nextElementSibling).toHaveTextContent("Sin peso registrado");
+    expect(screen.queryByRole("button", { name: /Corregir peso/ })).not.toBeInTheDocument();
+  });
+
+  it("a un usuario de cuenta no le salen servicio ni peso", async () => {
+    await abrirDetalle({ ...ENVIO, servicio: null, peso_kg: null, puede_corregir_peso: false });
+    expect(screen.queryByText("Servicio")).not.toBeInTheDocument();
+    expect(screen.queryByText("Peso")).not.toBeInTheDocument();
+  });
+
+  it("al cancelar el foco vuelve al botón; al guardar el peso, al aviso", async () => {
+    await abrirDetalle(INTERNO);
+    const boton = screen.getByRole("button", { name: "Corregir peso de la guía LUCG-0001" });
+    await userEvent.click(boton);
+    await userEvent.click(screen.getByRole("button", { name: "Cancelar" }));
+    await waitFor(() => expect(boton).toHaveFocus());
+    POST.mockResolvedValue({
+      data: { envio_id: "e1", guia_lucg: "LUCG-0001", peso_kg: "7.200", precio: null },
+      response: new Response(),
+    });
+    await userEvent.click(boton);
+    const campo = screen.getByRole("textbox", { name: "Peso total (kg)" });
+    await userEvent.clear(campo);
+    await userEvent.type(campo, "7,2");
+    await userEvent.click(screen.getByRole("button", { name: "Guardar peso" }));
+    const aviso = await screen.findByText("Peso guardado: 7,2 kg.");
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    await waitFor(() => expect(aviso.closest("[tabindex='-1']")).toHaveFocus());
+  });
+
+  it("«Asignar tarifa» abre el diálogo de este envío y al guardar avisa", async () => {
+    POST.mockImplementation(async (ruta: string) => ({
+      data: ruta.endsWith("efecto") ? { envios: 1, total: 8000, huella: "h1" } : { envios: 1, total: 8000 },
+      response: new Response(),
+    }));
+    await abrirDetalle(INTERNO);
+    await userEvent.click(screen.getByRole("button", { name: "Asignar tarifa a la guía LUCG-0001" }));
+    expect(await screen.findByText("Precio: $ 8.000")).toBeInTheDocument();
+    expect(screen.getByText("Guía LUCG-0001, aceptada el 1 dic 2026.")).toBeInTheDocument();
+    await userEvent.type(screen.getByRole("textbox", { name: "Motivo" }), "Acordado con la cuenta");
+    await userEvent.click(screen.getByRole("button", { name: "Asignar tarifa" }));
+    const aviso = await screen.findByText("Tarifa asignada a 1 envío.");
+    await waitFor(() => expect(aviso.closest("[tabindex='-1']")).toHaveFocus());
+    expect(POST.mock.calls[0]![1]).toMatchObject({ body: { alcance: { envio_id: "e1" } } });
   });
 });

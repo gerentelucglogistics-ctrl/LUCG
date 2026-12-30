@@ -311,4 +311,62 @@ describe("Clasificar", () => {
     expect(screen.getByText(/La clasificación necesita conexión/)).toBeInTheDocument();
     expect(POST).not.toHaveBeenCalled();
   });
+
+  const PESOS = "/api/v1/bodega/pesos";
+  const conPeso = { total_bultos: 2, peso_kg: "4.000", peso_origen: "DECLARADO", puede_corregir_peso: true };
+  const corregido = { envio_id: "e1", guia_lucg: "LUCG-000123", peso_kg: "7.200", precio: null };
+  const botonPeso = () => screen.findByRole("button", { name: "Corregir peso de la guía LUCG-000123" });
+
+  it("muestra «Peso del envío» y ofrece «Corregir peso» después de «Retener», solo si la API lo permite", async () => {
+    responder(["envios.clasificar", "envios.bloquear"]);
+    postear({ [LEER]: [leida("IDENTIFICADO", conPeso), leida("IDENTIFICADO")] });
+    const campo = await abrir();
+    await userEvent.type(campo, "X{Enter}");
+    const boton = await botonPeso();
+    expect(screen.getByText("Peso del envío").nextElementSibling).toHaveTextContent("4 kg · declarado");
+    const retener = screen.getByRole("button", { name: "Retener" });
+    expect(retener.compareDocumentPosition(boton) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    await userEvent.type(campo, "Y{Enter}");
+    await waitFor(() => expect(screen.getByText("Peso del envío").nextElementSibling).toHaveTextContent("Sin peso registrado"));
+    expect(screen.queryByRole("button", { name: /Corregir peso/ })).not.toBeInTheDocument();
+  });
+
+  it("al guardar el peso vuelve al campo del código, con la lectura en pantalla y el peso nuevo", async () => {
+    responder();
+    postear({ [LEER]: [leida("IDENTIFICADO", conPeso)], [PESOS]: [corregido] });
+    const campo = await abrir();
+    await userEvent.type(campo, "X{Enter}");
+    await userEvent.click(await botonPeso());
+    expect(screen.getByText("Pesa los 2 bultos juntos o suma sus pesos.")).toBeInTheDocument();
+    const peso = screen.getByRole("textbox", { name: "Peso total (kg)" });
+    await userEvent.clear(peso);
+    await userEvent.type(peso, "7,2");
+    await userEvent.click(screen.getByRole("button", { name: "Guardar peso" }));
+    expect(await screen.findByText("Peso guardado: 7,2 kg.")).toBeInTheDocument();
+    await waitFor(() => expect(campo).toHaveFocus());
+    expect(screen.getByText("Peso del envío").nextElementSibling).toHaveTextContent("7,2 kg");
+    expect(screen.getByRole("button", { name: "Confirmar zona" })).toBeInTheDocument();
+    expect(llamadas(LEER)).toHaveLength(1);
+    expect(llamadas(PESOS)[0].body).toEqual({ envio_id: "e1", peso: "7,2" });
+  });
+
+  it("con el diálogo de peso abierto, ni la cámara ni el lector clasifican otro bulto (T-5.1-51)", async () => {
+    responder();
+    postear({ [LEER]: [leida("IDENTIFICADO", conPeso)] });
+    const campo = await abrir();
+    await userEvent.click(screen.getByRole("button", { name: "Usar cámara" }));
+    await waitFor(() => expect(lectorCamara).toBeDefined());
+    act(() => lectorCamara!({ texto: "CAM-1", ms: 0 }));
+    const boton = await botonPeso();
+    await userEvent.click(boton);
+    act(() => lectorCamara!({ texto: "CAM-2", ms: 0 }));
+    // El lector de mano escribe donde está el foco: dentro del diálogo.
+    await userEvent.keyboard("LUCG-000999-1{Enter}");
+    expect(campo).toHaveValue("");
+    expect(llamadas(LEER)).toHaveLength(1);
+    expect(llamadas(CLASIFICAR)).toHaveLength(0);
+    expect(llamadas(PESOS)).toHaveLength(0);
+    await userEvent.click(screen.getByRole("button", { name: "Cancelar" }));
+    await waitFor(() => expect(boton).toHaveFocus());
+  });
 });
