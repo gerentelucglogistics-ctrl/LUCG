@@ -36,6 +36,20 @@ export function InsigniaTarifa({ estado }: { estado: Resumen["estado"] }) {
   );
 }
 
+/** «etiqueta: antes → después»: la flecha no se lee y el lector de pantalla oye «de … a …». */
+export function CambioValor({ etiqueta, antes, despues }: { etiqueta: string; antes: string; despues: string }) {
+  return (
+    <span className="text-base wrap-anywhere text-ink tabular-nums">
+      {`${etiqueta}: `}
+      <span className="sr-only">de </span>
+      {antes}
+      <span aria-hidden="true"> → </span>
+      <span className="sr-only"> a </span>
+      {despues}
+    </span>
+  );
+}
+
 const C = T.columnasValores;
 const S = T.subtitulosValores;
 

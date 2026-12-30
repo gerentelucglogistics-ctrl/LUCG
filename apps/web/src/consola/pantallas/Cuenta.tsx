@@ -344,7 +344,7 @@ export default function Cuenta() {
             <Link to={`/consola/cuentas${conCuenta}`} className={ENLACE}>
               Volver a cuentas
             </Link>
-            <h1 className="text-2xl font-bold text-navy-900">{cuenta.nombre}</h1>
+            <h1 className="text-2xl font-bold wrap-anywhere text-navy-900">{cuenta.nombre}</h1>
             <p className="text-sm text-muted">Usa conector IMILE: {textoUsaConector(cuenta.usa_conector)}</p>
             <Pestanas valor={valor} alCambiar={(v) => poner({ pestana: v === "datos" ? null : v })} pestanas={pestanas} />
           </div>
