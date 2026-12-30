@@ -3,18 +3,18 @@ gsd_state_version: "1.0"
 milestone: v1.0
 current_phase: "5.1"
 current_phase_name: Tarifas con historial
-current_plan: 15
+current_plan: 17
 status: executing
-stopped_at: "Fase 5.1: olas 1 a 8 de 16 completas (planes 01 a 14 y 26); siguiente: /gsd:execute-phase 5.1 --wave 9 (planes 15 y 16)"
-last_updated: "2026-12-30T07:34:09.000Z"
+stopped_at: "Fase 5.1: olas 1 a 9 de 16 completas (planes 01 a 16 y 26); siguiente: /gsd:execute-phase 5.1 --wave 10 (plan 17)"
+last_updated: "2026-12-30T08:45:13.000Z"
 last_activity: 2026-12-30
-last_activity_desc: "Fase 5.1: ola 8 completa, 15 de 26 planes"
-state_head: 8187dac2bcfafad4be042b4f8476f7577eb64e09
+last_activity_desc: "Fase 5.1: ola 9 completa, 17 de 26 planes"
+state_head: cca1486e0b2f36a6ae42173784ccd5e7794f7733
 progress:
   total_phases: 40
   completed_phases: 28
   total_plans: 477
-  completed_plans: 466
+  completed_plans: 468
   percent: 70
 milestone_name: milestone
 ---
@@ -26,11 +26,11 @@ milestone_name: milestone
 **Fase 4.4 (Inventario inicial, capacitación y operación en paralelo) completada en dev y promovida el 2026-12-28**
 (ADR-038 y ADR-039): 30 planes en 17 olas, con las migraciones 0032 (cruce) y 0033 (rol de copias); ciclos en los PR #134 y #135;
 promoción en el #136 (merge `eb70e80`). Prod: run 52258765671, en espera de la aprobación de jaras97 (leído el
-2026-12-28). Sigue la 5.1: planeada el 2026-12-28, 26 planes en 16 olas; olas 1 a 8 ejecutadas en local
+2026-12-28). Sigue la 5.1: planeada el 2026-12-28, 26 planes en 16 olas; olas 1 a 9 ejecutadas en local
 (migración 0034, ADR-040, fórmula del precio, medida base de la importación, primera tarifa de una cuenta, precio
 visible en el envío, precio de los aliados, vigencias, tarifa general, peso declarado,
 corrección de una tarifa, corrección del peso, facturables con valores, precios por resolver, asignación de tarifa, confirmación con valores
-y medidas de volumen, con S-8 cerrado como síncrono).
+medidas de volumen, con S-8 cerrado como síncrono, precio oculto por rol, contrato de API y carreras de candados).
 Las olas se lanzan con `--wave`
 por el cambio de modelo del ejecutor (ROADMAP, Phase 5.1).
 
@@ -748,22 +748,22 @@ See: .planning/PROJECT.md (updated 2026-11-26)
 ## Current Position
 
 Phase: 5.1 (Tarifas con historial) — EXECUTING
-Plan: 15 of 26 completos (01 a 14 y 26); siguen el 15 y el 16, en la ola 9
+Plan: 17 of 26 completos (01 a 16 y 26); sigue el 17, solo en la ola 10
 **Current Phase:** 5.1
 **Current Phase Name:** Tarifas con historial
-**Current Plan:** 15
+**Current Plan:** 17
 **Total Plans in Phase:** 26
 **Status:** Executing Phase 5.1
-**Last Activity:** 2026-12-30 — Fase 5.1, ola 8 completa
-**Last Activity Description:** Fase 5.1: ola 8 completa, 15 de 26 planes
+**Last Activity:** 2026-12-30 — Fase 5.1, ola 9 completa
+**Last Activity Description:** Fase 5.1: ola 9 completa, 17 de 26 planes
 
 Progress: [███████░░░] 70% (28 de 40 fases completas)
 
 ## Session Continuity
 
-**Last session:** 2026-12-30T07:34:09.000Z
-**Stopped at:** Fase 5.1: olas 1 a 8 de 16 completas (planes 01 a 14 y 26); siguiente: /gsd:execute-phase 5.1 --wave 9 (planes 15 y 16)
-**Resume File:** .planning/phases/05.1-tarifas-con-historial/05.1-15-PLAN.md
+**Last session:** 2026-12-30T08:45:13.000Z
+**Stopped at:** Fase 5.1: olas 1 a 9 de 16 completas (planes 01 a 16 y 26); siguiente: /gsd:execute-phase 5.1 --wave 10 (plan 17)
+**Resume File:** .planning/phases/05.1-tarifas-con-historial/05.1-17-PLAN.md
 
 ## Performance Metrics
 

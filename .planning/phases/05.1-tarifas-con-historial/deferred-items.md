@@ -83,3 +83,13 @@
 
 - **Planes 17, 18, 21 y 24:** S-8 quedó síncrono, así que no aplica lo que condicionan a «si S-8 quedó en worker»: la consulta cada 5 s,
   «Recálculo en curso», PRECIOS_RECALCULANDO y la migración 20261229000100, que no existe.
+
+## Vistos en la ola 9 (planes 15 y 16)
+
+- **Seguimiento público:** no tiene ruta todavía, así que «sin precio» no se probó ahí. La prueba de lecturas recorre todas las rutas GET
+  y la tomará cuando exista.
+- **Datos en la base local:** cada corrida de `tests/tarifas/test_concurrencia.py` deja cuentas inactivas y 2 hojas de ruta abiertas. Se
+  quitan con el `just db-reset` del plan 24.
+- **Limpieza no aplicada:** `_en_hilo` y `_esperar_bloqueo` de `tests/hojas_ruta/test_concurrencia.py` siguen aparte de las de
+  `tests/reportes/test_confirmacion_concurrencia.py`, que ya usan las tarifas.
+- **Autoría:** los commits del plan 15 dicen Claude Opus 5.6, pero los hizo el ejecutor en Sonnet 5.6.

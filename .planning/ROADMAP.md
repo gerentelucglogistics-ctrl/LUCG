@@ -1217,8 +1217,8 @@ Plans:
 - [x] 05.1-14-PLAN.md — (ola 8) S-8 cerrado: recálculo en el worker solo si la medición lo pide
 
 **Wave 9** *(blocked on Wave 8 completion)*
-- [ ] 05.1-15-PLAN.md — (ola 9) precio oculto por rol, entradas extremas y contrato de API sin tarifa general
-- [ ] 05.1-16-PLAN.md — (ola 9) siete carreras de concurrencia
+- [x] 05.1-15-PLAN.md — (ola 9) precio oculto por rol, entradas extremas y contrato de API sin tarifa general
+- [x] 05.1-16-PLAN.md — (ola 9) siete carreras de concurrencia
 
 **Wave 10** *(blocked on Wave 9 completion)*
 - [ ] 05.1-17-PLAN.md — (ola 10) formato, textos y consultas de la consola
