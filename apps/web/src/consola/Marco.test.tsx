@@ -141,6 +141,30 @@ describe("Marco", () => {
     expect(await screen.findAllByRole("link", { name: "Cuentas" })).not.toHaveLength(0);
   });
 
+  it("«Tarifa general» aparece solo con tarifas.ver: la bodega no la ve (5.1, D-16)", async () => {
+    yoPrueba = { usuario: "id-2", nombre: "beto", permisos: ["envios.ver", "envios.recibir"] };
+    const { unmount } = renderConConsulta(ui, { ruta: "/consola/imile" });
+    await screen.findByText("beto");
+    await waitFor(() => expect(screen.queryByRole("link", { name: "Tarifa general" })).not.toBeInTheDocument());
+    unmount();
+
+    yoPrueba = { usuario: "id-1", nombre: "Ana Prueba", permisos: ["cuentas.ver", "tarifas.ver"] };
+    renderConConsulta(ui, { ruta: "/consola/imile" });
+    expect(await screen.findAllByRole("link", { name: "Tarifa general" })).not.toHaveLength(0);
+  });
+
+  it("«Tarifa general» aparece solo con tarifas.ver: la bodega no la ve (5.1, D-16)", async () => {
+    yoPrueba = { usuario: "id-2", nombre: "beto", permisos: ["envios.ver", "envios.recibir"] };
+    const { unmount } = renderConConsulta(ui, { ruta: "/consola/imile" });
+    await screen.findByText("beto");
+    await waitFor(() => expect(screen.queryByRole("link", { name: "Tarifa general" })).not.toBeInTheDocument());
+    unmount();
+
+    yoPrueba = { usuario: "id-1", nombre: "Ana Prueba", permisos: ["cuentas.ver", "tarifas.ver"] };
+    renderConConsulta(ui, { ruta: "/consola/imile" });
+    expect(await screen.findAllByRole("link", { name: "Tarifa general" })).not.toHaveLength(0);
+  });
+
   it("la bodega ve Relaciones y Actas en «Recepción» y no ve IMILE (D-06)", async () => {
     yoPrueba = { usuario: "id-2", nombre: "beto", permisos: ["envios.ver", "envios.recibir", "relaciones.ver", "actas.ver"] };
     renderConConsulta(ui, { ruta: "/consola/imile" });

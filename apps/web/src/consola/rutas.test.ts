@@ -326,3 +326,37 @@ describe("rutas de la consola: cruce de un día (fase 4.4, D-09)", () => {
     );
   });
 });
+
+describe("rutas de la consola: tarifas (fase 5.1, D-05, D-16)", () => {
+  const indice = (path: string) => rutasConsola.findIndex((r) => r.path === path);
+
+  it("«Tarifa general» va en el menú de Administración, después de «Cuentas», con tarifas.ver", () => {
+    const ruta = porPath("tarifas/general");
+    expect(ruta).toMatchObject({ texto: "Tarifa general", seccion: "Administración", permiso: "tarifas.ver" });
+    expect(Boolean(ruta?.oculta)).toBe(false);
+    expect(indice("cuentas")).toBeLessThan(indice("tarifas/general"));
+    expect(indice("tarifas/general")).toBeLessThan(indice("usuarios"));
+  });
+});
+
+describe("rutas de la consola: tarifas (fase 5.1, D-05, D-16)", () => {
+  const indice = (path: string) => rutasConsola.findIndex((r) => r.path === path);
+
+  it("«Tarifa general» va en el menú de Administración, después de «Cuentas», con tarifas.ver", () => {
+    const ruta = porPath("tarifas/general");
+    expect(ruta).toMatchObject({ texto: "Tarifa general", seccion: "Administración", permiso: "tarifas.ver" });
+    expect(Boolean(ruta?.oculta)).toBe(false);
+    expect(indice("cuentas")).toBeLessThan(indice("tarifas/general"));
+    expect(indice("tarifas/general")).toBeLessThan(indice("usuarios"));
+  });
+});
+
+describe("rutas de la consola: detalle de la tarifa (fase 5.1)", () => {
+  it("va oculto, con tarifas.ver, y «tarifas/general» no cae en él", () => {
+    const ruta = porPath("tarifas/:id");
+    expect(ruta).toMatchObject({ texto: "Detalle de la tarifa", permiso: "tarifas.ver", oculta: true });
+    const rutas = rutasConsola.map((r) => ({ path: `/consola/${r.path}` }));
+    expect(matchRoutes(rutas, "/consola/tarifas/general")?.[0]?.route.path).toBe("/consola/tarifas/general");
+    expect(matchRoutes(rutas, "/consola/tarifas/abc")?.[0]?.route.path).toBe("/consola/tarifas/:id");
+  });
+});
