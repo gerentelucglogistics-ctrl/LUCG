@@ -17,7 +17,6 @@ from collections.abc import Callable, Iterator, Mapping
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -25,7 +24,6 @@ from sqlalchemy import Engine, text
 from sqlalchemy.orm import Session
 
 from app.core.auth import Principal
-from app.core.db import SessionLocal
 from app.modules.bodega.esquemas import PesoIn
 from app.modules.bodega.peso import corregir_peso
 from app.modules.cuentas.contratos import crear_contrato as nuevo_contrato
@@ -33,6 +31,7 @@ from app.modules.cuentas.esquemas import ContratoIn, OperadorResponsable
 from app.modules.dispositivos.dependencias import Telefono
 from app.modules.envios.estados import EstadoOperativo, TipoEvento
 from app.modules.envios.servicio import registrar_evento
+from app.modules.liquidacion.calculo import periodo_de
 from app.modules.liquidacion.repartidores import hoy_bogota
 from app.modules.reportes.confirmacion import confirmar_lista, obtener_lista
 from app.modules.reportes.errores import ListaCambio, ListaOcupada
@@ -47,29 +46,24 @@ from app.modules.tarifas.esquemas_correccion import EfectoCorreccionIn
 from tests.envios.conftest import (
     Actores,
     crear_actores,
-    datos_envio,
     de_usuario,
     hoja_de,
     payload_rutas,
 )
 from tests.fabricas import (
-    CONTEXTO_COORDINADOR,
     crear_contrato,
     crear_cuenta,
     crear_cuenta_imile,
     crear_tarifa_cuenta,
 )
-from tests.fabricas_bodega import APARTADO, crear_envio_bultos
+from tests.fabricas_bodega import crear_envio_bultos
 from tests.recepcion.conftest import REGLAS_RELACION
-from tests.reportes.test_facturables import _en, _llegada
+from tests.reportes.test_confirmacion_concurrencia import _PID, AHORA, _esperar_bloqueo, _sesion
+from tests.reportes.test_facturables import _llegada
 from tests.sync.conftest import item
-from tests.tarifas.test_precios import del_conector, guia_nueva
+from tests.tarifas.test_precios import anunciado, del_conector, guia_nueva
 
 T, E = TipoEvento, EstadoOperativo
-#: El «ahora» de confirmar: el mes en curso, donde caen los hechos de la prueba, ya terminó.
-AHORA = _en(1, 2, anio=2041)
-_PID = text("select pg_backend_pid()")
-_ESPERA = text("select wait_event_type from pg_stat_activity where pid = :pid")
 _CANDADOS = text("select locktype, mode, granted from pg_locks where pid = :pid")
 _EN_COLA = text(
     "select exists (select 1 from pg_locks where pid = :pid and locktype = 'advisory' and not granted)"
@@ -159,18 +153,11 @@ def intento(monkeypatch: pytest.MonkeyPatch) -> threading.Event:
         sin_obtener.set()
         time.sleep(segundos)
 
-    monkeypatch.setattr(precios, "time", SimpleNamespace(monotonic=time.monotonic, sleep=_dormir))
+    monkeypatch.setattr(precios, "_pausar", _dormir)
     return sin_obtener
 
 
 # --- sesiones e hilos ---------------------------------------------------------------------------------
-
-
-def _sesion() -> Session:
-    s = SessionLocal()
-    s.execute(text("select app.set_contexto(:t, :o, :r)"), CONTEXTO_COORDINADOR)
-    s.execute(text("set local lock_timeout = '10s'"))
-    return s
 
 
 def _pid(s: Session) -> int:
@@ -196,16 +183,6 @@ def _en_hilo[R](hilos: ThreadPoolExecutor, operacion: Callable[[Session], R]) ->
     return futuro, pid[0]
 
 
-def _esperar_bloqueo(engine: Engine, pid: int, otro: Callable[[], bool]) -> None:
-    """Hasta que `pid` espere un bloqueo o `otro` diga que ya terminó."""
-    limite = time.monotonic() + 10
-    with engine.connect().execution_options(isolation_level="AUTOCOMMIT") as con:
-        while not otro() and con.execute(_ESPERA, {"pid": pid}).scalar_one_or_none() != "Lock":
-            if time.monotonic() > limite:
-                raise TimeoutError("la otra transacción no llegó a esperar")
-            time.sleep(0.01)
-
-
 def _hizo_cola(engine: Engine, pid: int, operacion: Future[None]) -> bool:
     """Si `pid` llegó a esperar un candado de tarifas antes de terminar `operacion`."""
     limite = time.monotonic() + 10
@@ -222,15 +199,9 @@ def _hizo_cola(engine: Engine, pid: int, operacion: Future[None]) -> bool:
 # --- operaciones --------------------------------------------------------------------------------------
 
 
-def _envio(s: Session, caso: Caso) -> uuid.UUID:
-    """ENVIO_CREADO de un solo evento, desde la consola."""
-    nuevo = datos_envio(caso.cuenta, guia_nueva(), municipio_codigo=APARTADO)
-    return registrar_evento(s, de_usuario(caso.actores, T.ENVIO_CREADO), envio_nuevo=nuevo).envio_id
-
-
 def _envios(caso: Caso, n: int) -> list[uuid.UUID]:
     with _sesion() as s:
-        envios = [_envio(s, caso) for _ in range(n)]
+        envios = [anunciado(s, caso.actores, caso.cuenta) for _ in range(n)]
         s.commit()
     return envios
 
@@ -276,19 +247,16 @@ def _alta(caso: Caso, base: int) -> Callable[[Session], uuid.UUID]:
     return _crear
 
 
-def _mes_en_curso(s: Session) -> str:
-    mes: str = s.execute(text("select to_char(now() at time zone 'America/Bogota', 'YYYY-MM')")).scalar_one()
-    return mes
-
-
 def _vista(caso: Caso) -> str:
     with _sesion() as s:
-        return obtener_lista(s, caso.cuenta, _mes_en_curso(s), ahora=AHORA).huella
+        return obtener_lista(s, caso.cuenta, periodo_de(hoy_bogota()), ahora=AHORA).huella
 
 
 def _confirmar(s: Session, caso: Caso, vista: str) -> uuid.UUID:
     actor = caso.actores["coordinador"]
-    return confirmar_lista(s, caso.cuenta, _mes_en_curso(s), huella_vista=vista, actor_id=actor, ahora=AHORA)
+    return confirmar_lista(
+        s, caso.cuenta, periodo_de(hoy_bogota()), huella_vista=vista, actor_id=actor, ahora=AHORA
+    )
 
 
 # --- lo que quedó guardado ----------------------------------------------------------------------------
@@ -387,7 +355,7 @@ def test_el_envio_que_espera_una_correccion_toma_la_revision_nueva(
 
     with ThreadPoolExecutor(max_workers=1) as hilos, _sesion() as correccion_en_curso:
         corregir(correccion_en_curso)
-        creado, pid = _en_hilo(hilos, lambda s: _envio(s, caso))
+        creado, pid = _en_hilo(hilos, lambda s: anunciado(s, caso.actores, caso.cuenta))
         _esperar_bloqueo(engine_admin, pid, creado.done)
         assert not creado.done()
         correccion_en_curso.commit()
@@ -623,7 +591,7 @@ def test_crear_un_envio_dar_de_alta_la_tarifa_y_editar_el_contrato_no_se_interbl
     # El envío va adelante: tiene la cuenta KEY SHARE y el compartido.
     caso = nuevo_caso()
     with ThreadPoolExecutor(max_workers=2) as hilos, _sesion() as creacion:
-        _envio(creacion, caso)
+        anunciado(creacion, caso.actores, caso.cuenta)
         editado, pid_contrato = _en_hilo(hilos, _contrato(caso))
         _esperar_bloqueo(engine_admin, pid_contrato, editado.done)
         assert not editado.done()
@@ -638,7 +606,7 @@ def test_crear_un_envio_dar_de_alta_la_tarifa_y_editar_el_contrato_no_se_interbl
     caso = nuevo_caso()
     with ThreadPoolExecutor(max_workers=2) as hilos, _sesion() as contrato:
         _contrato(caso)(contrato)
-        creado, pid_envio = _en_hilo(hilos, lambda s: _envio(s, caso))
+        creado, pid_envio = _en_hilo(hilos, lambda s: anunciado(s, caso.actores, caso.cuenta))
         _esperar_bloqueo(engine_admin, pid_envio, creado.done)
         creada, pid_alta = _en_hilo(hilos, _alta(caso, 9000))
         _esperar_bloqueo(engine_admin, pid_alta, creada.done)

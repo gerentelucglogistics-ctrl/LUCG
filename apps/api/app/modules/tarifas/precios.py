@@ -61,6 +61,11 @@ def compartir(s: Session) -> None:
     s.execute(_COMPARTIR)
 
 
+def _pausar(segundos: float) -> None:
+    """La espera entre intentos; las pruebas la reemplazan."""
+    time.sleep(segundos)
+
+
 def excluir(s: Session, cuenta_id: uuid.UUID | None = None) -> None:
     """Candado exclusivo hasta el fin de la transacción, para escribir tarifas.
 
@@ -73,7 +78,7 @@ def excluir(s: Session, cuenta_id: uuid.UUID | None = None) -> None:
     while not s.execute(_INTENTAR).scalar_one():
         if time.monotonic() >= limite:
             raise TarifasOcupadas()
-        time.sleep(_PAUSA_S)
+        _pausar(_PAUSA_S)
 
 
 # --- precio del envío -------------------------------------------------------------------------------

@@ -9,6 +9,7 @@ No hay seguimiento público todavía (llega con su fase): no hay ruta que probar
 """
 
 import uuid
+from collections import defaultdict
 from collections.abc import Callable
 from dataclasses import dataclass
 from decimal import Decimal
@@ -23,6 +24,7 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app.modules.envios.estados import EstadoOperativo
+from app.modules.liquidacion.calculo import periodo_de
 from app.modules.liquidacion.repartidores import hoy_bogota
 from app.modules.reportes.correo_diario import mensaje_diario
 from app.modules.reportes.diario import emitir
@@ -32,6 +34,7 @@ from tests.entregas.conftest import asignar
 from tests.envios.conftest import Actores
 from tests.fabricas import apartar_tarifa_general, crear_tarifa_cuenta
 from tests.fabricas_bodega import EnvioBultos, crear_envio_bultos, zona_de_municipio
+from tests.hojas_ruta.ayudas_ruta import guia
 from tests.recepcion.conftest import fila_csv, importar_relacion
 from tests.reportes.conftest import TRAMOS_ENCENDIDO, _crear_cuenta_con_reporte, ahora_de
 from tests.sync.conftest import contexto_coordinador, hoja_a, operacion
@@ -160,14 +163,6 @@ def _sin_precio(r: httpx.Response, rol: str, m: Mundo) -> None:
     assert not hallados, f"{rol} {r.request.method} {r.request.url.path}: {hallados}\n{r.text[:1500]}"
 
 
-def _guia(s: Session, envio: EnvioBultos) -> str:
-    contexto_coordinador(s)
-    guia: str = s.execute(
-        text("select guia_lucg from app.envios where id = :e"), {"e": envio.envio_id}
-    ).scalar_one()
-    return guia
-
-
 # --- control positivo ----------------------------------------------------------------------------------
 
 
@@ -213,14 +208,15 @@ def test_ninguna_lectura_de_la_api_lleva_el_precio(
 
     if rol == "repartidor":
         telefono_registrado(rol)
-    guias = {e.envio_id: _guia(sesion_lucg, e) for e in mundo.envios}
+    contexto_coordinador(sesion_lucg)
+    guias = {e.envio_id: guia(sesion_lucg, e.envio_id) for e in mundo.envios}
     ids = {
         "hoja_id": mundo.hoja,
         "relacion_id": mundo.relacion,
         "cuenta_id": mundo.cuenta,
         "tarifa_id": mundo.tarifa,
         "reporte_id": mundo.reporte,
-        "periodo": f"{hoy_bogota():%Y-%m}",
+        "periodo": periodo_de(hoy_bogota()),
     }
     h = de(rol)
     respondieron: set[str] = set()
@@ -228,11 +224,8 @@ def test_ninguna_lectura_de_la_api_lleva_el_precio(
         if "get" not in operaciones:
             continue
         for envio in mundo.envios if "{envio_id}" in plantilla or "resolver" in plantilla else (None,):
-            url = plantilla
             valores = {**ids, **({"envio_id": envio.envio_id} if envio else {})}
-            while "{" in url:
-                nombre = url[url.index("{") + 1 : url.index("}")]
-                url = url.replace(f"{{{nombre}}}", str(valores.get(nombre, uuid.UUID(int=1))))
+            url = plantilla.format_map(defaultdict(lambda: uuid.UUID(int=1), valores))
             consulta: dict[str, str] = {"cuenta_id": str(mundo.cuenta)}
             if envio:
                 consulta["ref"] = guias[envio.envio_id]
@@ -334,24 +327,29 @@ _ESCRITURAS: dict[str, tuple[Pedir, tuple[str, ...]]] = {
 }
 
 
-@pytest.mark.parametrize("rol", SIN_PRECIO)
-@pytest.mark.parametrize("caso", _ESCRITURAS)
+@pytest.mark.parametrize(
+    ("caso", "rol"), [(c, rol) for c, (_, pueden) in _ESCRITURAS.items() for rol in pueden]
+)
 def test_ninguna_escritura_responde_con_el_precio(
-    api: TestClient,
-    de: Cabeceras,
-    mundo: Mundo,
-    caso: str,
-    rol: str,
+    api: TestClient, de: Cabeceras, mundo: Mundo, caso: str, rol: str
 ) -> None:
-    pedir, pueden = _ESCRITURAS[caso]
+    r = _ESCRITURAS[caso][0](api, mundo, de, rol)
 
-    r = pedir(api, mundo, de, rol)
-
-    if rol in pueden:
-        assert r.status_code in (200, 201), r.text
-    else:
-        assert r.status_code == 403, r.text
+    assert r.status_code in (200, 201), r.text
     _sin_precio(r, rol, mundo)
+
+
+@pytest.mark.parametrize("rol", SIN_PRECIO)
+def test_la_escritura_que_no_le_toca_es_403_sin_precio(
+    api: TestClient, de: Cabeceras, mundo: Mundo, rol: str
+) -> None:
+    for caso, (pedir, pueden) in _ESCRITURAS.items():
+        if rol in pueden:
+            continue
+        r = pedir(api, mundo, de, rol)
+
+        assert r.status_code == 403, f"{caso}: {r.text}"
+        _sin_precio(r, rol, mundo)
 
 
 def test_corregir_el_peso_si_cambia_el_precio(api: TestClient, de: Cabeceras, mundo: Mundo) -> None:
@@ -379,7 +377,7 @@ def test_el_reporte_diario_de_la_cuenta_no_lleva_precios(
         str(c) for hoja in libro for fila in hoja.iter_rows(values_only=True) for c in fila if c is not None
     )
 
-    assert _guia(sesion_lucg, mundo.recibido) in celdas  # el reporte sí habla del envío
+    assert guia(sesion_lucg, mundo.recibido.envio_id) in celdas  # el reporte sí habla del envío
     for salida in (str(contenido), celdas, repr(correo)):
         assert not [p for p in (*_PRECIO, "Precio", "precio") if p in salida]
 
