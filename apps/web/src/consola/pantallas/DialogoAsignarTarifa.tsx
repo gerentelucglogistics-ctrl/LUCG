@@ -15,9 +15,21 @@ import {
 } from "../lib/textosTarifas";
 import { useEnLinea } from "../lib/useEnLinea";
 
+/** El envío ya no se puede asignar: lo que está en pantalla quedó viejo. */
+const YA_RESUELTO = ["ENVIO_CON_PRECIO", "ENVIO_NO_ASIGNABLE"];
+
 /** Un envío, o los de la cuenta que la API deja asignar («Precios por resolver», con aviso «Sin tarifa»). */
 export type AlcanceAsignacion =
-  | { tipo: "UNO"; envioId: string; cuentaId: string; guia: string; aceptado: string | null; sinMunicipio: boolean }
+  | {
+      tipo: "UNO";
+      envioId: string;
+      cuentaId: string;
+      guia: string;
+      aceptado: string | null;
+      /** Falta la llegada y la fecha puede cambiar (D-21). */
+      provisional: boolean;
+      sinMunicipio: boolean;
+    }
   | { tipo: "VARIOS"; cuentaId: string; cuenta: string };
 
 /**
@@ -50,10 +62,11 @@ export function DialogoAsignarTarifa({
     (tarifaId: string) => {
       const alcanceApi = envioId ? { envio_id: envioId } : { cuenta_id: cuentaId, aviso: "SIN_TARIFA" as const };
       pedirEfecto({ alcance: alcanceApi, tarifa_id: tarifaId }, {
-        // Otra persona le puso precio mientras tanto: se recarga el envío.
+        // Otra persona lo resolvió mientras tanto: se recargan el envío y «Precios por resolver».
         onError: (e) => {
-          if (envioId && codigoError(e) === "ENVIO_CON_PRECIO") {
+          if (envioId && YA_RESUELTO.includes(codigoError(e) ?? "")) {
             void cliente.invalidateQueries({ queryKey: claves.envio(envioId), exact: true });
+            void cliente.invalidateQueries({ queryKey: claves.tarifasCuenta.porResolverTodo });
           }
         },
       });
@@ -106,7 +119,7 @@ export function DialogoAsignarTarifa({
     >
       {alcance.tipo === "UNO" ? (
         <p className="text-base text-ink">
-          {alcance.aceptado ? T.uno(alcance.guia, alcance.aceptado) : `${TEXTOS_PESO.guia(alcance.guia)}.`}
+          {alcance.aceptado ? T.uno(alcance.guia, alcance.aceptado, alcance.provisional) : `${TEXTOS_PESO.guia(alcance.guia)}.`}
         </p>
       ) : vigente && asignable ? (
         <p className="text-base text-ink">{T.varios(vigente.envios, alcance.cuenta)}</p>

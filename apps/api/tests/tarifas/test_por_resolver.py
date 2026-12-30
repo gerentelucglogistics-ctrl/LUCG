@@ -92,6 +92,7 @@ def test_aceptado_antes_de_la_primera_tarifa(
         "zona": None,
         "aceptado_el": (hoy_bogota() - timedelta(days=1)).isoformat(),
         "provisional": False,
+        "bultos": 1,
         "total": None,
         "aviso": "SIN_TARIFA",
         "motivo": "ANTERIOR_A_LA_TARIFA",
@@ -159,7 +160,7 @@ def test_sin_peso_solo_si_la_tarifa_cobra_kilo_adicional(
     s = sesion_lucg
     crear_tarifa_cuenta(s, cuenta_directo, hoy_bogota(), CON_KILO)
     crear_tarifa_cuenta(s, cuenta_imile, hoy_bogota(), {"base": 8000})
-    _envio(s, actores, cuenta_directo)
+    _envio(s, actores, cuenta_directo, bultos=2)
     _envio(s, actores, cuenta_directo, peso_kg=Decimal(4))
     recibir(s, actores, anunciado(s, actores, cuenta_imile))
     s.commit()
@@ -168,7 +169,8 @@ def test_sin_peso_solo_si_la_tarifa_cobra_kilo_adicional(
 
     [fila] = pagina["items"]
     assert (fila["aviso"], fila["motivo"], fila["total"]) == ("SIN_PESO", "SIN_PESO", 8000)
-    assert (fila["peso_kg"], fila["acciones_permitidas"]) == (None, ["CORREGIR_PESO"])
+    assert (fila["peso_kg"], fila["bultos"]) == (None, 2)
+    assert fila["acciones_permitidas"] == ["CORREGIR_PESO"]
     assert pagina["asignables"] == 0
     assert listar(cuenta_imile)["total"] == 0
 

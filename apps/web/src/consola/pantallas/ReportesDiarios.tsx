@@ -1,6 +1,6 @@
-import { Aviso, Boton, InsigniaMarca, Selector, type ColumnaTabla } from "@lucg/ui";
+import { Aviso, Boton, InsigniaMarca, type ColumnaTabla } from "@lucg/ui";
 import { Link, useNavigate } from "react-router-dom";
-import { ErrorCuentas, ListaPaginada } from "../lib/componentes";
+import { ErrorCuentas, FiltroUrl, ListaPaginada } from "../lib/componentes";
 import { useCuentasFiltro, useReportesDiarios } from "../lib/consultas";
 import { fechaCorta, fechaHora } from "../lib/formato";
 import { ENLACE, TODOS } from "../lib/textos";
@@ -84,17 +84,6 @@ export default function ReportesDiarios() {
       {T.limpiar}
     </Boton>
   );
-  type Opciones = { valor: string; texto: string }[];
-  const filtro = (etiqueta: string, clave: string, valor: string | undefined, opciones: Opciones) => (
-    <div className="md:w-60">
-      <Selector
-        etiqueta={etiqueta}
-        valor={valor ?? TODOS}
-        alCambiar={(v) => poner({ [clave]: v === TODOS ? null : v, posicion: null })}
-        opciones={opciones}
-      />
-    </div>
-  );
 
   return (
     <div className="flex flex-col gap-4">
@@ -105,19 +94,34 @@ export default function ReportesDiarios() {
       {consulta.data?.falta_telefono ? <Aviso tipo="alerta">{T.faltaTelefono}</Aviso> : null}
       {cuentas.isError ? <ErrorCuentas alReintentar={() => void cuentas.refetch()} /> : null}
       <div className="flex flex-col gap-3 md:flex-row md:items-end">
-        {filtro(T.filtroCuenta, "cuenta_id", cuentaId, [
-          { valor: TODOS, texto: "Todas" },
-          ...(cuentas.data ?? []).map((c) => ({ valor: c.id, texto: c.nombre })),
-          ...(cuentaSinReportes ? [{ valor: cuentaId, texto: T.cuentaSinReportes }] : []),
-        ])}
-        {filtro(T.filtroEstado, "estado", estado, [
-          { valor: TODOS, texto: "Todos" },
-          ...ESTADOS.map((e) => ({ valor: e, texto: ESTADO_REPORTE[e].texto })),
-        ])}
-        {filtro(T.filtroReconteo, "reconteo", reconteo, [
-          { valor: TODOS, texto: "Todos" },
-          ...RECONTEOS.map((r) => ({ valor: r, texto: FILTRO_RECONTEO[r] })),
-        ])}
+        <FiltroUrl
+          etiqueta={T.filtroCuenta}
+          clave="cuenta_id"
+          valor={cuentaId}
+          opciones={[
+            { valor: TODOS, texto: "Todas" },
+            ...(cuentas.data ?? []).map((c) => ({ valor: c.id, texto: c.nombre })),
+            ...(cuentaSinReportes ? [{ valor: cuentaId, texto: T.cuentaSinReportes }] : []),
+          ]}
+        />
+        <FiltroUrl
+          etiqueta={T.filtroEstado}
+          clave="estado"
+          valor={estado}
+          opciones={[
+            { valor: TODOS, texto: "Todos" },
+            ...ESTADOS.map((e) => ({ valor: e, texto: ESTADO_REPORTE[e].texto })),
+          ]}
+        />
+        <FiltroUrl
+          etiqueta={T.filtroReconteo}
+          clave="reconteo"
+          valor={reconteo}
+          opciones={[
+            { valor: TODOS, texto: "Todos" },
+            ...RECONTEOS.map((r) => ({ valor: r, texto: FILTRO_RECONTEO[r] })),
+          ]}
+        />
         {botonLimpiar}
       </div>
       <ListaPaginada

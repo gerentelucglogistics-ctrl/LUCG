@@ -53,6 +53,7 @@ _PAGINA = text(
     "   order by p.fecha_aceptacion, p.envio_id offset :pos limit :lim)"
     " select p.envio_id, e.guia_lucg, p.cuenta_id, c.nombre as cuenta, m.nombre as municipio,"
     " z.nombre as zona, p.fecha_aceptacion as aceptado_el, p.fecha_provisional as provisional, e.peso_kg,"
+    " (select count(*) from app.bultos b where b.envio_id = e.id) as bultos,"
     f" p.total, {_AVISO} as aviso,"
     f" case when p.sin_peso then 'SIN_PESO' else {MOTIVO_SIN_TARIFA} end as motivo, {ASIGNABLE} as asignable"
     " from pagina join app.precios_envio p using (envio_id) join app.envios e on e.id = p.envio_id"

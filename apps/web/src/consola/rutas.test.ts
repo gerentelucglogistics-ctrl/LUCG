@@ -269,13 +269,9 @@ describe("rutas de la consola: sección Reportes (4.2, D-05)", () => {
   });
 
   // Enlaces que escriben las tarifas de la cuenta y Facturables.
-  it.each([
-    "/consola/reportes/precios?cuenta_id=c1",
-    "/consola/reportes/precios?cuenta=c9&cuenta_id=c1&aviso=SIN_TARIFA",
-    "/consola/reportes/precios?cuenta=c9&cuenta_id=c1&aviso=SIN_PESO",
-  ])("el enlace %s abre «Precios por resolver»", (enlace) => {
+  it("los enlaces de otras pantallas abren «Precios por resolver»", () => {
     const registradas = rutasConsola.map((r) => ({ path: `/consola/${r.path}` }));
-    expect(matchRoutes(registradas, enlace.split("?")[0]!)?.at(-1)?.route.path).toBe("/consola/reportes/precios");
+    expect(matchRoutes(registradas, "/consola/reportes/precios")?.at(-1)?.route.path).toBe("/consola/reportes/precios");
   });
 
   it("no cambia el índice de quien además ve reportes", () => {

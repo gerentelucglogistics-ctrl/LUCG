@@ -23,6 +23,7 @@ const UNO: AlcanceAsignacion = {
   cuentaId: "c1",
   guia: "LUCG-0001",
   aceptado: "2027-01-05",
+  provisional: false,
   sinMunicipio: false,
 };
 const VARIOS: AlcanceAsignacion = { tipo: "VARIOS", cuentaId: "c1", cuenta: "Tienda Uno" };

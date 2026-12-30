@@ -88,8 +88,9 @@ export function textoTarifa({ general, vigente_desde, destino }: TarifaDelPrecio
   return `${origen} · ${[destino.municipio, destino.zona].filter(Boolean).join(", ") || TODOS_LOS_DESTINOS}`;
 }
 
+const FALTA_LLEGADA = "provisional: falta la llegada.";
 export const textoAceptado = (fecha: string, provisional: boolean) =>
-  `Aceptado el ${fechaCorta(fecha)}${provisional ? ", provisional: falta la llegada." : ""}`;
+  `Aceptado el ${fechaCorta(fecha)}${provisional ? `, ${FALTA_LLEGADA}` : ""}`;
 
 export const textoRedondeo = ({ peso_kg, exceso_kg, cobrados }: Esquemas["RedondeoPrecioOut"]) =>
   `Pesa ${kilos(peso_kg)}: ${kilos(exceso_kg)} por encima de los incluidos se cobran como ${cobrados}.`;
@@ -437,6 +438,7 @@ export const TEXTOS_POR_RESOLVER = {
     aviso: "Aviso",
     acciones: "Acciones",
   },
+  provisional: "Provisional: falta la llegada",
   sinValor: "—",
   asignar: ASIGNAR,
   asignarGuia: (guia: string) => `${ASIGNAR} a la guía ${guia}`,
@@ -453,7 +455,8 @@ export const TEXTOS_POR_RESOLVER = {
 
 export const TEXTOS_ASIGNAR = {
   titulo: ASIGNAR,
-  uno: (guia: string, aceptado: string) => `Guía ${guia}, aceptada el ${fechaCorta(aceptado)}.`,
+  uno: (guia: string, aceptado: string, provisional: boolean) =>
+    `Guía ${guia}, aceptada el ${fechaCorta(aceptado)}${provisional ? `, ${FALTA_LLEGADA}` : "."}`,
   varios: (n: number, cuenta: string) => `Se asigna la misma tarifa a ${envios(n)} sin tarifa de ${cuenta}.`,
   sinMunicipio: "A un envío sin municipio se le aplica el precio de todos los destinos.",
   sinEnvios: "Esta tarifa no se puede asignar a ninguno de estos envíos.",

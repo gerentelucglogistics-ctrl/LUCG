@@ -10457,6 +10457,8 @@ export interface components {
             provisional: boolean;
             /** Peso Kg */
             peso_kg: string | null;
+            /** Bultos */
+            bultos: number;
             /** Total */
             total: number | null;
             /**

@@ -1,4 +1,4 @@
-import { Aviso, Boton, EstadoLista, Paginador, Tabla, type ColumnaTabla } from "@lucg/ui";
+import { Aviso, Boton, EstadoLista, Paginador, Selector, Tabla, type ColumnaTabla } from "@lucg/ui";
 import { Printer, TriangleAlert } from "lucide-react";
 import { useEffect, type ReactNode } from "react";
 import { Link, Navigate, useLocation } from "react-router-dom";
@@ -6,7 +6,7 @@ import { esCuentaSinConector, falloReemplaza } from "./conector";
 import { LIMITE_PAGINA, periodoPorDefecto, useImprimirEtiquetas, usePeriodos } from "./consultas";
 import { ErrorApi } from "./errores";
 import { abrirVentanaPdf } from "./imprimir";
-import { ENLACE, SIN_ACCIONES, SIN_CONEXION } from "./textos";
+import { ENLACE, SIN_ACCIONES, SIN_CONEXION, TODOS } from "./textos";
 import { textoRechazo } from "./textosRecepcion";
 import { useEnLinea } from "./useEnLinea";
 import { useParamsUrl } from "./useParamsUrl";
@@ -341,6 +341,31 @@ export function BotonImprimir({
           </a>
         </Aviso>
       ) : null}
+    </div>
+  );
+}
+
+/** Filtro de una lista que vive en la URL: `TODOS` lo quita y cambiarlo vuelve a la primera página. */
+export function FiltroUrl({
+  etiqueta,
+  clave,
+  valor,
+  opciones,
+}: {
+  etiqueta: string;
+  clave: string;
+  valor: string | undefined;
+  opciones: { valor: string; texto: string }[];
+}) {
+  const { poner } = useParamsUrl();
+  return (
+    <div className="md:w-60">
+      <Selector
+        etiqueta={etiqueta}
+        valor={valor ?? TODOS}
+        alCambiar={(v) => poner({ [clave]: v === TODOS ? null : v, posicion: null })}
+        opciones={opciones}
+      />
     </div>
   );
 }

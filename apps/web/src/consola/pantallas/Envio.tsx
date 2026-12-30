@@ -785,6 +785,7 @@ export function DetalleEnvio() {
             cuentaId: e.cuenta_id,
             guia: e.guia_lucg,
             aceptado: e.precio?.aceptado_el ?? null,
+            provisional: e.precio?.provisional ?? false,
             sinMunicipio: e.precio?.motivo === "SIN_DESTINO",
           }}
           alCerrar={cerrarDialogo}

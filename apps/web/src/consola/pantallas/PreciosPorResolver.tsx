@@ -1,7 +1,7 @@
-import { Aviso, Boton, InsigniaMarca, Selector, type ColumnaTabla } from "@lucg/ui";
+import { Aviso, Boton, InsigniaMarca, type ColumnaTabla } from "@lucg/ui";
 import { useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
-import { ErrorCuentas, LineaSinConexion, ListaPaginada } from "../lib/componentes";
+import { ErrorCuentas, FiltroUrl, LineaSinConexion, ListaPaginada } from "../lib/componentes";
 import { useCuentasAdmin, usePreciosPorResolver, type FiltrosPorResolver } from "../lib/consultas";
 import { fechaCorta, kilos, pesos } from "../lib/formato";
 import { ENLACE, TODOS } from "../lib/textos";
@@ -42,17 +42,6 @@ export default function PreciosPorResolver() {
   );
   // Solo por un enlace escrito a mano: sin su opción, el selector quedaría en blanco.
   const cuentaDesconocida = cuentaId !== undefined && cuentas.data?.every((c) => c.id !== cuentaId);
-  type Opciones = { valor: string; texto: string }[];
-  const filtro = (etiqueta: string, clave: string, valor: string | undefined, opciones: Opciones) => (
-    <div className="md:w-60">
-      <Selector
-        etiqueta={etiqueta}
-        valor={valor ?? TODOS}
-        alCambiar={(v) => poner({ [clave]: v === TODOS ? null : v, posicion: null })}
-        opciones={opciones}
-      />
-    </div>
-  );
 
   return (
     <div className="flex flex-col gap-4">
@@ -62,19 +51,35 @@ export default function PreciosPorResolver() {
       </div>
       {cuentas.isError ? <ErrorCuentas alReintentar={() => void cuentas.refetch()} /> : null}
       <div className="flex flex-col gap-3 md:flex-row md:items-end">
-        {filtro(T.cuenta, "cuenta_id", cuentaId, [
-          { valor: TODOS, texto: T.todasLasCuentas },
-          ...(cuentas.data ?? []).map((c) => ({ valor: c.id, texto: c.nombre })),
-          ...(cuentaDesconocida ? [{ valor: cuentaId, texto: "Cuenta desconocida" }] : []),
-        ])}
-        {filtro(T.aviso, "aviso", aviso, [
-          { valor: TODOS, texto: T.todosLosAvisos },
-          ...AVISOS.map((a) => ({ valor: a, texto: AVISO_PRECIO[a] })),
-        ])}
+        <FiltroUrl
+          etiqueta={T.cuenta}
+          clave="cuenta_id"
+          valor={cuentaId}
+          opciones={[
+            { valor: TODOS, texto: T.todasLasCuentas },
+            ...(cuentas.data ?? []).map((c) => ({ valor: c.id, texto: c.nombre })),
+            ...(cuentaDesconocida ? [{ valor: cuentaId, texto: "Cuenta desconocida" }] : []),
+          ]}
+        />
+        <FiltroUrl
+          etiqueta={T.aviso}
+          clave="aviso"
+          valor={aviso}
+          opciones={[
+            { valor: TODOS, texto: T.todosLosAvisos },
+            ...AVISOS.map((a) => ({ valor: a, texto: AVISO_PRECIO[a] })),
+          ]}
+        />
         {botonLimpiar}
       </div>
       {/* Cambiar de cuenta monta de nuevo la lista: sin avisos ni diálogos de la anterior. */}
-      <Lista key={cuentaId ?? ""} cuentaId={cuentaId} aviso={aviso} botonLimpiar={botonLimpiar} />
+      <Lista
+        key={cuentaId ?? ""}
+        cuentaId={cuentaId}
+        aviso={aviso}
+        hayFiltros={hayFiltros}
+        botonLimpiar={botonLimpiar}
+      />
     </div>
   );
 }
@@ -82,16 +87,18 @@ export default function PreciosPorResolver() {
 function Lista({
   cuentaId,
   aviso,
+  hayFiltros,
   botonLimpiar,
 }: {
   cuentaId: string | undefined;
   aviso: FiltrosPorResolver["aviso"];
+  hayFiltros: boolean;
   botonLimpiar: ReactNode;
 }) {
   const { poner, posicion, conCuenta } = useParamsUrl();
   const rutaTarifas = useRutaTarifas();
   const enLinea = useEnLinea();
-  const consulta = usePreciosPorResolver({ cuenta_id: cuentaId, aviso: aviso ?? undefined, posicion });
+  const consulta = usePreciosPorResolver({ cuenta_id: cuentaId, aviso, posicion });
   const irA = (p: number) => poner({ posicion: p === 0 ? null : String(p) });
   useNoQuedarEnPaginaVacia(consulta.data, posicion, irA);
   const [dialogo, setDialogo] = useState<DialogoAbierto | null>(null);
@@ -110,13 +117,13 @@ function Lista({
 
   // Mientras llega otro filtro, la lista en pantalla es la anterior: sus cifras no sirven para el lote.
   const datos = consulta.isPlaceholderData ? undefined : consulta.data;
-  const varios =
+  const lote: AlcanceAsignacion | null =
     cuentaId !== undefined &&
     aviso === "SIN_TARIFA" &&
     datos !== undefined &&
     datos.asignables > 1 &&
     datos.items.some((p) => p.acciones_permitidas.includes("ASIGNAR"))
-      ? { n: datos.asignables, alcance: { tipo: "VARIOS" as const, cuentaId, cuenta: datos.items[0]!.cuenta } }
+      ? { tipo: "VARIOS", cuentaId, cuenta: datos.items[0]!.cuenta }
       : null;
 
   function acciones(p: Precio) {
@@ -153,6 +160,7 @@ function Lista({
                 cuentaId: p.cuenta_id,
                 guia: p.guia_lucg,
                 aceptado: p.aceptado_el,
+                provisional: p.provisional,
                 sinMunicipio: p.motivo === "SIN_DESTINO",
               },
             })
@@ -171,8 +179,8 @@ function Lista({
           onClick={() =>
             abrir({
               tipo: "PESO",
-              // La lista no trae los bultos ni el origen: está aquí porque no tiene peso.
-              envio: { id: p.envio_id, guia: p.guia_lucg, peso: p.peso_kg, origen: null, bultos: null },
+              // Sin origen: está aquí porque no tiene peso.
+              envio: { id: p.envio_id, guia: p.guia_lucg, peso: p.peso_kg, origen: null, bultos: p.bultos },
             })
           }
         >
@@ -200,7 +208,16 @@ function Lista({
       titulo: C.destino,
       celda: (p) => (p.municipio ? nombreDestino(p.municipio, p.zona) : T.sinValor),
     },
-    { clave: "aceptado", titulo: C.aceptado, celda: (p) => fechaCorta(p.aceptado_el) },
+    {
+      clave: "aceptado",
+      titulo: C.aceptado,
+      celda: (p) => (
+        <span className="flex flex-col items-start gap-1">
+          <span>{fechaCorta(p.aceptado_el)}</span>
+          {p.provisional ? <span className="text-sm text-muted">{T.provisional}</span> : null}
+        </span>
+      ),
+    },
     { clave: "peso", titulo: C.peso, numerica: true, celda: (p) => (p.peso_kg ? kilos(p.peso_kg) : T.sinValor) },
     {
       clave: "precio",
@@ -228,14 +245,14 @@ function Lista({
           <Aviso tipo="ok">{exito}</Aviso>
         </div>
       ) : null}
-      {varios ? (
+      {lote && datos ? (
         <div>
           <Boton
             variante="secundario"
             disabled={!enLinea}
-            onClick={() => abrir({ tipo: "ASIGNAR", alcance: varios.alcance })}
+            onClick={() => abrir({ tipo: "ASIGNAR", alcance: lote })}
           >
-            {T.asignarATodos(varios.n)}
+            {T.asignarATodos(datos.asignables)}
           </Boton>
         </div>
       ) : null}
@@ -250,7 +267,7 @@ function Lista({
         desplazable
         anchoMinimo="min-w-[72rem]"
         vacio={
-          cuentaId !== undefined || aviso !== undefined
+          hayFiltros
             ? { titulo: T.vacioFiltrosTitulo, instruccion: T.vacioFiltrosInstruccion, accion: botonLimpiar }
             : { titulo: T.vacioTitulo, instruccion: T.vacioInstruccion }
         }

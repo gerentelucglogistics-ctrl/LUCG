@@ -31,6 +31,8 @@ class PrecioPorResolverOut(BaseModel):
     #: La fecha es la de la entrega porque falta la llegada (D-21).
     provisional: bool
     peso_kg: Decimal | None
+    #: El peso es el de todos juntos: al corregirlo hay que decirlo.
+    bultos: int
     #: Nulo es «sin precio».
     total: int | None
     aviso: AvisoPrecio

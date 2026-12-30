@@ -140,3 +140,18 @@
   Sola pasa.
 - **Limpieza no aplicada:** enfocar la primera falta está en `FormularioTarifa`, `NuevaPqr` y `DialogosCruce` (un `useEnfocarCampo`); y
   el cuerpo que se desplaza con el pie fijo está en `RevisionTarifa` y `FormularioContrato` (iría en `Dialogo`).
+
+## Vistos en la ola 13 (plan 22)
+
+- **Plan 23:** el backstop de 600 envíos solo se probó con la API simulada. Falta asignarlos contra la API real, y mirar la pantalla en
+  navegador a 412, 1024 y 1440 px.
+- **La consola deduce si ofrece «Asignar tarifa a los {n}»** de las acciones de la página visible, y {n} es un máximo (ola 6). Propuesta:
+  que `PaginaPorResolver` traiga su propia acción de lote, y que los enlaces a las tarifas salgan también de `acciones_permitidas`.
+- **«A un envío sin municipio…»** sale siempre en el lote, haya o no alguno. Propuesta: que `EfectoAsignacionOut` diga cuántos son.
+- **Qué se refresca cuando cambia un precio** está escrito en `useCorregirZona`, `useCorregirPeso`, `useEscrituraTarifas` y el diálogo de
+  asignar; `useConfirmarFacturables` no refresca «Precios por resolver». Por lectura del código, sin probarlo. Propuesta: un
+  `useInvalidarPrecios`.
+- **Suite web con la máquina cargada:** una corrida completa tuvo 30 fallas en seis archivos con la carga en 22; repetidos aparte,
+  pasaron. Limitar los procesos de Vitest: `--minWorkers=1 --maxWorkers=5`.
+- **Limpieza no aplicada:** `FiltroUrl` sirve también en `Actas`, `Importaciones`, `Retenidos` y `CruceDiario`; el enlace de la guía está
+  en cuatro tablas, y el aviso de éxito con foco se repite en `Envio`.

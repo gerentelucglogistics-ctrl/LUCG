@@ -40,6 +40,7 @@ function fila(n: number, extra: Record<string, unknown> = {}) {
     aceptado_el: "2027-01-05",
     provisional: false,
     peso_kg: null,
+    bultos: 1,
     total: null,
     aviso: "SIN_TARIFA",
     motivo: "ANTERIOR_A_LA_TARIFA",
@@ -219,6 +220,17 @@ describe("Precios por resolver: lista (D-11, D-12)", () => {
     // jsdom no mide anchos: se comprueba que el texto puede partirse.
     expect(within(filas()[0]!).getByText(largo)).toHaveClass("wrap-anywhere");
     expect(within(filas()[1]!).getAllByRole("cell")[2]).toHaveTextContent("—");
+  });
+
+  it("una fecha provisional se dice en la fila y en el diálogo (D-21)", async () => {
+    items = [fila(1, { provisional: true })];
+    abrir();
+    await cargada();
+    expect(within(filas()[0]!).getByText("Provisional: falta la llegada")).toBeInTheDocument();
+    await userEvent.click(tabla().getByRole("button", { name: "Asignar tarifa a la guía LUCG-0001" }));
+    expect(
+      dialogo().getByText("Guía LUCG-0001, aceptada el 5 ene 2027, provisional: falta la llegada."),
+    ).toBeInTheDocument();
   });
 
   it("pagina en la URL", async () => {
@@ -438,6 +450,25 @@ describe("Precios por resolver: asignar y corregir (D-11, D-12, D-22)", () => {
     const aviso = await screen.findByText("Peso guardado: 7,2 kg. Precio: $ 8.000 → $ 9.500.");
     await waitFor(() => expect(aviso.closest("[tabindex='-1']")).toHaveFocus());
     expect(llamadas(PESOS)[0].body).toEqual({ envio_id: "e1", peso: "7,2" });
+    expect(await screen.findByText("No hay precios por resolver")).toBeInTheDocument();
+  });
+
+  it("con varios bultos, corregir el peso recuerda pesarlos juntos", async () => {
+    items = [sinPeso(1, { bultos: 3 })];
+    abrir();
+    await cargada();
+    await userEvent.click(tabla().getByRole("button", { name: "Corregir peso de la guía LUCG-0001" }));
+    expect(dialogo().getByText("Pesa los 3 bultos juntos o suma sus pesos.")).toBeInTheDocument();
+  });
+
+  it.each(["ENVIO_CON_PRECIO", "ENVIO_NO_ASIGNABLE"])("si otra persona ya lo resolvió (%s), recarga la lista", async (codigo) => {
+    abrir();
+    await cargada();
+    POST.mockImplementation(async () => falla(codigo, 409));
+    items = [];
+    await userEvent.click(tabla().getByRole("button", { name: "Asignar tarifa a la guía LUCG-0001" }));
+    expect(await dialogo().findByRole("alert")).toBeInTheDocument();
+    await userEvent.click(dialogo().getByRole("button", { name: "Cancelar" }));
     expect(await screen.findByText("No hay precios por resolver")).toBeInTheDocument();
   });
 
