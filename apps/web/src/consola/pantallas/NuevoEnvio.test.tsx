@@ -3,6 +3,8 @@ import { act, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { renderConConsulta } from "../lib/prueba";
+import { textoMotivoFilaRelacion } from "../lib/textosRecepcion";
+import { ResultadoCaptura } from "./FormularioCaptura";
 import NuevoEnvio from "./NuevoEnvio";
 
 const GET = vi.fn();
@@ -233,5 +235,83 @@ describe("NuevoEnvio", () => {
     await llenarObligatorios();
     act(() => onlineManager.setOnline(false));
     expect(crear()).toBeDisabled();
+  });
+});
+
+describe("peso y precio en «Nuevo envío» (5.1)", () => {
+  const PESO = "Peso total (kg, opcional)";
+  const precio = (extra: Record<string, unknown> = {}) => ({
+    situacion: "CON_PRECIO",
+    total: 11500,
+    sin_peso: false,
+    ...extra,
+  });
+
+  async function crearCon(respuesta: unknown, peso?: string) {
+    responder();
+    POST.mockResolvedValue(ok(respuesta));
+    renderConConsulta(<NuevoEnvio />);
+    await elegirCuenta("Tienda Uno");
+    await llenarObligatorios();
+    if (peso) await userEvent.type(screen.getByLabelText(PESO), peso);
+    await userEvent.click(crear());
+    await screen.findByText("Envío creado: guía LUCG LUCG-000777");
+  }
+
+  it("el campo es opcional, dice su ayuda y «7,2» viaja tal cual", async () => {
+    await crearCon(CAPTURA, "7,2");
+    expect(POST.mock.calls[0]![1].body.peso).toBe("7,2");
+  });
+
+  it("vacío no se envía", async () => {
+    responder();
+    renderConConsulta(<NuevoEnvio />);
+    expect(await screen.findByLabelText(PESO)).toHaveAccessibleDescription("El de todo el envío, con todos sus bultos.");
+    await elegirCuenta("Tienda Uno");
+    await llenarObligatorios();
+    POST.mockResolvedValue(ok(CAPTURA));
+    await userEvent.click(crear());
+    await waitFor(() => expect(POST).toHaveBeenCalledOnce());
+    expect(POST.mock.calls[0]![1].body).not.toHaveProperty("peso");
+  });
+
+  it("PESO_INVALIDO sale junto al campo y conserva lo escrito", async () => {
+    responder();
+    rechazar(422, "PESO_INVALIDO");
+    renderConConsulta(<NuevoEnvio />);
+    await elegirCuenta("Tienda Uno");
+    await llenarObligatorios();
+    await userEvent.type(screen.getByLabelText(PESO), "cero");
+    await userEvent.click(crear());
+    expect(await screen.findByText("El peso no es un número válido, mayor que 0")).toBeInTheDocument();
+    expect(screen.getByLabelText(PESO)).toHaveAccessibleDescription(/Escribe un peso mayor que 0, por ejemplo 4,5\./);
+    expect(screen.getByLabelText(PESO)).toHaveValue("cero");
+  });
+
+  it("PESO_INVALIDO tiene texto en el reporte por fila de la relación", () => {
+    expect(textoMotivoFilaRelacion("PESO_INVALIDO")).toBe("El peso no es un número válido, mayor que 0");
+  });
+
+  it.each([
+    [precio(), "Precio: $ 11.500, antes de impuestos", false],
+    [precio({ sin_peso: true }), "Precio: $ 11.500, antes de impuestos", true],
+    [precio({ situacion: "SIN_TARIFA", total: null }), "Este envío quedó sin tarifa. Se puede operar igual.", false],
+  ])("con %o dice su línea", async (dado, linea, sinPeso) => {
+    await crearCon({ ...CAPTURA, precio: dado });
+    expect(screen.getByText(linea)).toBeInTheDocument();
+    expect(screen.queryAllByText("Sin peso")).toHaveLength(sinPeso ? 1 : 0);
+  });
+
+  it.each([
+    ["sin `precio`", CAPTURA],
+    ["sin llegada aún", { ...CAPTURA, precio: precio({ situacion: "PRECIO_AL_LLEGAR", total: null }) }],
+  ])("%s no hay línea de precio", async (_, respuesta) => {
+    await crearCon(respuesta);
+    expect(screen.getByTestId("resultado-captura")).not.toHaveTextContent(/Precio|tarifa/);
+  });
+
+  it("el resultado compartido con el sobrante nunca dice el precio", () => {
+    renderConConsulta(<ResultadoCaptura captura={{ ...CAPTURA, precio: precio() } as never} puedeImprimir={false} />);
+    expect(screen.getByTestId("resultado-captura")).not.toHaveTextContent(/Precio|tarifa|\$/);
   });
 });

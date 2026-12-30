@@ -1,4 +1,4 @@
-import { Aviso, Boton, Casilla, Selector, Tarjeta } from "@lucg/ui";
+import { Aviso, Boton, Casilla, InsigniaMarca, Selector, Tarjeta } from "@lucg/ui";
 import { useRef, useState } from "react";
 import {
   aCuerpo,
@@ -11,12 +11,25 @@ import {
 import { LineaSinConexion } from "../lib/componentes";
 import { useCapturar, useCuentasRelacion, useYo } from "../lib/consultas";
 import { textoRechazo } from "../lib/textosRecepcion";
+import { TEXTOS_PRECIO, textoPrecioCreado } from "../lib/textosTarifas";
 import { useEnLinea } from "../lib/useEnLinea";
 import { CamposCaptura, ResultadoCaptura } from "./FormularioCaptura";
 
 const FALLO_CAPTURA = "No pudimos crear el envío. Revisa la conexión e inténtalo de nuevo.";
 
 type Captura = NonNullable<ReturnType<typeof useCapturar>["data"]>;
+
+/** El precio del envío recién creado. La API solo lo manda a quien lo ve (D-16). */
+function PrecioCreado({ precio }: { precio: Captura["precio"] }) {
+  const linea = precio ? textoPrecioCreado(precio) : null;
+  if (!linea) return null;
+  return (
+    <p className="flex flex-wrap items-center gap-2 text-base text-ink">
+      {linea}
+      {precio?.sin_peso ? <InsigniaMarca texto={TEXTOS_PRECIO.sinPeso} /> : null}
+    </p>
+  );
+}
 
 /**
  * «Nuevo envío» (D-01, D-03): captura rápida de mostrador para una cuenta sin conector. Una `Idempotency-Key` por
@@ -75,7 +88,9 @@ function FormularioNuevoEnvio({ alCrearOtro }: { alCrearOtro: () => void }) {
       <h1 className="text-2xl font-bold text-navy-900">Nuevo envío</h1>
       {creada ? (
         <Tarjeta className="flex flex-col gap-4">
-          <ResultadoCaptura captura={creada} puedeImprimir={permisos.includes("etiquetas.imprimir")} />
+          <ResultadoCaptura captura={creada} puedeImprimir={permisos.includes("etiquetas.imprimir")}>
+            <PrecioCreado precio={creada.precio} />
+          </ResultadoCaptura>
           <div>
             <Boton variante="secundario" onClick={alCrearOtro}>
               Crear otro

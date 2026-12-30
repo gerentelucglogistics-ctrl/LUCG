@@ -1,7 +1,9 @@
 import { AreaTexto, Aviso, Campo } from "@lucg/ui";
+import type { ReactNode } from "react";
 import type { components } from "@lucg/api-client";
 import type { ValoresCaptura } from "../lib/captura";
 import { BotonImprimir } from "../lib/componentes";
+import { TEXTOS_PESO } from "../lib/textosTarifas";
 
 /**
  * Campos de la captura rápida (D-04), compartidos por «Nuevo envío» y el envío de un sobrante. Controlado: la pantalla
@@ -29,6 +31,7 @@ export function CamposCaptura({
     <div className="flex flex-col gap-3">
       <div className="grid gap-3 md:grid-cols-2">
         <Campo etiqueta={etiquetaBultos} type="number" inputMode="numeric" required {...campo("bultos")} />
+        <Campo etiqueta={TEXTOS_PESO.campoCaptura} ayuda={TEXTOS_PESO.ayudaCaptura} inputMode="decimal" {...campo("peso")} />
         <Campo etiqueta="Destinatario" autoComplete="off" required {...campo("destinatario")} />
         <Campo etiqueta="Teléfono" type="tel" autoComplete="off" required {...campo("telefono")} />
         <Campo etiqueta="Dirección" autoComplete="off" required {...campo("direccion")} />
@@ -50,8 +53,19 @@ export function CamposCaptura({
 
 type Captura = components["schemas"]["CapturaOut"];
 
-/** Resultado de una captura: guía, cada bulto con su código de etiqueta, si quedó recibido e «Imprimir etiquetas». */
-export function ResultadoCaptura({ captura, puedeImprimir }: { captura: Captura; puedeImprimir: boolean }) {
+/**
+ * Resultado de una captura: guía, cada bulto con su código de etiqueta, si quedó recibido e «Imprimir etiquetas».
+ * No pinta el precio: el del sobrante lo usa bodega (D-16). «Nuevo envío» lo pasa como `children`.
+ */
+export function ResultadoCaptura({
+  captura,
+  puedeImprimir,
+  children,
+}: {
+  captura: Captura;
+  puedeImprimir: boolean;
+  children?: ReactNode;
+}) {
   return (
     <div className="flex flex-col gap-3" data-testid="resultado-captura">
       <Aviso tipo="ok">
@@ -62,6 +76,7 @@ export function ResultadoCaptura({ captura, puedeImprimir }: { captura: Captura;
             : "Pendiente de recibir: imprime las etiquetas y léelas en la recepción."}
         </span>
       </Aviso>
+      {children}
       <ul className="flex flex-col divide-y divide-line rounded-tarjeta border border-line bg-white">
         {captura.bultos.map((b) => (
           <li key={b.bulto_id} className="px-3 py-2 text-base text-ink">
