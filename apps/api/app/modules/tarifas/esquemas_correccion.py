@@ -4,7 +4,7 @@ from typing import Annotated
 
 from pydantic import BaseModel, Field, StringConstraints
 
-from app.modules.tarifas.esquemas import CambioDestinoOut, ValoresYExcepcionesIn
+from app.modules.tarifas.esquemas import CambioDestinoOut, RevisionVista, ValoresYExcepcionesIn
 
 #: Los topes son los de `app.tarifa_revisiones`.
 MotivoTarifa = Annotated[str, StringConstraints(strip_whitespace=True, min_length=10, max_length=1000)]
@@ -20,7 +20,7 @@ class CorreccionTarifaIn(EfectoCorreccionIn):
     motivo: MotivoTarifa
     huella: HuellaVista
     #: La `revision_actual` que tenía a la vista.
-    revision_vista: Annotated[int, Field(ge=1)]
+    revision_vista: RevisionVista
 
 
 class EfectoCorreccionOut(BaseModel):
