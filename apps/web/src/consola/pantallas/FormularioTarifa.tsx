@@ -3,9 +3,14 @@ import { AreaTexto, Aviso, Boton, Campo, EstadoLista, Selector, Tarjeta } from "
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { EstadoConsulta, LineaSinConexion, PieFormulario, SinPermiso } from "../lib/componentes";
+import { useIntencion } from "../lib/clave";
 import {
+  useCorregirTarifaCuenta,
+  useCrearTarifaCuenta,
   useCuenta,
   useDestinosTarifa,
+  useEditarTarifaCuenta,
+  useEfectoCorreccion,
   useTarifa,
   useTarifaGeneral,
   useTarifasCuenta,
@@ -13,9 +18,11 @@ import {
 } from "../lib/consultas";
 import { ErrorApi } from "../lib/errores";
 import { MIN_MOTIVO } from "../lib/etiquetas";
-import { conMiles, leerPesos } from "../lib/formato";
+import { conMiles, diaAnterior, leerPesos } from "../lib/formato";
 import { ENLACE } from "../lib/textos";
+import { codigoError } from "../lib/textosBodega";
 import {
+  FALLOS_TARIFAS,
   nombreDestino,
   TEXTOS_FORMULARIO as F,
   TEXTOS_TARIFAS as T,
@@ -24,6 +31,8 @@ import {
   textoVigencia,
 } from "../lib/textosTarifas";
 import { useParamsUrl } from "../lib/useParamsUrl";
+import type { EstadoDetalleTarifa } from "./DetalleTarifa";
+import RevisionTarifa, { type CasoRevision } from "./RevisionTarifa";
 
 // El navegador revisa faltas y formato (regla 5): la fecha mínima, los destinos y lo que se puede hacer son de la API.
 
@@ -37,6 +46,14 @@ type FechaMinima = Esquemas["FechaMinimaOut"];
 /** Los cinco campos en el orden de la pantalla: el foco va al primero que falte. */
 const CAMPOS = ["base", "bultoAdicional", "kiloAdicional", "kilosIncluidos", "devolucion"] as const;
 type NombreCampo = (typeof CAMPOS)[number];
+/** Cómo se llama cada campo en los cambios y en la tarifa de la API. */
+const EN_API: Record<NombreCampo, [Esquemas["CambioValorOut"]["campo"], keyof Valores]> = {
+  base: ["BASE", "base"],
+  bultoAdicional: ["BULTO_ADICIONAL", "bulto_adicional"],
+  kiloAdicional: ["KILO_ADICIONAL", "kilo_adicional"],
+  kilosIncluidos: ["KILOS_INCLUIDOS", "kilos_incluidos"],
+  devolucion: ["DEVOLUCION", "devolucion"],
+};
 type Textos = Record<NombreCampo, string>;
 type Fila = { id: string; destino: string; municipio: string | null; zona: string | null; campos: Textos };
 type Errores = Partial<Record<string, string>>;
@@ -91,12 +108,100 @@ function faltasDe(c: Textos, prefijo: string): Errores {
   return faltas;
 }
 
+// --- Lo que viaja y lo que cambió ---------------------------------------------------------------------------
+
+/** Con las faltas ya revisadas: lo vacío no se cobra. */
+function valoresDe(c: Textos): Valores {
+  return {
+    base: leerPesos(c.base)!,
+    kilos_incluidos: c.kilosIncluidos.trim() === "" ? null : Number(c.kilosIncluidos),
+    kilo_adicional: monto(c.kiloAdicional)!,
+    bulto_adicional: monto(c.bultoAdicional)!,
+    devolucion: monto(c.devolucion) || null,
+  };
+}
+
+function cuerpoDe(todos: Textos, filas: Fila[]): Esquemas["EfectoCorreccionIn"] {
+  return {
+    valores: valoresDe(todos),
+    excepciones: filas.map((f) => {
+      const [municipio_codigo = "", zona = ""] = f.destino.split(":");
+      return { municipio_codigo, zona_id: zona || null, ...valoresDe(f.campos) };
+    }),
+  };
+}
+
+const distintos = (antes: Valores | null, despues: Valores | null) =>
+  CAMPOS.flatMap((nombre) => {
+    const [campo, columna] = EN_API[nombre];
+    const par = { campo, antes: antes?.[columna] ?? null, despues: despues?.[columna] ?? null };
+    return par.antes === par.despues && antes && despues ? [] : [par];
+  });
+
+/** Para la revisión de una tarifa nueva o programada: lo escrito frente a lo cargado (el efecto lo da la API). */
+function comparar(previa: Referencia, todos: Textos, filas: Fila[]): Esquemas["CambioDestinoOut"][] {
+  const anteriores = new Map(previa.excepciones.map((e) => [claveDestino(e.municipio_codigo, e.zona_id), e]));
+  type Cambio = Esquemas["CambioDestinoOut"];
+  const cambiado = (municipio: string | null, zona: string | null, antes: Valores, despues: Valores): Cambio[] => {
+    const valores = distintos(antes, despues);
+    return valores.length === 0 ? [] : [{ municipio, zona, tipo: "CAMBIADO", valores }];
+  };
+  const quedan = new Set(filas.map((f) => f.destino));
+  return [
+    ...cambiado(null, null, previa.valores, valoresDe(todos)),
+    ...filas.flatMap((f): Cambio[] => {
+      const antes = anteriores.get(f.destino);
+      const despues = valoresDe(f.campos);
+      if (antes) return cambiado(f.municipio, f.zona, antes, despues);
+      return [{ municipio: f.municipio, zona: f.zona, tipo: "NUEVO", valores: distintos(null, despues) }];
+    }),
+    ...previa.excepciones
+      .filter((e) => !quedan.has(claveDestino(e.municipio_codigo, e.zona_id)))
+      .map((e): Cambio => ({ municipio: e.municipio, zona: e.zona, tipo: "QUITADO", valores: distintos(e, null) })),
+  ];
+}
+
+/** El nombre de cada campo en la API → el del formulario. */
+const CAMPO_DE_API: Record<string, NombreCampo | "destino"> = {
+  ...Object.fromEntries(CAMPOS.map((nombre) => [EN_API[nombre][1], nombre])),
+  municipio_codigo: "destino",
+  zona_id: "destino",
+};
+
+/** Un rechazo de la API que se puede señalar en un campo; el texto es siempre el nuestro, en español. */
+function faltaDeApi(e: unknown, filas: Fila[]): { clave: string; texto: string } | null {
+  const campo = e instanceof ErrorApi ? Object.keys(e.campos)[0] : undefined;
+  if (campo === undefined) return null;
+  if (campo === "vigente_desde") return { clave: "fecha", texto: textoErrorTarifas(e, F.faltas.fecha) };
+  if (campo === "excepciones") return { clave: campo, texto: textoErrorTarifas(e, F.faltas.destino) };
+  if (campo === "motivo") return { clave: campo, texto: F.faltas.motivo };
+  const partes = /^(?:valores|excepciones\.(\d+))\.(\w+)$/.exec(campo);
+  const nombre = partes ? CAMPO_DE_API[partes[2]!] : undefined;
+  const fila = partes?.[1] === undefined ? undefined : filas[Number(partes[1])];
+  if (!nombre || (partes![1] !== undefined && !fila)) return null;
+  const texto =
+    nombre === "destino"
+      ? F.faltas.destino
+      : nombre === "kilosIncluidos"
+        ? F.faltas.kilosIncluidos
+        : F.faltas.pesos;
+  return { clave: fila ? `${fila.id}.${nombre}` : nombre, texto };
+}
+
 // --- El formulario ----------------------------------------------------------------------------------------
 
+type Guardar<T> = (tarifa: T & { clave: string }) => Promise<{ id: string }>;
 type Modo =
-  | { tipo: "crear"; minima: FechaMinima }
-  | { tipo: "editar"; minima: FechaMinima }
-  | { tipo: "corregir"; vigencia: string };
+  /** `programada`: desde cuándo rige la última del historial, para cuando la nueva la cierra. */
+  | { tipo: "crear"; minima: FechaMinima; programada?: string; guardar: Guardar<Esquemas["TarifaCuentaIn"]> }
+  | { tipo: "editar"; minima: FechaMinima; revisionVista: number; guardar: Guardar<Esquemas["TarifaEdicionIn"]> }
+  | {
+      tipo: "corregir";
+      vigencia: string;
+      revisionVista: number;
+      calcular: (valores: Esquemas["EfectoCorreccionIn"]) => Promise<Esquemas["EfectoCorreccionOut"]>;
+      guardar: Guardar<Esquemas["CorreccionTarifaIn"]>;
+    };
 
 /** A qué pantalla se vuelve; `cuenta` nula es la general. */
 type Volver = { cuenta: string | null; cuentaId: string | null };
@@ -127,13 +232,20 @@ function Formulario({
   const [filas, setFilas] = useState<Fila[]>(() => inicial?.excepciones.map(filaDe) ?? []);
   const [motivo, setMotivo] = useState("");
   const [errores, setErrores] = useState<Errores>({});
+  const [fallo, setFallo] = useState<{ tipo: "alerta" | "error"; texto: string } | null>(null);
+  const [caso, setCaso] = useState<CasoRevision | null>(null);
+  const [falloDialogo, setFalloDialogo] = useState<string | null>(null);
+  const [ocupado, setOcupado] = useState(false);
+  const enVuelo = useRef(false);
+  const intencion = useIntencion();
 
   const corrige = modo.tipo === "corregir";
 
   // Después de pintar: la falta ya está junto a su campo, y la fila nueva ya existe.
   useEffect(() => {
     const selector = porEnfocar.current;
-    if (selector === null) return;
+    // Con la pantalla ocupada los controles aún no admiten el foco.
+    if (selector === null || ocupado) return;
     porEnfocar.current = null;
     setTimeout(() => pagina.current?.querySelector<HTMLElement>(selector)?.focus(), 0);
   });
@@ -143,6 +255,7 @@ function Formulario({
   };
 
   function sinFalta(clave: string) {
+    setFallo(null);
     setErrores((antes) => ({ ...antes, [clave]: undefined }));
   }
 
@@ -156,12 +269,15 @@ function Formulario({
   }
 
   function agregar() {
+    sinFalta("excepciones");
     const id = crypto.randomUUID();
+    setFallo(null);
     setFilas((antes) => [...antes, { id, destino: SIN_ELEGIR, municipio: null, zona: null, campos: { ...todos } }]);
     enfocar(`${id}.destino`);
   }
 
   function quitar(id: string) {
+    setFallo(null);
     setFilas((antes) => antes.filter((f) => f.id !== id));
     enfocar("agregar");
   }
@@ -183,10 +299,116 @@ function Formulario({
     return orden.flatMap((clave) => (faltas[clave] ? [[clave, faltas[clave]]] : []));
   }
 
+  /** Una escritura o un cálculo a la vez: un segundo clic no repite la petición (T-5.1-49). */
+  async function aLaVez(tarea: () => Promise<void>) {
+    if (enVuelo.current) return;
+    enVuelo.current = true;
+    setOcupado(true);
+    try {
+      await tarea();
+    } finally {
+      enVuelo.current = false;
+      setOcupado(false);
+    }
+  }
+
+  /** Lo que tiene campo cierra el diálogo y va a él; lo demás se dice donde está la persona. */
+  function rechazado(e: unknown, porDefecto: string, enDialogo: boolean) {
+    const falta = faltaDeApi(e, filas);
+    if (falta) {
+      setCaso(null);
+      setErrores({ [falta.clave]: falta.texto });
+      enfocar(falta.clave === "excepciones" ? "agregar" : falta.clave);
+    } else if (enDialogo) setFalloDialogo(textoErrorTarifas(e, porDefecto));
+    else setFallo({ tipo: "error", texto: textoErrorTarifas(e, porDefecto) });
+  }
+
   function revisar() {
     const faltas = revisarFaltas();
     setErrores(Object.fromEntries(faltas));
-    if (faltas[0]) enfocar(faltas[0][0]);
+    setFallo(null);
+    setFalloDialogo(null);
+    if (faltas[0]) return enfocar(faltas[0][0]);
+
+    const cambios = inicial ? comparar(inicial, todos, filas) : [];
+    const primera = modo.tipo === "crear" && modo.minima.razon === "PRIMERA";
+    const mismaFecha = modo.tipo !== "editar" || fecha === fechaInicial;
+    if (!primera && inicial && cambios.length === 0 && mismaFecha) {
+      return setFallo({ tipo: "alerta", texto: F.sinCambios });
+    }
+
+    if (modo.tipo === "corregir") {
+      void aLaVez(async () => {
+        try {
+          setCaso({ tipo: "corregir", efecto: await modo.calcular(cuerpoDe(todos, filas)) });
+        } catch (e) {
+          rechazado(e, FALLOS_TARIFAS.calcular, false);
+        }
+      });
+    } else if (modo.tipo === "editar") {
+      setCaso({
+        tipo: "editar",
+        fecha: mismaFecha ? null : { antes: fechaInicial, despues: fecha },
+        hayAnterior: modo.minima.razon !== "PRIMERA",
+        cambios,
+      });
+    } else if (primera) {
+      const destinos = [
+        { clave: "todos", nombre: F.todosLosDestinos, valores: valoresDe(todos) },
+        ...filas.map((f) => ({ clave: f.id, nombre: nombreDestino(f.municipio, f.zona), valores: valoresDe(f.campos) })),
+      ];
+      setCaso({ tipo: "primera", desde: fecha, destinos });
+    } else if (modo.minima.razon === "CON_PROGRAMADA") {
+      const programada = modo.programada ?? diaAnterior(modo.minima.fecha);
+      setCaso({ tipo: "conProgramada", programada, desde: fecha, cambios });
+    } else {
+      setCaso({ tipo: "siguiente", desde: fecha, cambios });
+    }
+  }
+
+  function volverDelDialogo() {
+    setCaso(null);
+    setFalloDialogo(null);
+    porEnfocar.current = '[data-campo="pie"] button:last-of-type';
+  }
+
+  /** Reintentar lo mismo conserva la clave; otro cuerpo u otra huella, clave nueva (regla 4). */
+  const conClave = <C,>(cuerpo: C) => ({ ...cuerpo, clave: intencion(cuerpo).clave });
+
+  async function guardar(revisado: CasoRevision) {
+    const cuerpo = cuerpoDe(todos, filas);
+    setFalloDialogo(null);
+    try {
+      let tarifa: { id: string };
+      let aviso: string;
+      if (modo.tipo === "corregir") {
+        if (revisado.tipo !== "corregir") return;
+        const { envios, huella } = revisado.efecto;
+        const correccion = { ...cuerpo, motivo: motivo.trim(), huella, revision_vista: modo.revisionVista };
+        tarifa = await modo.guardar(conClave(correccion));
+        aviso = T.corregidaExito(envios);
+      } else {
+        const nueva = { vigente_desde: fecha, ...cuerpo };
+        tarifa =
+          modo.tipo === "editar"
+            ? await modo.guardar(conClave({ ...nueva, revision_vista: modo.revisionVista }))
+            : await modo.guardar(conClave(nueva));
+        aviso = T.guardadaExito(fecha);
+      }
+      const state: EstadoDetalleTarifa = { aviso };
+      navegar(`/consola/tarifas/${tarifa.id}${conCuenta}`, { state });
+    } catch (e) {
+      const porDefecto = corrige ? FALLOS_TARIFAS.corregir : FALLOS_TARIFAS.guardar;
+      rechazado(e, porDefecto, true);
+      if (modo.tipo !== "corregir" || codigoError(e) !== "EFECTO_CAMBIO") return;
+      // No se aplica solo: se vuelven a pedir las cifras para que alguien las revise.
+      try {
+        setCaso({ tipo: "corregir", efecto: await modo.calcular(cuerpo) });
+      } catch (otro) {
+        setCaso(null);
+        rechazado(otro, FALLOS_TARIFAS.calcular, false);
+      }
+    }
   }
 
   const enlaceVolver =
@@ -205,7 +427,8 @@ function Formulario({
         <h1 className="font-display text-2xl font-bold wrap-anywhere text-navy-900">{titulo}</h1>
       </div>
 
-      <div className="flex flex-col gap-6">
+      {/* Mientras se calcula o se guarda no se cambia nada. */}
+      <fieldset disabled={ocupado} className="flex min-w-0 flex-col gap-6">
         <Grupo titulo={F.vigencia}>
           {modo.tipo === "corregir" ? (
             <p className="text-base text-ink">{modo.vigencia}</p>
@@ -266,6 +489,7 @@ function Formulario({
               alQuitar={() => quitar(fila.id)}
             />
           ))}
+          {errores.excepciones ? <Aviso tipo="error">{errores.excepciones}</Aviso> : null}
           <div data-campo="agregar">
             <Boton variante="secundario" disabled={!quedanDestinos} onClick={agregar}>
               {F.agregarExcepcion}
@@ -288,20 +512,33 @@ function Formulario({
             />
           </div>
         ) : null}
-      </div>
+      </fieldset>
 
+      {fallo ? <Aviso tipo={fallo.tipo}>{fallo.texto}</Aviso> : null}
       <div className="flex flex-col gap-2">
-        <div className="flex flex-wrap gap-3">
+        <div data-campo="pie" className="flex flex-wrap gap-3">
           <PieFormulario
             alCerrar={() => navegar(alCancelar)}
             alGuardar={revisar}
             habilitado
-            ocupado={false}
+            ocupado={ocupado && caso === null}
             textoGuardar={corrige ? F.revisarCorreccion : F.revisar}
+            esperarAlGuardar
           />
         </div>
         <LineaSinConexion />
       </div>
+
+      {caso ? (
+        <RevisionTarifa
+          caso={caso}
+          general={volver.cuentaId === null}
+          ocupado={ocupado}
+          error={falloDialogo}
+          alVolver={volverDelDialogo}
+          alConfirmar={() => void aLaVez(() => guardar(caso))}
+        />
+      ) : null}
     </div>
   );
 }
@@ -450,12 +687,6 @@ function Cargando({ consultas, queCargar }: { consultas: Consulta[]; queCargar: 
   );
 }
 
-/** La pantalla es de `tarifas.editar`; la API lo exige por su cuenta. */
-function usePuedeEditar() {
-  const yo = useYo();
-  return { puede: yo.data?.permisos.includes("tarifas.editar") ?? false, sinPermiso: yo.data !== undefined };
-}
-
 /** Lo que se fija al abrir: un refresco, también el que sigue a un fallo al guardar, no cambia lo escrito. */
 function useAlCargar<T>(valor: T | null): T | null {
   const [fijado, setFijado] = useState<T | null>(null);
@@ -468,6 +699,7 @@ type ConsultaPanel = ReturnType<typeof useTarifasCuenta>;
 /** La tarifa nueva parte de la última del historial; la primera, en blanco (D-08). */
 function Nueva({ panel, cuenta, cuentaId }: { panel: ConsultaPanel; cuenta: string | null; cuentaId: string | null }) {
   const { conCuenta, enlace } = useParamsUrl();
+  const crear = useCrearTarifaCuenta(cuentaId === null ? "GENERAL" : { cuentaId });
   const listo = panel.data !== undefined && !panel.isFetching;
   const ultima = panel.data?.historial[0];
   const esVigente = ultima !== undefined && panel.data?.vigente?.id === ultima.id;
@@ -483,7 +715,12 @@ function Nueva({ panel, cuenta, cuentaId }: { panel: ConsultaPanel; cuenta: stri
   return (
     <Formulario
       titulo={F.tituloNueva(cuenta)}
-      modo={{ tipo: "crear", minima: panel.data.fecha_minima }}
+      modo={{
+        tipo: "crear",
+        minima: panel.data.fecha_minima,
+        programada: panel.data.historial[0]?.vigente_desde,
+        guardar: crear.mutateAsync,
+      }}
       volver={{ cuenta, cuentaId }}
       alCancelar={
         cuentaId === null
@@ -511,6 +748,9 @@ function AltaGeneral() {
 function Cambio({ id, accion }: { id: string; accion: "EDITAR" | "CORREGIR" }) {
   const { conCuenta } = useParamsUrl();
   const detalle = useTarifa(id);
+  const editar = useEditarTarifaCuenta(id);
+  const efecto = useEfectoCorreccion(id);
+  const corregir = useCorregirTarifaCuenta(id);
   const inicial = useAlCargar<Detalle>(detalle.data && !detalle.isFetching ? detalle.data : null);
   if (inicial === null) return <Cargando consultas={[detalle]} queCargar={T.queCargarDetalle} />;
 
@@ -536,7 +776,13 @@ function Cambio({ id, accion }: { id: string; accion: "EDITAR" | "CORREGIR" }) {
       <Formulario
         {...comun}
         titulo={F.tituloCorregir(inicial.cuenta_nombre)}
-        modo={{ tipo: "corregir", vigencia: textoVigencia(inicial.vigente_desde, inicial.vigente_hasta) }}
+        modo={{
+          tipo: "corregir",
+          vigencia: textoVigencia(inicial.vigente_desde, inicial.vigente_hasta),
+          revisionVista: inicial.revision_actual,
+          calcular: efecto.mutateAsync,
+          guardar: corregir.mutateAsync,
+        }}
       />
     );
   }
@@ -545,16 +791,21 @@ function Cambio({ id, accion }: { id: string; accion: "EDITAR" | "CORREGIR" }) {
       {...comun}
       titulo={F.tituloEditar(inicial.cuenta_nombre)}
       // La mínima de una programada es la de su detalle, no la del panel de la cuenta.
-      modo={{ tipo: "editar", minima: inicial.fecha_minima! }}
+      modo={{
+        tipo: "editar",
+        minima: inicial.fecha_minima!,
+        revisionVista: inicial.revision_actual,
+        guardar: editar.mutateAsync,
+      }}
       fechaInicial={inicial.vigente_desde}
     />
   );
 }
 
-/** Solo con `tarifas.editar`; cada ruta se monta de nuevo al cambiar de cuenta o de tarifa. */
+/** La pantalla es de `tarifas.editar` (la API lo exige por su cuenta). */
 function ConPermiso({ children }: { children: ReactNode }) {
-  const { puede, sinPermiso } = usePuedeEditar();
-  if (!puede && sinPermiso) return <SinPermiso />;
+  const permisos = useYo().data?.permisos;
+  if (permisos && !permisos.includes("tarifas.editar")) return <SinPermiso />;
   return children;
 }
 
