@@ -81,6 +81,8 @@ tarea 1 de este plan, como `lucg_api`. Es el peor caso: la corrección cambia el
 
 Decisión S-8: síncrono. Aplicar una corrección de 36.000 envíos tarda 3,67 s, menos de los 10 s del límite; no hace falta el worker.
 
+Recálculo en el worker: no aplica (S-8 síncrono)
+
 - «Aplicar» incluye volver a calcular el efecto, como la ruta, y las comprobaciones que la base deja para el COMMIT. No incluye el COMMIT
   ni la red.
 - Los 36.000 envíos y los 10 s son supuestos del investigador, no requisitos.
