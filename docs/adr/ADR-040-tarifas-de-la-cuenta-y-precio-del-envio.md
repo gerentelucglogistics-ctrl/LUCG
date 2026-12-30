@@ -119,7 +119,8 @@ tarifas del repartidor.
 | Confirmar facturables | candado `facturables:{cuenta}` → cuenta y usuario `for key share` → calcular → envíos `for key share nowait`, por id → `tarifas_cuenta` compartido → volver a calcular → insertar |
 
 - El exclusivo **no hace cola**: se intenta unas pocas veces y, si no se obtiene, 409 `TARIFAS_OCUPADAS` sin cambiar nada.
-  Un exclusivo en cola cerraría ciclos con las operaciones que registran eventos de varios envíos.
+  Un exclusivo en cola cerraría ciclos de espera con las operaciones que registran eventos de varios envíos. PostgreSQL puede
+  deshacerlos reordenando la cola, pero solo tras `deadlock_timeout` (1 s): la operación quedaría parada (medido en el plan 16).
 - Alta, corrección y asignación **nunca tocan `app.envios`** ni insertan con llave hacia ella: pedirían `KEY SHARE`, que
   choca con el `for update` de un evento. Por eso la fila de precio nace con el envío y el historial apunta a
   `precios_envio`.
@@ -215,7 +216,7 @@ el compartido. Quien escribe una tarifa toma `for key share` de la cuenta **ante
 - **Precio en columnas de `app.envios`:** lo leerían las cuentas y la corrección bloquearía envíos.
 - **Calcular el precio al leer:** contradice D-07; lo que se vio no sería lo que se cobra.
 - **Editar los valores en su lugar**, como la tarifa del repartidor: R60 pide historial.
-- **Bloqueo exclusivo en cola**, como el de las tarifas del repartidor: interbloqueo (§8).
+- **Bloqueo exclusivo en cola**, como el de las tarifas del repartidor: ciclos de espera que paran la operación (§8).
 - **Fórmula en SQL** para las correcciones grandes: la regla quedaría en dos lugares.
 - **Lista aparte para devoluciones:** dos confirmaciones por mes y dos totales.
 
