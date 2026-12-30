@@ -7,7 +7,7 @@ de que la base tenga una.
 
 Los cruces se fuerzan por condición, nunca por tiempo: `pg_stat_activity` dice quién espera un bloqueo y el
 exclusivo, que no hace cola, avisa cuando se queda sin obtenerlo (`intento`). Un interbloqueo sale como
-`DeadlockDetected` antes del `lock_timeout`.
+`DeadlockDetected` y una espera que no debería existir, al vencer el `lock_timeout`.
 """
 
 import threading
@@ -71,6 +71,9 @@ AHORA = _en(1, 2, anio=2041)
 _PID = text("select pg_backend_pid()")
 _ESPERA = text("select wait_event_type from pg_stat_activity where pid = :pid")
 _CANDADOS = text("select locktype, mode, granted from pg_locks where pid = :pid")
+_EN_COLA = text(
+    "select exists (select 1 from pg_locks where pid = :pid and locktype = 'advisory' and not granted)"
+)
 _GENERALES = text("select count(*) from app.tarifas_cuenta where cuenta_id is null")
 
 
@@ -201,6 +204,19 @@ def _esperar_bloqueo(engine: Engine, pid: int, otro: Callable[[], bool]) -> None
             if time.monotonic() > limite:
                 raise TimeoutError("la otra transacción no llegó a esperar")
             time.sleep(0.01)
+
+
+def _hizo_cola(engine: Engine, pid: int, operacion: Future[None]) -> bool:
+    """Si `pid` llegó a esperar un candado de tarifas antes de terminar `operacion`."""
+    limite = time.monotonic() + 10
+    with engine.connect().execution_options(isolation_level="AUTOCOMMIT") as con:
+        while not operacion.done():
+            if con.execute(_EN_COLA, {"pid": pid}).scalar_one():
+                return True
+            if time.monotonic() > limite:
+                raise TimeoutError("la operación no terminó ni hizo cola")
+            time.sleep(0.01)
+    return False
 
 
 # --- operaciones --------------------------------------------------------------------------------------
@@ -339,15 +355,18 @@ def test_una_correccion_en_medio_de_dos_envios_en_orden_inverso_no_cierra_un_cic
     a, b = _envios(caso, 2)
     corregir = _corregir(caso, 12000)
 
-    with ThreadPoolExecutor(max_workers=2) as hilos, _sesion() as uno, _sesion() as dos:
+    with ThreadPoolExecutor(max_workers=3) as hilos, _sesion() as uno, _sesion() as dos:
         _pesar(uno, caso, a, "2")
-        corregida, _ = _en_hilo(hilos, corregir)
-        assert intento.wait(timeout=10)
-        _pesar(dos, caso, b, "3")
-        pid_uno = _pid(uno)
+        corregida, pid_correccion = _en_hilo(hilos, corregir)
+        _esperar_bloqueo(engine_admin, pid_correccion, intento.is_set)
+        pid_uno, pid_dos = _pid(uno), _pid(dos)
+        # PostgreSQL deshace ese ciclo reordenando la cola, sin error: se mira que `dos` no llegue a hacerla.
+        tomado = hilos.submit(_pesar, dos, caso, b, "3")
+        assert not _hizo_cola(engine_admin, pid_dos, tomado), "hizo cola detrás de la corrección"
         sigue = hilos.submit(_pesar, uno, caso, b, "4")
         _esperar_bloqueo(engine_admin, pid_uno, sigue.done)
         assert not sigue.done()
+        tomado.result(timeout=10)
         dos.commit()
         sigue.result(timeout=10)
         uno.commit()
@@ -533,8 +552,8 @@ def test_de_dos_asignaciones_en_lote_una_aplica_y_la_otra_recibe_409(
 
     with ThreadPoolExecutor(max_workers=1) as hilos, _sesion() as primera:
         assert _asignar(primera) == 2
-        segunda, _ = _en_hilo(hilos, _asignar)
-        assert intento.wait(timeout=10)
+        segunda, pid = _en_hilo(hilos, _asignar)
+        _esperar_bloqueo(engine_admin, pid, intento.is_set)
         primera.commit()
         error = segunda.exception(timeout=10)
 
@@ -570,8 +589,8 @@ def test_un_envio_que_llega_mientras_nace_la_primera_tarifa_termina_con_precio(
     caso = nuevo_caso(aliado=True)
     with ThreadPoolExecutor(max_workers=1) as hilos, _sesion() as llegada:
         envio = _llegar(caso)(llegada)
-        creada, _ = _en_hilo(hilos, _alta(caso, 9000))
-        assert intento.wait(timeout=10)
+        creada, pid = _en_hilo(hilos, _alta(caso, 9000))
+        _esperar_bloqueo(engine_admin, pid, intento.is_set)
         llegada.commit()
         creada.result(timeout=10)
     assert _precios(engine_admin, caso)[envio]["total"] == 9000
@@ -608,8 +627,8 @@ def test_crear_un_envio_dar_de_alta_la_tarifa_y_editar_el_contrato_no_se_interbl
         editado, pid_contrato = _en_hilo(hilos, _contrato(caso))
         _esperar_bloqueo(engine_admin, pid_contrato, editado.done)
         assert not editado.done()
-        creada, _ = _en_hilo(hilos, _alta(caso, 9000))
-        assert intento.wait(timeout=10)
+        creada, pid_alta = _en_hilo(hilos, _alta(caso, 9000))
+        _esperar_bloqueo(engine_admin, pid_alta, intento.is_set)
         creacion.commit()
         assert creada.exception(timeout=10) is None
         assert editado.exception(timeout=10) is None
