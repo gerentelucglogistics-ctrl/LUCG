@@ -621,6 +621,60 @@ describe("formulario de tarifa: guardar", () => {
     expect(envios[1]!.body).toEqual(envios[0]!.body);
   });
 
+  it.each([
+    ["otra tarifa", () => PANEL, "Programar tarifa"],
+    ["la primera tarifa", () => PANEL_SIN_TARIFAS, "Guardar tarifa"],
+  ])("si alguien programa una mientras se escribe %s, no compara con la anterior: pide recargar", async (_, antes, guardar) => {
+    panel = antes();
+    POST.mockImplementationOnce(async () => {
+      panel = {
+        ...PANEL,
+        fecha_minima: { fecha: "2027-02-02", razon: "CON_PROGRAMADA" },
+        historial: [resumen("t2", "2027-02-01", "PROGRAMADA"), ...PANEL.historial],
+      };
+      return falloApi("TARIFA_RETROACTIVA", 422, { campo: "vigente_desde", fecha_minima: "2027-02-02" });
+    });
+    montar();
+    await titulo("Nueva tarifa de Tienda La Esquina");
+    await fecha("2027-02-01");
+    await cambiar("Precio base por envío ($)", "8500");
+    await revisar();
+    await userEvent.click(enDialogo(guardar));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    await userEvent.clear(screen.getByLabelText("Vigente desde"));
+    await fecha("2027-03-01");
+    await revisar();
+    expect(
+      screen.getByText("Las tarifas cambiaron mientras escribías. Recarga la página y revisa los valores."),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(screen.getByDisplayValue("8.500")).toBeInTheDocument();
+    expect(POST).toHaveBeenCalledOnce();
+  });
+
+  it("si alguien edita solo el kilo de la programada que se copió, también pide recargar", async () => {
+    panel = {
+      ...PANEL,
+      fecha_minima: { fecha: "2027-02-02", razon: "CON_PROGRAMADA" },
+      historial: [resumen("t2", "2027-02-01", "PROGRAMADA"), ...PANEL.historial],
+    };
+    POST.mockImplementationOnce(async () => {
+      tarifas.t2 = { ...PROGRAMADA, revision_actual: 4, valores: { ...VALORES, kilo_adicional: 700 } };
+      return falloApi("TARIFAS_OCUPADAS", 409);
+    });
+    montar();
+    await titulo("Nueva tarifa de Tienda La Esquina");
+    await fecha("2027-03-01");
+    await cambiar("Precio base por envío ($)", "8500");
+    await revisar();
+    await userEvent.click(enDialogo("Programar tarifa"));
+    await within(dialogo()).findByText(/Hay envíos registrándose/);
+    await userEvent.click(enDialogo("Volver"));
+    await revisar();
+    expect(screen.getByText(/^Las tarifas cambiaron mientras escribías/)).toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
   it("una fecha anterior a la mínima cierra el diálogo y sale junto a la fecha", async () => {
     POST.mockImplementation(async () =>
       falloApi("TARIFA_RETROACTIVA", 422, { campo: "vigente_desde", fecha_minima: "2027-01-02", razon: "SIGUIENTE" }),
@@ -750,8 +804,18 @@ describe("formulario de tarifa: corregir", () => {
     ],
     [
       "un fallo de red",
-      "No pudimos corregir la tarifa y ningún precio cambió. Revisa la conexión e inténtalo de nuevo.",
+      "No sabemos si la corrección quedó guardada. Revisa la conexión e inténtalo de nuevo: no se aplica dos veces.",
       () => Promise.reject(new TypeError("Failed to fetch")),
+    ],
+    [
+      "un 502",
+      "No sabemos si la corrección quedó guardada. Revisa la conexión e inténtalo de nuevo: no se aplica dos veces.",
+      () => Promise.resolve({ error: "Bad Gateway", response: { status: 502 } }),
+    ],
+    [
+      "un rechazo sin texto propio",
+      "No pudimos corregir la tarifa y ningún precio cambió. Revisa la conexión e inténtalo de nuevo.",
+      () => Promise.resolve({ error: { title: "OTRO_CODIGO" }, response: { status: 422 } }),
     ],
   ])("%s: mensaje en el diálogo, lo escrito intacto y la misma clave al reintentar", async (_, texto, fallo) => {
     await prepararCorreccion();

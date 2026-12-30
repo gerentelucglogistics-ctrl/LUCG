@@ -4,21 +4,18 @@ import { CambioValor, LineaSinConexion, PieFormulario } from "../lib/componentes
 import { useTarifaGeneral } from "../lib/consultas";
 import { fechaCorta } from "../lib/formato";
 import {
-  CAMPO_TARIFA,
-  nombreDestino,
   TEXTOS_REVISION as R,
   TEXTOS_TARIFAS as T,
-  textoCambioDestino,
   textoCambioValor,
   textoEfecto,
-  textoValorTarifa,
 } from "../lib/textosTarifas";
+import { LineasDestino } from "./DetalleTarifa";
 
 type Esquemas = components["schemas"];
-type Valores = Esquemas["ValoresTarifaOut"];
+type CambioValores = Esquemas["CambioValorOut"][];
 type CambioDestino = Esquemas["CambioDestinoOut"];
 
-export type ValoresDestino = { clave: string; nombre: string; valores: Valores };
+export type ValoresDestino = { clave: string; nombre: string; valores: CambioValores };
 
 /** Lo que se está por guardar, fijado al abrir el diálogo. */
 export type CasoRevision =
@@ -27,15 +24,6 @@ export type CasoRevision =
   | { tipo: "conProgramada"; programada: string; desde: string; cambios: CambioDestino[] }
   | { tipo: "editar"; fecha: { antes: string; despues: string } | null; hayAnterior: boolean; cambios: CambioDestino[] }
   | { tipo: "corregir"; efecto: Esquemas["EfectoCorreccionOut"] };
-
-/** Los cinco valores en el orden del formulario. */
-const CAMPOS_TARIFA = [
-  ["BASE", "base"],
-  ["BULTO_ADICIONAL", "bulto_adicional"],
-  ["KILO_ADICIONAL", "kilo_adicional"],
-  ["KILOS_INCLUIDOS", "kilos_incluidos"],
-  ["DEVOLUCION", "devolucion"],
-] as const;
 
 function encabezado(caso: CasoRevision): { titulo: string; boton: string; texto: string | null } {
   switch (caso.tipo) {
@@ -60,27 +48,20 @@ function Linea({ children }: { children: string }) {
   return <p className="text-base wrap-anywhere text-ink">{children}</p>;
 }
 
+/** Valores que no tienen uno anterior con el cual compararse. */
+function ValoresNuevos({ valores }: { valores: CambioValores }) {
+  return valores.map((v) => {
+    const { etiqueta, despues } = textoCambioValor(v);
+    return <Linea key={v.campo}>{`${etiqueta}: ${despues}`}</Linea>;
+  });
+}
+
 /** Una excepción nueva dice además sus valores: un cero de más también se ve ahí (T-5.1-48). */
 function Destino({ cambio }: { cambio: CambioDestino }) {
-  const linea = textoCambioDestino(cambio);
   return (
     <li className="flex flex-col gap-1">
-      {linea ? <Linea>{linea}</Linea> : null}
-      {cambio.tipo === "QUITADO"
-        ? null
-        : cambio.valores.map((v) => {
-            const { etiqueta, antes, despues } = textoCambioValor(v);
-            return linea ? (
-              <Linea key={v.campo}>{`${etiqueta}: ${despues}`}</Linea>
-            ) : (
-              <CambioValor
-                key={v.campo}
-                etiqueta={`${nombreDestino(cambio.municipio, cambio.zona)} · ${etiqueta}`}
-                antes={antes}
-                despues={despues}
-              />
-            );
-          })}
+      <LineasDestino cambio={cambio} />
+      {cambio.tipo === "NUEVO" ? <ValoresNuevos valores={cambio.valores} /> : null}
     </li>
   );
 }
@@ -102,9 +83,7 @@ function Cuerpo({ caso }: { caso: CasoRevision }) {
         {caso.destinos.map((d) => (
           <li key={d.clave}>
             <p className="text-base font-bold wrap-anywhere text-ink">{d.nombre}</p>
-            {CAMPOS_TARIFA.map(([campo, columna]) => (
-              <Linea key={campo}>{`${CAMPO_TARIFA[campo]}: ${textoValorTarifa(campo, d.valores[columna])}`}</Linea>
-            ))}
+            <ValoresNuevos valores={d.valores} />
           </li>
         ))}
       </ul>

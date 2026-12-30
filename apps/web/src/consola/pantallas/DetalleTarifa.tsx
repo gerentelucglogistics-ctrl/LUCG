@@ -16,7 +16,7 @@ import {
   textoVigencia,
 } from "../lib/textosTarifas";
 import { useEnLinea } from "../lib/useEnLinea";
-import { useParamsUrl } from "../lib/useParamsUrl";
+import { useParamsUrl, useRutaTarifas } from "../lib/useParamsUrl";
 import { InsigniaTarifa, TablaValores } from "./PanelTarifas";
 
 type Tarifa = components["schemas"]["TarifaDetalleOut"];
@@ -27,7 +27,7 @@ type CambioDestino = components["schemas"]["CambioDestinoOut"];
 export type EstadoDetalleTarifa = { aviso: string };
 
 /** Una excepción nueva o quitada va en una línea; si cambió valores, uno por línea. */
-function LineasDestino({ cambio }: { cambio: CambioDestino }) {
+export function LineasDestino({ cambio }: { cambio: CambioDestino }) {
   const linea = textoCambioDestino(cambio);
   if (linea) return <span className="text-base wrap-anywhere text-ink">{linea}</span>;
   return cambio.valores.map((v) => {
@@ -100,17 +100,12 @@ const enfocar = (nodo: HTMLDivElement | null) => nodo?.focus();
 
 function Ficha({ id }: { id: string }) {
   const consulta = useTarifa(id);
-  const { conCuenta, enlace } = useParamsUrl();
+  const rutaTarifas = useRutaTarifas();
   const aviso = (useLocation().state as Partial<EstadoDetalleTarifa> | null)?.aviso;
 
   if (consulta.error instanceof ErrorApi && consulta.error.status === 404) {
     return <EstadoLista estado="vacio" titulo={T.noEncontrada} />;
   }
-
-  const volver = (tarifa: Tarifa) =>
-    tarifa.cuenta_id === null
-      ? `/consola/tarifas/general${conCuenta}`
-      : enlace(`/consola/cuentas/${tarifa.cuenta_id}`, { pestana: "tarifas" });
 
   return (
     <EstadoConsulta consulta={consulta} queCargar={T.queCargarDetalle} forma="tarjetas">
@@ -122,7 +117,7 @@ function Ficha({ id }: { id: string }) {
             </div>
           ) : null}
           <div className="flex flex-col items-start gap-2">
-            <Link to={volver(tarifa)} className={`${ENLACE} wrap-anywhere`}>
+            <Link to={rutaTarifas(tarifa.cuenta_id)} className={`${ENLACE} wrap-anywhere`}>
               {tarifa.cuenta_nombre ? T.volverACuenta(tarifa.cuenta_nombre) : T.volverAGeneral}
             </Link>
             <h1 className="font-display text-2xl font-bold wrap-anywhere text-navy-900">

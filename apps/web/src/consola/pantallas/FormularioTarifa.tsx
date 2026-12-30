@@ -16,7 +16,7 @@ import {
   useTarifasCuenta,
   useYo,
 } from "../lib/consultas";
-import { ErrorApi } from "../lib/errores";
+import { ErrorApi, esError4xx } from "../lib/errores";
 import { MIN_MOTIVO } from "../lib/etiquetas";
 import { conMiles, diaAnterior, leerPesos } from "../lib/formato";
 import { ENLACE } from "../lib/textos";
@@ -30,7 +30,7 @@ import {
   textoErrorTarifas,
   textoVigencia,
 } from "../lib/textosTarifas";
-import { useParamsUrl } from "../lib/useParamsUrl";
+import { useParamsUrl, useRutaTarifas } from "../lib/useParamsUrl";
 import type { EstadoDetalleTarifa } from "./DetalleTarifa";
 import RevisionTarifa, { type CasoRevision } from "./RevisionTarifa";
 
@@ -179,12 +179,7 @@ function faltaDeApi(e: unknown, filas: Fila[]): { clave: string; texto: string }
   const nombre = partes ? CAMPO_DE_API[partes[2]!] : undefined;
   const fila = partes?.[1] === undefined ? undefined : filas[Number(partes[1])];
   if (!nombre || (partes![1] !== undefined && !fila)) return null;
-  const texto =
-    nombre === "destino"
-      ? F.faltas.destino
-      : nombre === "kilosIncluidos"
-        ? F.faltas.kilosIncluidos
-        : F.faltas.pesos;
+  const texto = F.faltas[nombre === "destino" || nombre === "kilosIncluidos" ? nombre : "pesos"];
   return { clave: fila ? `${fila.id}.${nombre}` : nombre, texto };
 }
 
@@ -192,8 +187,8 @@ function faltaDeApi(e: unknown, filas: Fila[]): { clave: string; texto: string }
 
 type Guardar<T> = (tarifa: T & { clave: string }) => Promise<{ id: string }>;
 type Modo =
-  /** `programada`: desde cuándo rige la última del historial, para cuando la nueva la cierra. */
-  | { tipo: "crear"; minima: FechaMinima; programada?: string; guardar: Guardar<Esquemas["TarifaCuentaIn"]> }
+  /** `otraUltima`: la última ya no es la que se copió; compararla con lo escrito mostraría un cambio que no es. */
+  | { tipo: "crear"; minima: FechaMinima; otraUltima: boolean; guardar: Guardar<Esquemas["TarifaCuentaIn"]> }
   | { tipo: "editar"; minima: FechaMinima; revisionVista: number; guardar: Guardar<Esquemas["TarifaEdicionIn"]> }
   | {
       tipo: "corregir";
@@ -217,12 +212,14 @@ function Formulario({
   titulo: string;
   modo: Modo;
   volver: Volver;
-  alCancelar: string;
+  /** Si no se dice, a las tarifas de la cuenta. */
+  alCancelar?: string;
   inicial: Referencia | null;
   fechaInicial?: string;
 }) {
   const navegar = useNavigate();
-  const { conCuenta, enlace } = useParamsUrl();
+  const { conCuenta } = useParamsUrl();
+  const enlaceVolver = useRutaTarifas()(volver.cuentaId);
   const destinos = useDestinosTarifa();
   const pagina = useRef<HTMLDivElement>(null);
   const porEnfocar = useRef<string | null>(null);
@@ -271,7 +268,6 @@ function Formulario({
   function agregar() {
     sinFalta("excepciones");
     const id = crypto.randomUUID();
-    setFallo(null);
     setFilas((antes) => [...antes, { id, destino: SIN_ELEGIR, municipio: null, zona: null, campos: { ...todos } }]);
     enfocar(`${id}.destino`);
   }
@@ -329,6 +325,7 @@ function Formulario({
     setFallo(null);
     setFalloDialogo(null);
     if (faltas[0]) return enfocar(faltas[0][0]);
+    if (modo.tipo === "crear" && modo.otraUltima) return setFallo({ tipo: "alerta", texto: F.otraUltima });
 
     const cambios = inicial ? comparar(inicial, todos, filas) : [];
     const primera = modo.tipo === "crear" && modo.minima.razon === "PRIMERA";
@@ -354,13 +351,17 @@ function Formulario({
       });
     } else if (primera) {
       const destinos = [
-        { clave: "todos", nombre: F.todosLosDestinos, valores: valoresDe(todos) },
-        ...filas.map((f) => ({ clave: f.id, nombre: nombreDestino(f.municipio, f.zona), valores: valoresDe(f.campos) })),
+        { clave: "todos", nombre: F.todosLosDestinos, valores: distintos(null, valoresDe(todos)) },
+        ...filas.map((f) => ({
+          clave: f.id,
+          nombre: nombreDestino(f.municipio, f.zona),
+          valores: distintos(null, valoresDe(f.campos)),
+        })),
       ];
       setCaso({ tipo: "primera", desde: fecha, destinos });
     } else if (modo.minima.razon === "CON_PROGRAMADA") {
-      const programada = modo.programada ?? diaAnterior(modo.minima.fecha);
-      setCaso({ tipo: "conProgramada", programada, desde: fecha, cambios });
+      // La mínima es el día siguiente al inicio de la programada.
+      setCaso({ tipo: "conProgramada", programada: diaAnterior(modo.minima.fecha), desde: fecha, cambios });
     } else {
       setCaso({ tipo: "siguiente", desde: fecha, cambios });
     }
@@ -398,6 +399,7 @@ function Formulario({
       const state: EstadoDetalleTarifa = { aviso };
       navegar(`/consola/tarifas/${tarifa.id}${conCuenta}`, { state });
     } catch (e) {
+      if (corrige && !esError4xx(e)) return setFalloDialogo(FALLOS_TARIFAS.corregirSinRespuesta);
       const porDefecto = corrige ? FALLOS_TARIFAS.corregir : FALLOS_TARIFAS.guardar;
       rechazado(e, porDefecto, true);
       if (modo.tipo !== "corregir" || codigoError(e) !== "EFECTO_CAMBIO") return;
@@ -411,10 +413,6 @@ function Formulario({
     }
   }
 
-  const enlaceVolver =
-    volver.cuentaId === null
-      ? `/consola/tarifas/general${conCuenta}`
-      : enlace(`/consola/cuentas/${volver.cuentaId}`, { pestana: "tarifas" });
   const usados = new Set(filas.map((f) => f.destino));
   const quedanDestinos = destinos.data?.some((d) => !usados.has(claveDestino(d.municipio_codigo, d.zona_id))) ?? false;
 
@@ -518,7 +516,7 @@ function Formulario({
       <div className="flex flex-col gap-2">
         <div data-campo="pie" className="flex flex-wrap gap-3">
           <PieFormulario
-            alCerrar={() => navegar(alCancelar)}
+            alCerrar={() => navegar(alCancelar ?? enlaceVolver)}
             alGuardar={revisar}
             habilitado
             ocupado={ocupado && caso === null}
@@ -554,14 +552,6 @@ function Grupo({ titulo, children }: { titulo: string; children: ReactNode }) {
   );
 }
 
-const ETIQUETAS: Record<NombreCampo, { etiqueta: string; ayuda?: string }> = {
-  base: { etiqueta: F.campos.base },
-  bultoAdicional: { etiqueta: F.campos.bultoAdicional, ayuda: F.ayudas.bultoAdicional },
-  kiloAdicional: { etiqueta: F.campos.kiloAdicional, ayuda: F.ayudas.kiloAdicional },
-  kilosIncluidos: { etiqueta: F.campos.kilosIncluidos, ayuda: F.ayudas.kilosIncluidos },
-  devolucion: { etiqueta: F.campos.devolucion, ayuda: F.ayudas.devolucion },
-};
-
 /** Los cinco valores de un destino. `de` completa el nombre accesible de los de una excepción. */
 function CamposValores({
   valores,
@@ -579,13 +569,13 @@ function CamposValores({
   return (
     <div className="grid gap-3 md:grid-cols-2">
       {CAMPOS.map((campo) => {
-        const { etiqueta, ayuda } = ETIQUETAS[campo];
+        const etiqueta = F.campos[campo];
         return (
           <div key={campo} data-campo={`${prefijo}${campo}`}>
             <Campo
               etiqueta={etiqueta}
               aria-label={de ? `${etiqueta} de ${de}` : undefined}
-              ayuda={ayuda}
+              ayuda={campo === "base" ? undefined : F.ayudas[campo]}
               inputMode="numeric"
               autoComplete="off"
               maxLength={13}
@@ -675,13 +665,12 @@ function TarjetaExcepcion({
 type Consulta = { data?: unknown; error: unknown; isError: boolean; refetch: () => unknown };
 
 /** Sin conexión, error o esqueleto mientras no estén los datos de los que parte el formulario. */
-function Cargando({ consultas, queCargar }: { consultas: Consulta[]; queCargar: string }) {
-  const falta = consultas.find((c) => c.data === undefined) ?? consultas[0]!;
-  if (falta.error instanceof ErrorApi && falta.error.status === 404) {
+function Cargando({ consulta, queCargar }: { consulta: Consulta; queCargar: string }) {
+  if (consulta.error instanceof ErrorApi && consulta.error.status === 404) {
     return <EstadoLista estado="vacio" titulo={T.noEncontrada} />;
   }
   return (
-    <EstadoConsulta consulta={falta} queCargar={queCargar} forma="tarjetas">
+    <EstadoConsulta consulta={consulta} queCargar={queCargar} forma="tarjetas">
       {() => <EstadoLista estado="cargando" forma="tarjetas" />}
     </EstadoConsulta>
   );
@@ -696,38 +685,39 @@ function useAlCargar<T>(valor: T | null): T | null {
 
 type ConsultaPanel = ReturnType<typeof useTarifasCuenta>;
 
+type UltimaTarifa = Referencia & { id: string; revision_actual: number };
+
 /** La tarifa nueva parte de la última del historial; la primera, en blanco (D-08). */
 function Nueva({ panel, cuenta, cuentaId }: { panel: ConsultaPanel; cuenta: string | null; cuentaId: string | null }) {
-  const { conCuenta, enlace } = useParamsUrl();
   const crear = useCrearTarifaCuenta(cuentaId === null ? "GENERAL" : { cuentaId });
   const listo = panel.data !== undefined && !panel.isFetching;
   const ultima = panel.data?.historial[0];
   const esVigente = ultima !== undefined && panel.data?.vigente?.id === ultima.id;
-  const detalle = useTarifa(listo && ultima && !esVigente ? ultima.id : undefined);
+  const detalle = useTarifa(esVigente ? undefined : ultima?.id);
   const valores = ultima === undefined ? null : esVigente ? panel.data?.vigente : detalle.data;
-  const inicial = useAlCargar<{ referencia: Referencia | null }>(
-    listo && (ultima === undefined || (valores && !detalle.isFetching)) ? { referencia: valores ?? null } : null,
+  const inicial = useAlCargar<{ referencia: UltimaTarifa | null }>(
+    listo && (ultima === undefined || (valores && !detalle.isFetching))
+      ? { referencia: valores ?? null }
+      : null,
   );
 
   if (inicial === null || panel.data === undefined) {
-    return <Cargando consultas={ultima && !esVigente ? [detalle] : [panel]} queCargar={T.queCargarCuenta} />;
+    return <Cargando consulta={ultima && !esVigente ? detalle : panel} queCargar={T.queCargarCuenta} />;
   }
+  const copiada = inicial.referencia;
+  const otraUltima =
+    ultima?.id !== copiada?.id || (valores != null && valores.revision_actual !== copiada?.revision_actual);
   return (
     <Formulario
       titulo={F.tituloNueva(cuenta)}
       modo={{
         tipo: "crear",
         minima: panel.data.fecha_minima,
-        programada: panel.data.historial[0]?.vigente_desde,
+        otraUltima,
         guardar: crear.mutateAsync,
       }}
       volver={{ cuenta, cuentaId }}
-      alCancelar={
-        cuentaId === null
-          ? `/consola/tarifas/general${conCuenta}`
-          : enlace(`/consola/cuentas/${cuentaId}`, { pestana: "tarifas" })
-      }
-      inicial={inicial.referencia}
+      inicial={copiada}
     />
   );
 }
@@ -735,7 +725,7 @@ function Nueva({ panel, cuenta, cuentaId }: { panel: ConsultaPanel; cuenta: stri
 function AltaCuenta({ cuentaId }: { cuentaId: string }) {
   const panel = useTarifasCuenta(cuentaId);
   const cuenta = useCuenta(cuentaId);
-  if (cuenta.data === undefined) return <Cargando consultas={[cuenta]} queCargar={T.queCargarCuenta} />;
+  if (cuenta.data === undefined) return <Cargando consulta={cuenta} queCargar={T.queCargarCuenta} />;
   return <Nueva panel={panel} cuenta={cuenta.data.nombre} cuentaId={cuentaId} />;
 }
 
@@ -752,14 +742,13 @@ function Cambio({ id, accion }: { id: string; accion: "EDITAR" | "CORREGIR" }) {
   const efecto = useEfectoCorreccion(id);
   const corregir = useCorregirTarifaCuenta(id);
   const inicial = useAlCargar<Detalle>(detalle.data && !detalle.isFetching ? detalle.data : null);
-  if (inicial === null) return <Cargando consultas={[detalle]} queCargar={T.queCargarDetalle} />;
+  if (inicial === null) return <Cargando consulta={detalle} queCargar={T.queCargarDetalle} />;
 
   const ficha = `/consola/tarifas/${inicial.id}${conCuenta}`;
   if (!inicial.acciones_permitidas.includes(accion)) {
-    const codigo = accion === "EDITAR" ? "TARIFA_NO_EDITABLE" : "TARIFA_PROGRAMADA";
     return (
       <div className="flex flex-col items-start gap-3">
-        <Aviso tipo="alerta">{textoErrorTarifas(new ErrorApi(409, codigo), "")}</Aviso>
+        <Aviso tipo="alerta">{accion === "EDITAR" ? F.noSeEdita : F.noSeCorrige}</Aviso>
         <Link to={ficha} className={ENLACE}>
           {T.tituloDetalle(inicial.cuenta_nombre)}
         </Link>

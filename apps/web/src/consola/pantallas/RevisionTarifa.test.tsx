@@ -16,7 +16,13 @@ beforeEach(() => {
 afterEach(() => act(() => onlineManager.setOnline(true)));
 
 // Montos ficticios.
-const VALORES = { base: 8000, kilos_incluidos: null, kilo_adicional: 0, bulto_adicional: 2000, devolucion: null };
+const valores = (base: number) => [
+  { campo: "BASE" as const, antes: null, despues: base },
+  { campo: "BULTO_ADICIONAL" as const, antes: null, despues: 2000 },
+  { campo: "KILO_ADICIONAL" as const, antes: null, despues: 0 },
+  { campo: "KILOS_INCLUIDOS" as const, antes: null, despues: null },
+  { campo: "DEVOLUCION" as const, antes: null, despues: null },
+];
 const BASE = { municipio: null, zona: null, tipo: "CAMBIADO" as const, valores: [{ campo: "BASE" as const, antes: 8000, despues: 8500 }] };
 const efecto = (cambios: Partial<Extract<CasoRevision, { tipo: "corregir" }>["efecto"]> = {}) => ({
   envios: 42,
@@ -51,8 +57,8 @@ describe("revisión de la tarifa: los cinco casos", () => {
       tipo: "primera",
       desde: "2027-01-01",
       destinos: [
-        { clave: "todos", nombre: "Todos los destinos", valores: VALORES },
-        { clave: "05837:", nombre: "Turbo", valores: { ...VALORES, base: 9000 } },
+        { clave: "todos", nombre: "Todos los destinos", valores: valores(8000) },
+        { clave: "05837:", nombre: "Turbo", valores: valores(9000) },
       ],
     });
     expect(screen.getByRole("dialog", { name: "Guardar tarifa" })).toBe(dialogo);

@@ -336,6 +336,9 @@ export const TEXTOS_FORMULARIO = {
   revisar: "Revisar tarifa",
   revisarCorreccion: "Revisar corrección",
   sinCambios: "No cambiaste ningún valor.",
+  noSeEdita: "Solo se edita una tarifa que aún no empieza.",
+  noSeCorrige: "Una tarifa que aún no empieza se edita.",
+  otraUltima: "Las tarifas cambiaron mientras escribías. Recarga la página y revisa los valores.",
   faltas: {
     fecha: "Elige la fecha.",
     base: "Escribe el precio base.",
@@ -527,6 +530,9 @@ export const FALLOS_TARIFAS = {
   guardar: "No pudimos guardar la tarifa. Revisa la conexión e inténtalo de nuevo.",
   calcular: "No pudimos calcular qué envíos cambian. Revisa la conexión e inténtalo de nuevo.",
   corregir: "No pudimos corregir la tarifa y ningún precio cambió. Revisa la conexión e inténtalo de nuevo.",
+  /** Sin respuesta de la API (red o 5xx): pudo haberse aplicado, y la misma clave no la repite. */
+  corregirSinRespuesta:
+    "No sabemos si la corrección quedó guardada. Revisa la conexión e inténtalo de nuevo: no se aplica dos veces.",
   asignar: "No pudimos asignar la tarifa. Revisa la conexión e inténtalo de nuevo.",
   peso: "No pudimos guardar el peso. Revisa la conexión e inténtalo de nuevo.",
 } as const;
@@ -536,9 +542,9 @@ const TEXTO_ERROR: Record<string, string> = {
   TARIFAS_OCUPADAS: "Hay envíos registrándose en este momento y no se cambió nada. Intenta de nuevo.",
   TARIFA_TRASLAPADA: "La vigencia de la tarifa se traslapa con otra de la cuenta.",
   TARIFA_RETROACTIVA: "La tarifa no puede empezar antes de la fecha mínima.",
-  TARIFA_NO_EDITABLE: "Solo se edita una tarifa que aún no empieza.",
+  TARIFA_NO_EDITABLE: TEXTOS_FORMULARIO.noSeEdita,
   TARIFA_CAMBIO: "Otra persona cambió esta tarifa. Recarga la página y revisa los valores.",
-  TARIFA_PROGRAMADA: "Una tarifa que aún no empieza se edita.",
+  TARIFA_PROGRAMADA: TEXTOS_FORMULARIO.noSeCorrige,
   SIN_CAMBIOS: TEXTOS_FORMULARIO.sinCambios,
   EFECTO_CAMBIO: "Los envíos cambiaron mientras revisabas y no se aplicó nada. Revisa las cifras nuevas.",
   TARIFA_DESTINO_INVALIDO: "Una excepción tiene un municipio o una zona que no está en los catálogos.",

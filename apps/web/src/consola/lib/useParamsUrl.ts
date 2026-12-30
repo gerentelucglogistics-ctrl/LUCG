@@ -32,3 +32,12 @@ export function useParamsUrl() {
       `${ruta}?${new URLSearchParams({ ...(cuenta ? { cuenta } : {}), ...filtros })}`,
   };
 }
+
+/** Dónde se ven las tarifas de una cuenta; nula, la general. */
+export function useRutaTarifas() {
+  const { conCuenta, enlace } = useParamsUrl();
+  return (cuentaId: string | null) =>
+    cuentaId === null
+      ? `/consola/tarifas/general${conCuenta}`
+      : enlace(`/consola/cuentas/${cuentaId}`, { pestana: "tarifas" });
+}
