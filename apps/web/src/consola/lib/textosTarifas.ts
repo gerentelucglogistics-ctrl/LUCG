@@ -1,6 +1,6 @@
 import type { components } from "@lucg/api-client";
 import { ErrorApi } from "./errores";
-import { diaAnterior, fechaCorta, fechaHora, kilos, mesTexto, pesos } from "./formato";
+import { diaAnterior, diaBogota, fechaCorta, kilos, mesTexto, pesos } from "./formato";
 import { textoRechazo } from "./textosReportes";
 
 // Textos de las tarifas de cuenta, del precio del envío y del peso (5.1; UI-SPEC, superficies 1 a 7). Solo presentación
@@ -26,14 +26,13 @@ const deCodigo = <T>(mapa: Record<string, T>, codigo: string, generico: T): T =>
 const SIN_TARIFA = "Sin tarifa";
 const SIN_PESO = "Sin peso";
 const SIN_PESO_REGISTRADO = "Sin peso registrado";
-const SIN_COBRO = "No se cobra";
 const TODOS_LOS_DESTINOS = "Todos los destinos";
 const CANCELAR = "Cancelar";
 const ASIGNAR = "Asignar tarifa";
 const CORREGIR_PESO = "Corregir peso";
 const CORREGIR_TARIFA = "Corregir tarifa";
 const VER_TARIFA_GENERAL = "Ver tarifa general";
-const SIN_TARIFA_EN_TEXTO = "sin tarifa";
+const MOTIVO_MINIMO = "Escribe al menos 10 caracteres.";
 
 export const TEXTOS_PRECIO = {
   titulo: "Precio",
@@ -66,7 +65,7 @@ export const MOTIVO_POR_RESOLVER: Record<Esquemas["PrecioPorResolverOut"]["motiv
 };
 
 export const textoMotivo = (codigo: Esquemas["PrecioPorResolverOut"]["motivo"]) =>
-  deCodigo<string>(MOTIVO_POR_RESOLVER, codigo, "Motivo desconocido");
+  deCodigo(MOTIVO_POR_RESOLVER, codigo, "Motivo desconocido");
 
 const porUnidad = (uno: string, varios: string) => (l: LineaPrecio) =>
   `${l.cantidad} ${l.cantidad === 1 ? uno : varios} × ${pesos(l.unitario)}`;
@@ -79,7 +78,7 @@ const LINEA: Record<LineaPrecio["concepto"], (l: LineaPrecio, kilosIncluidos: nu
 };
 
 export const textoLinea = (l: LineaPrecio, kilosIncluidos: number | null) =>
-  deCodigo<(typeof LINEA)[LineaPrecio["concepto"]]>(LINEA, l.concepto, () => "Otro concepto")(l, kilosIncluidos);
+  deCodigo(LINEA, l.concepto, () => "Otro concepto")(l, kilosIncluidos);
 
 /** «De la cuenta, desde el 1 ene 2027 · Turbo». Sin destino aplicado (SIN_DESTINO) no lo nombra. */
 export function textoTarifa({ general, vigente_desde, destino }: TarifaDelPrecio): string {
@@ -94,62 +93,62 @@ export const textoAceptado = (fecha: string, provisional: boolean) =>
 export const textoRedondeo = ({ peso_kg, exceso_kg, cobrados }: Esquemas["RedondeoPrecioOut"]) =>
   `Pesa ${kilos(peso_kg)}: ${kilos(exceso_kg)} por encima de los incluidos se cobran como ${cobrados}.`;
 
+const cobroDevolucion = (valor: number | null) => (valor === null ? "no se cobra" : pesos(valor));
 const devolvioTodo = "Se devolvió: el precio de la entrega no se cobra.";
 const DEVOLUCION: Record<Esquemas["DevolucionPrecioOut"]["caso"], (valor: number | null) => string[]> = {
-  DEVOLUCION_COBRADA: (valor) => [devolvioTodo, `Devolución: ${valor === null ? "no se cobra" : pesos(valor)}`],
+  DEVOLUCION_COBRADA: (valor) => [devolvioTodo, `Devolución: ${cobroDevolucion(valor)}`],
   DEVOLUCION_SIN_COBRO: () => [devolvioTodo, "Devolución: no se cobra"],
   ENTREGA_PARCIAL: () => ["Se cobra la entrega; la devolución no se cobra aparte."],
 };
 
 /** Las líneas de la devolución, en orden; ninguna con un caso desconocido. */
 export const textoDevolucion = ({ caso, valor }: Esquemas["DevolucionPrecioOut"]) =>
-  deCodigo<(typeof DEVOLUCION)[typeof caso]>(DEVOLUCION, caso, () => [])(valor);
+  deCodigo(DEVOLUCION, caso, () => [])(valor);
 
-const totalOSinTarifa = (total: number | null) => (total === null ? SIN_TARIFA_EN_TEXTO : pesos(total));
-const cambioDeTotal = (c: CambioPrecio): AntesDespues => ({
-  antes: totalOSinTarifa(c.antes),
-  despues: totalOSinTarifa(c.despues),
-});
+const totalOSinTarifa = (total: number | null) => (total === null ? "sin tarifa" : pesos(total));
 const pesoOSinPeso = (peso: string | null) => (peso === null ? "sin peso" : kilos(peso));
 
-/** Solo lo que cambió. Sin los dos precios, la API no manda el destino y no se sabe cuál de los tres fue. */
+/**
+ * Solo lo que cambió. `destino` es el de la fila de la tarifa, no el del envío: sin municipio es «todos los destinos» y no
+ * dice si el envío cambió de municipio o de zona. Sin los dos precios, la API no lo manda.
+ */
 function queCambio({ antes, despues, destino }: CambioPrecio): string {
   if (antes === null || despues === null) return "Cambió el destino, la zona o los bultos";
   if (!destino) return "Cambiaron los bultos";
-  return destino.antes.municipio !== destino.despues.municipio ? "Cambió el destino" : "Cambió la zona";
+  const [previo, nuevo] = [destino.antes.municipio, destino.despues.municipio];
+  if (!previo || !nuevo) return "Cambió el destino o la zona";
+  return previo === nuevo ? "Cambió la zona" : "Cambió el destino";
 }
 
-type Entrada = { titulo: string; cambio: AntesDespues | null };
-
-const CAUSA: Record<CambioPrecio["causa"], (c: CambioPrecio) => Entrada> = {
-  INICIAL: (c) => ({ titulo: `Precio inicial: ${totalOSinTarifa(c.despues)}`, cambio: null }),
-  PESO: (c) => ({
-    titulo: c.peso
-      ? `Peso corregido, de ${pesoOSinPeso(c.peso.antes)} a ${pesoOSinPeso(c.peso.despues)}`
-      : "Peso corregido",
-    cambio: cambioDeTotal(c),
-  }),
-  CORRECCION: (c) => ({ titulo: "Tarifa corregida", cambio: cambioDeTotal(c) }),
-  ASIGNACION: (c) => ({ titulo: `Tarifa asignada: ${totalOSinTarifa(c.despues)}`, cambio: null }),
-  LLEGADA: (c) => ({ titulo: "Llegó la llegada a bodega", cambio: cambioDeTotal(c) }),
-  DESTINO: (c) => ({ titulo: queCambio(c), cambio: cambioDeTotal(c) }),
+const CAUSA: Record<CambioPrecio["causa"], (c: CambioPrecio) => string> = {
+  INICIAL: (c) => `Precio inicial: ${totalOSinTarifa(c.despues)}`,
+  PESO: ({ peso }) =>
+    peso ? `Peso corregido, de ${pesoOSinPeso(peso.antes)} a ${pesoOSinPeso(peso.despues)}` : "Peso corregido",
+  CORRECCION: () => "Tarifa corregida",
+  ASIGNACION: (c) => `Tarifa asignada: ${totalOSinTarifa(c.despues)}`,
+  LLEGADA: () => "Llegó la llegada a bodega",
+  DESTINO: queCambio,
 };
 
-const cobroDevolucion = (valor: number | null) => (valor === null ? "no se cobra" : pesos(valor));
+/** `cambio` es el del precio y `devolucion` el de lo que se cobra por devolver, en su propia línea; nulo no se muestra. */
+type EntradaPrecio = { titulo: string; cambio: AntesDespues | null; devolucion: AntesDespues | null };
 
 /** Una entrada del historial del precio; el motivo, el autor y la hora los pinta la pantalla. */
-export function textoEntradaPrecio(c: CambioPrecio): Entrada {
-  // Una corrección o un cambio de destino pueden mover solo lo que se cobra por devolver: el total no dice nada.
-  if (c.devolucion && c.antes === c.despues && (c.causa === "CORRECCION" || c.causa === "DESTINO")) {
-    return {
-      titulo: `${c.causa === "CORRECCION" ? "Tarifa corregida. " : ""}Cambió la devolución`,
-      cambio: { antes: cobroDevolucion(c.devolucion.antes), despues: cobroDevolucion(c.devolucion.despues) },
-    };
+export function textoEntradaPrecio(c: CambioPrecio): EntradaPrecio {
+  const titulo = deCodigo(CAUSA, c.causa, () => "Cambio")(c);
+  // Su título ya dice el precio: no hay un «antes».
+  if (c.causa === "INICIAL" || c.causa === "ASIGNACION") return { titulo, cambio: null, devolucion: null };
+  const devolucion = c.devolucion && {
+    antes: cobroDevolucion(c.devolucion.antes),
+    despues: cobroDevolucion(c.devolucion.despues),
+  };
+  if (c.antes !== c.despues) {
+    return { titulo, cambio: { antes: totalOSinTarifa(c.antes), despues: totalOSinTarifa(c.despues) }, devolucion };
   }
-  return deCodigo<(typeof CAUSA)[CambioPrecio["causa"]]>(CAUSA, c.causa, (x) => ({
-    titulo: "Cambió el precio",
-    cambio: cambioDeTotal(x),
-  }))(c);
+  // La API guarda la entrada aunque el total quede igual.
+  if (devolucion) return { titulo, cambio: null, devolucion };
+  const igual = c.despues === null ? "sigue sin tarifa" : "el precio no cambió";
+  return { titulo: `${titulo}: ${igual}`, cambio: null, devolucion: null };
 }
 
 // --- Tarifas de la cuenta, general y detalle (superficies 1 a 3) ---
@@ -160,8 +159,8 @@ export const ESTADO_TARIFA: Record<Esquemas["TarifaResumenOut"]["estado"], strin
   CERRADA: "Cerrada",
 };
 
-const SITUACION: Record<PanelTarifas["situacion"], { tipo: "info" | "alerta"; texto: string } | null> = {
-  CON_TARIFA: null,
+type SinTarifaPropia = Exclude<PanelTarifas["situacion"], "CON_TARIFA">;
+const SITUACION: Record<SinTarifaPropia, { tipo: "info" | "alerta"; texto: string }> = {
   ALIADO_SIN_TARIFA: {
     tipo: "alerta",
     texto: "Este aliado no tiene tarifa. Sus envíos quedan sin tarifa hasta que se cargue una.",
@@ -177,7 +176,7 @@ const SITUACION: Record<PanelTarifas["situacion"], { tipo: "info" | "alerta"; te
 export const textoSituacionTarifa = (s: PanelTarifas["situacion"]) =>
   s === "CON_TARIFA"
     ? null
-    : deCodigo<(typeof SITUACION)[typeof s]>(SITUACION, s, { tipo: "info", texto: "Situación desconocida" });
+    : deCodigo(SITUACION, s, { tipo: "info", texto: "Situación desconocida" });
 
 export const CAMPO_TARIFA: Record<CampoTarifa, string> = {
   BASE: "Precio base",
@@ -190,7 +189,7 @@ export const CAMPO_TARIFA: Record<CampoTarifa, string> = {
 /** La celda de un valor. En devolución y adicionales, 0 es «no se cobra»; sin kilos incluidos no hay kilo adicional. */
 export function textoValorTarifa(campo: CampoTarifa, valor: number | null): string {
   if (campo === "KILOS_INCLUIDOS") return valor === null ? "El peso no cambia el precio" : kilos(valor);
-  return valor ? pesos(valor) : SIN_COBRO;
+  return valor ? pesos(valor) : "No se cobra";
 }
 
 /** «Todos los destinos», «Turbo» o «Turbo · Centro». */
@@ -198,7 +197,7 @@ export const nombreDestino = (municipio: string | null, zona: string | null) =>
   municipio ? [municipio, zona].filter(Boolean).join(" · ") : TODOS_LOS_DESTINOS;
 
 export const textoCambioValor = ({ campo, antes, despues }: Esquemas["CambioValorOut"]) => ({
-  etiqueta: deCodigo<string>(CAMPO_TARIFA, campo, "Valor"),
+  etiqueta: deCodigo(CAMPO_TARIFA, campo, "Valor"),
   antes: textoValorTarifa(campo, antes),
   despues: textoValorTarifa(campo, despues),
 });
@@ -217,14 +216,14 @@ const REVISION: Record<Revision["tipo"], (cambiados: number) => string> = {
 };
 
 export const textoRevision = ({ tipo, envios_cambiados }: Pick<Revision, "tipo" | "envios_cambiados">) =>
-  deCodigo<(typeof REVISION)[Revision["tipo"]]>(REVISION, tipo, () => "Cambio")(envios_cambiados);
+  deCodigo(REVISION, tipo, () => "Cambio")(envios_cambiados);
 
 export const textoVigencia = (desde: string, hasta: string | null) =>
   hasta ? `Del ${fechaCorta(desde)} al ${fechaCorta(hasta)}` : `Desde el ${fechaCorta(desde)}`;
 
 /** La columna «Corregida»: el día de Bogotá de la última corrección. */
 export const textoCorregida = (en: string | null) =>
-  en ? `Sí, ${fechaCorta(fechaHora(en).slice(0, 10))}` : "No";
+  en ? `Sí, ${diaBogota(en)}` : "No";
 
 export const TEXTOS_TARIFAS = {
   pestana: "Tarifas",
@@ -330,7 +329,7 @@ export const TEXTOS_FORMULARIO = {
   quitarExcepcion: "Quitar excepción",
   quitarExcepcionDe: (destino: string) => `Quitar excepción de ${destino}`,
   motivo: "Motivo",
-  ayudaMotivo: "Escribe al menos 10 caracteres.",
+  ayudaMotivo: MOTIVO_MINIMO,
   cancelar: CANCELAR,
   revisar: "Revisar tarifa",
   revisarCorreccion: "Revisar corrección",
@@ -343,7 +342,7 @@ export const TEXTOS_FORMULARIO = {
     kilosIncluidos: "Escribe cuántos kilos incluye el precio base.",
     kiloAdicional: "Escribe el valor del kilo adicional o deja vacíos los kilos.",
     destino: "Elige el destino.",
-    motivo: "Escribe al menos 10 caracteres.",
+    motivo: MOTIVO_MINIMO,
   },
 } as const;
 
@@ -387,10 +386,16 @@ export function textoEfecto({
   total_despues,
   congelados,
 }: Pick<Esquemas["EfectoCorreccionOut"], "envios" | "total_antes" | "total_despues" | "congelados">) {
-  const deA = `pasa de ${pesos(total_antes)} a ${pesos(total_despues)}.`;
+  const cambioDelTotal = () => {
+    if (n > 1) return `Su total pasa de ${pesos(total_antes)} a ${pesos(total_despues)}.`;
+    // La API suma 0 por un envío sin precio o que no se cobra: nunca «$ 0» como precio.
+    if (total_antes === 0) return `Antes no se cobraba. Su precio queda en ${pesos(total_despues)}.`;
+    if (total_despues === 0) return `Su precio era ${pesos(total_antes)}. Ahora no se cobra.`;
+    return `Su precio pasa de ${pesos(total_antes)} a ${pesos(total_despues)}.`;
+  };
   return {
     titulo: n === 0 ? "Ningún envío cambia de precio." : `Cambia el precio de ${envios(n)}.`,
-    total: n === 0 ? null : `${n === 1 ? "Su precio" : "Su total"} ${deA}`,
+    total: n === 0 ? null : cambioDelTotal(),
     congelados:
       congelados === 0
         ? null
@@ -451,7 +456,7 @@ export const TEXTOS_ASIGNAR = {
   efecto: ({ envios: n, total }: Esquemas["AsignacionTarifaOut"]) =>
     n === 1 ? `Precio: ${pesos(total)}` : `Total de los ${n} envíos: ${pesos(total)}`,
   motivo: "Motivo",
-  ayudaMotivo: "Escribe al menos 10 caracteres.",
+  ayudaMotivo: MOTIVO_MINIMO,
   cancelar: CANCELAR,
   boton: ASIGNAR,
   exito: (n: number) => `Tarifa asignada a ${envios(n)}.`,

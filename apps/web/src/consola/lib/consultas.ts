@@ -135,11 +135,12 @@ export const claves = {
     cuenta: (cuenta: string) => ["tarifas-cuenta", "panel", cuenta] as const,
     general: ["tarifas-cuenta", "general"] as const,
     ficha: (id: string) => ["tarifas-cuenta", "ficha", id] as const,
-    destinos: ["tarifas-cuenta", "destinos"] as const,
     porResolverTodo: ["tarifas-cuenta", "por-resolver"] as const,
     porResolver: (filtros: object) => ["tarifas-cuenta", "por-resolver", filtros] as const,
     opciones: (cuenta: string) => ["tarifas-cuenta", "opciones", cuenta] as const,
   },
+  /** Fuera de `tarifasCuenta`: guardar una tarifa no cambia el catálogo. */
+  destinosTarifa: ["catalogos", "destinos-tarifa"] as const,
   // Teléfono activo de cada repartidor (3.2, D-02).
   telefonos: ["dispositivos", "telefonos"] as const,
   // Tablero, pendientes, contador e indicadores de 4.3: invalidar `todo` refresca las cifras.
@@ -466,7 +467,7 @@ function useInvalidarLiquidacion() {
  */
 function useEscritura<V, T>(
   pedir: (valores: V) => Promise<{ data?: T; error?: unknown; response: Response }>,
-  alTerminar: () => unknown,
+  alTerminar: (respuesta: T | undefined, error: unknown, valores: V) => unknown,
 ) {
   return useMutation({
     networkMode: "always",
@@ -2803,7 +2804,8 @@ export function useTarifa(id: string | undefined) {
 /** Destinos que pueden tener excepción. */
 export function useDestinosTarifa() {
   return useQuery({
-    queryKey: claves.tarifasCuenta.destinos,
+    queryKey: claves.destinosTarifa,
+    staleTime: 5 * 60_000,
     queryFn: async () => datos(await api.GET("/api/v1/tarifas/destinos")),
   });
 }
@@ -2858,11 +2860,12 @@ export function useEnviosFacturables(
 function useEscrituraTarifas<V, T>(pedir: (valores: V) => Promise<{ data?: T; error?: unknown; response: Response }>) {
   const cliente = useQueryClient();
   return useEscritura(pedir, () =>
-    Promise.all(
-      [claves.tarifasCuenta.todo, ["facturables"], ["envio"]].map((queryKey) =>
-        cliente.invalidateQueries({ queryKey }),
-      ),
-    ),
+    Promise.all([
+      cliente.invalidateQueries({ queryKey: claves.tarifasCuenta.todo }),
+      cliente.invalidateQueries({ queryKey: ["facturables"] }),
+      // Solo los detalles (`claves.envio`): el precio no toca custodia, entregas ni evidencias.
+      cliente.invalidateQueries({ queryKey: ["envio"], predicate: (q) => q.queryKey.length === 2 }),
+    ]),
   );
 }
 
@@ -2926,15 +2929,14 @@ export function useAsignarTarifa() {
 /** El peso es del envío completo; refresca ese envío, por resolver y facturables. */
 export function useCorregirPeso() {
   const cliente = useQueryClient();
-  return useMutation({
-    networkMode: "always",
-    mutationFn: async ({ clave, ...peso }: Esquemas["PesoIn"] & ConClave) =>
-      datos(await api.POST("/api/v1/bodega/pesos", { params: { header: cabecera(clave) }, body: peso })),
-    onSettled: (_respuesta, _error, { envio_id }) =>
-      Promise.all(
-        [claves.envio(envio_id), claves.tarifasCuenta.porResolverTodo, ["facturables"]].map((queryKey) =>
-          cliente.invalidateQueries({ queryKey }),
-        ),
-      ),
-  });
+  return useEscritura(
+    ({ clave, ...peso }: Esquemas["PesoIn"] & ConClave) =>
+      api.POST("/api/v1/bodega/pesos", { params: { header: cabecera(clave) }, body: peso }),
+    (_respuesta, _error, { envio_id }) =>
+      Promise.all([
+        cliente.invalidateQueries({ queryKey: claves.envio(envio_id), exact: true }),
+        cliente.invalidateQueries({ queryKey: claves.tarifasCuenta.porResolverTodo }),
+        cliente.invalidateQueries({ queryKey: ["facturables"] }),
+      ]),
+  );
 }

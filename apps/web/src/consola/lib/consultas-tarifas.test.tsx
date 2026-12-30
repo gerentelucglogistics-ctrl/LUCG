@@ -132,6 +132,8 @@ const CACHE = {
   enviosDeLista: claves.enviosFacturables("c1", "2027-01", {}),
   envio: claves.envio("e1"),
   otroEnvio: claves.envio("e2"),
+  custodia: claves.custodia("e1"),
+  destinos: claves.destinosTarifa,
   liquidacion: claves.tarifas("r1"),
 } satisfies Record<string, QueryKey>;
 

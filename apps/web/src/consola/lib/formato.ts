@@ -30,6 +30,9 @@ export function pesos(valor: number | string): string {
   return `$ ${PESOS.format(Number(valor))}`;
 }
 
+/** Día en Bogotá de un instante de la API: `12 dic 2026` (solo presentación). */
+export const diaBogota = (iso: string) => fechaCorta(fechaHora(iso).slice(0, 10));
+
 /** `30000` → `30.000`: como queda un campo de pesos al salir de él. */
 export function conMiles(valor: number): string {
   return PESOS.format(valor);

@@ -133,6 +133,13 @@ describe("contadores: con 0, 1 y 2, nunca «1 envíos»", () => {
     expect(efecto(0, 8).congelados).toBe("8 envíos no cambian: están en una lista de facturables confirmada.");
   });
 
+  it("un envío que no se cobraba no muestra «$ 0» como precio", () => {
+    const total = (total_antes: number, total_despues: number) =>
+      textoEfecto({ envios: 1, congelados: 0, total_antes, total_despues }).total;
+    expect(total(0, 8000)).toBe("Antes no se cobraba. Su precio queda en $ 8.000.");
+    expect(total(8000, 0)).toBe("Su precio era $ 8.000. Ahora no se cobra.");
+  });
+
   it("los sumandos del desglose", () => {
     const linea = (cantidad: number) =>
       textoLinea({ concepto: "KILO_ADICIONAL", cantidad, unitario: 500, subtotal: cantidad * 500 }, 5);
@@ -189,37 +196,42 @@ describe("cada código de la API tiene texto", () => {
     );
   });
 
-  it("las seis causas del historial del precio", () => {
-    expect(textoEntradaPrecio(entrada({ causa: "INICIAL", antes: null, despues: 8000 }))).toEqual({
-      titulo: "Precio inicial: $ 8.000",
-      cambio: null,
-    });
-    expect(textoEntradaPrecio(entrada({ causa: "PESO", peso: { antes: "4.000", despues: "7.200" } }))).toEqual({
-      titulo: "Peso corregido, de 4 kg a 7,2 kg",
-      cambio: { antes: "$ 30.000", despues: "$ 3.000" },
-    });
-    expect(textoEntradaPrecio(entrada({ causa: "PESO", peso: { antes: null, despues: "7.2" } })).titulo).toBe(
+  const DE_30_A_3 = { antes: "$ 30.000", despues: "$ 3.000" };
+  it.each<[string, Partial<Entrada>, string, object | null]>([
+    ["inicial", { causa: "INICIAL", antes: null, despues: 8000 }, "Precio inicial: $ 8.000", null],
+    [
+      "peso",
+      { causa: "PESO", peso: { antes: "4.000", despues: "7.200" } },
+      "Peso corregido, de 4 kg a 7,2 kg",
+      DE_30_A_3,
+    ],
+    [
+      "peso que faltaba",
+      { causa: "PESO", peso: { antes: null, despues: "7.2" } },
       "Peso corregido, de sin peso a 7,2 kg",
-    );
-    expect(textoEntradaPrecio(entrada({}))).toEqual({
-      titulo: "Tarifa corregida",
-      cambio: { antes: "$ 30.000", despues: "$ 3.000" },
-    });
-    expect(textoEntradaPrecio(entrada({ causa: "ASIGNACION", antes: null, despues: 8000 }))).toEqual({
-      titulo: "Tarifa asignada: $ 8.000",
-      cambio: null,
-    });
-    expect(textoEntradaPrecio(entrada({ causa: "LLEGADA", antes: 8000, despues: null }))).toEqual({
-      titulo: "Llegó la llegada a bodega",
-      cambio: { antes: "$ 8.000", despues: "sin tarifa" },
-    });
+      DE_30_A_3,
+    ],
+    ["corrección", {}, "Tarifa corregida", DE_30_A_3],
+    ["asignación", { causa: "ASIGNACION", antes: null, despues: 8000 }, "Tarifa asignada: $ 8.000", null],
+    [
+      "llegada",
+      { causa: "LLEGADA", antes: 8000, despues: null },
+      "Llegó la llegada a bodega",
+      { antes: "$ 8.000", despues: "sin tarifa" },
+    ],
+  ])("historial del precio: %s", (_, cambios, titulo, cambio) => {
+    expect(textoEntradaPrecio(entrada(cambios))).toEqual({ titulo, cambio, devolucion: null });
   });
 
   it.each([
     ["el municipio", { antes: destino("Turbo"), despues: destino("Apartadó") }, "Cambió el destino"],
     ["solo la zona", { antes: destino("Turbo", "Centro"), despues: destino("Turbo", "Rural") }, "Cambió la zona"],
+    ["zona añadida", { antes: destino("Turbo"), despues: destino("Turbo", "Centro") }, "Cambió la zona"],
+    // La fila de todos los destinos no dice el municipio del envío: pudo cambiar solo la zona.
+    ["de excepción a todos", { antes: destino("Turbo", "Centro"), despues: destino(null) }, "Cambió el destino o la zona"],
+    ["de todos a excepción", { antes: destino(null), despues: destino("Turbo") }, "Cambió el destino o la zona"],
     ["ni uno ni otra", null, "Cambiaron los bultos"],
-  ])("un recálculo por destino nombra solo lo que cambió: %s", (_, cambio, titulo) => {
+  ])("un recálculo por destino nombra solo lo que se sabe que cambió: %s", (_, cambio, titulo) => {
     expect(textoEntradaPrecio(entrada({ causa: "DESTINO", destino: cambio })).titulo).toBe(titulo);
   });
 
@@ -229,12 +241,26 @@ describe("cada código de la API tiene texto", () => {
     );
   });
 
-  it.each(["DESTINO", "CORRECCION"] as const)("%s que solo cambia la devolución muestra la devolución", (causa) => {
-    const e = textoEntradaPrecio(
-      entrada({ causa, antes: 8000, despues: 8000, devolucion: { antes: 4000, despues: null } }),
-    );
-    expect(e.titulo).toContain("la devolución");
-    expect(e.cambio).toEqual({ antes: "$ 4.000", despues: "no se cobra" });
+  const SIN_DEVOLUCION = { antes: 4000, despues: null };
+  const TURBO_A_APARTADO = { antes: destino("Turbo"), despues: destino("Apartadó") };
+  it.each<[string, Partial<Entrada>, string]>([
+    ["DESTINO", { causa: "DESTINO", destino: TURBO_A_APARTADO }, "Cambió el destino"],
+    ["CORRECCION", { causa: "CORRECCION" }, "Tarifa corregida"],
+    ["LLEGADA", { causa: "LLEGADA" }, "Llegó la llegada a bodega"],
+  ])("%s: la devolución va aparte y no tapa la causa ni el total", (_, cambios, titulo) => {
+    const devolucion = { antes: "$ 4.000", despues: "no se cobra" };
+    const con = (despues: number) =>
+      textoEntradaPrecio(entrada({ ...cambios, antes: 8000, despues, devolucion: SIN_DEVOLUCION }));
+    expect(con(8000)).toEqual({ titulo, cambio: null, devolucion });
+    expect(con(9000)).toEqual({ titulo, cambio: { antes: "$ 8.000", despues: "$ 9.000" }, devolucion });
+  });
+
+  it.each<[Partial<Entrada>, string]>([
+    [{ causa: "CORRECCION", antes: 8000, despues: 8000 }, "Tarifa corregida: el precio no cambió"],
+    [{ causa: "LLEGADA", antes: 8000, despues: 8000 }, "Llegó la llegada a bodega: el precio no cambió"],
+    [{ causa: "LLEGADA", antes: null, despues: null }, "Llegó la llegada a bodega: sigue sin tarifa"],
+  ])("con el mismo total no pinta un cambio que no existe: %o", (cambios, titulo) => {
+    expect(textoEntradaPrecio(entrada(cambios))).toEqual({ titulo, cambio: null, devolucion: null });
   });
 
   it("los tres casos de la devolución", () => {
@@ -284,7 +310,7 @@ describe("un código que la consola no conoce da el texto genérico y no rompe",
     expect(textoMotivo(nuevo)).toBe("Motivo desconocido");
     expect(textoSituacionTarifa(nuevo)).toEqual({ tipo: "info", texto: "Situación desconocida" });
     expect(textoRevision({ tipo: nuevo, envios_cambiados: 0 })).toBe("Cambio");
-    expect(textoEntradaPrecio(entrada({ causa: nuevo })).titulo).toBe("Cambió el precio");
+    expect(textoEntradaPrecio(entrada({ causa: nuevo })).titulo).toBe("Cambio");
     expect(textoLinea({ concepto: nuevo, cantidad: 1, unitario: 1, subtotal: 1 }, null)).toBe("Otro concepto");
     expect(textoDevolucion({ caso: nuevo, valor: null })).toEqual([]);
   });
