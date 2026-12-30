@@ -24,7 +24,7 @@ import {
 } from "../lib/consultas";
 import { descargar } from "../lib/descargar";
 import { ErrorApi } from "../lib/errores";
-import { fechaHora, mesTexto } from "../lib/formato";
+import { fechaHora, mesTexto, pesos } from "../lib/formato";
 import { ENLACE, SIN_CONEXION } from "../lib/textos";
 import {
   TEXTOS_FACTURABLES as T,
@@ -34,9 +34,11 @@ import {
   textoVerificacion,
   type CodigoVerificacion,
 } from "../lib/textosFacturables";
+import { TEXTOS_TARIFAS } from "../lib/textosTarifas";
 import { useEnLinea } from "../lib/useEnLinea";
 import { useNoQuedarEnPaginaVacia } from "../lib/useNoQuedarEnPaginaVacia";
 import { useParamsUrl } from "../lib/useParamsUrl";
+import EnviosFacturables from "./EnviosFacturables";
 
 // Solo presentación (regla 5): cifras, verificación, qué bloquea, si se puede confirmar y la huella los da la API.
 
@@ -48,6 +50,14 @@ type Revision = Lista["corregidos_despues"][number];
 const SIN_CUENTA = "ninguna";
 /** La forma de un periodo que la API acepta; otra cosa en la URL se ignora. */
 const PERIODO = /^20[2-9]\d-(0[1-9]|1[0-2])$/;
+
+/** La página y el filtro de cada lista son de su cuenta y su mes: al cambiarlos se quitan de la URL. */
+const SIN_PAGINAS = { posicion: null, pagina_envios: null, aviso_envios: null };
+/** Ítems de la verificación que se resuelven en «Precios por resolver», con el aviso por el que se filtra. */
+const AVISO_DE: Partial<Record<CodigoVerificacion, string>> = {
+  ENVIOS_SIN_TARIFA: "SIN_TARIFA",
+  ENVIOS_SIN_PESO: "SIN_PESO",
+};
 
 const C = T.columnas;
 const columnasMunicipio: ColumnaTabla<Municipio>[] = [
@@ -123,7 +133,32 @@ function Corregidos({ filas }: { filas: Revision[] }) {
   );
 }
 
-/** Las cinco cifras y sus secciones; sin nada que mostrar, el vacío del mes. */
+const columnaValor: ColumnaTabla<Municipio> = {
+  clave: "valor",
+  titulo: C.valorEntregas,
+  numerica: true,
+  celda: (f) => (f.valor_entregas === null ? "—" : pesos(f.valor_entregas)),
+};
+
+/** «Total» va primera y ocupa dos columnas; la cifra es la de la API, «—» si ningún envío tiene valor. */
+function TarjetaTotal({ totales: t }: { totales: Lista["totales"] }) {
+  return (
+    <div className="grid sm:col-span-2">
+      <TarjetaIndicador
+        etiqueta={T.tarjetas.total}
+        cifra={t.total === null ? "—" : pesos(t.total)}
+        detalle={T.detalleTotal({
+          sinTarifa: t.sin_tarifa,
+          devueltosCobrados: t.devueltos_cobrados,
+          entregas: t.total_entregas,
+          devoluciones: t.total_devoluciones,
+        })}
+      />
+    </div>
+  );
+}
+
+/** Las cifras y sus secciones; sin nada que mostrar, el vacío del mes. Con `con_valores`, además los precios. */
 function Cifras({ lista }: { lista: Lista }) {
   const t = lista.totales;
   if (t.envios === 0 && t.devueltos === 0 && t.por_revisar === 0 && lista.corregidos_despues.length === 0) {
@@ -138,6 +173,7 @@ function Cifras({ lista }: { lista: Lista }) {
   return (
     <>
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        {lista.con_valores ? <TarjetaTotal totales={t} /> : null}
         <TarjetaIndicador etiqueta={T.tarjetas.envios} cifra={String(t.envios)} />
         <TarjetaIndicador
           etiqueta={T.tarjetas.bultos}
@@ -146,19 +182,30 @@ function Cifras({ lista }: { lista: Lista }) {
         />
         <TarjetaIndicador etiqueta={T.tarjetas.periodoAnterior} cifra={String(t.de_periodo_anterior)} detalle={T.incluidos} />
         <TarjetaIndicador etiqueta={T.tarjetas.porRevisar} cifra={String(t.por_revisar)} detalle={T.noSuman} />
-        <TarjetaIndicador etiqueta={T.tarjetas.devueltos} cifra={String(t.devueltos)} detalle={T.seInforman} />
+        <TarjetaIndicador
+          etiqueta={T.tarjetas.devueltos}
+          cifra={String(t.devueltos)}
+          detalle={lista.con_valores ? T.devueltosCobrados(t.devueltos_cobrados ?? 0) : T.seInforman}
+        />
+        {lista.con_valores ? (
+          <>
+            <TarjetaIndicador etiqueta={T.tarjetas.sinTarifa} cifra={String(t.sin_tarifa ?? 0)} detalle={T.sinValor} />
+            <TarjetaIndicador etiqueta={T.tarjetas.sinPeso} cifra={String(t.sin_peso ?? 0)} detalle={T.conPrecioBase} />
+          </>
+        ) : null}
       </div>
       {lista.por_municipio.length > 0 ? (
         <section className="flex flex-col gap-3">
           <Titulo>{T.porMunicipio}</Titulo>
           <Tabla
             etiqueta={T.porMunicipio}
-            columnas={columnasMunicipio}
+            columnas={lista.con_valores ? [...columnasMunicipio, columnaValor] : columnasMunicipio}
             filas={lista.por_municipio}
             claveFila={(f) => f.municipio}
           />
         </section>
       ) : null}
+      {lista.con_valores ? <EnviosFacturables cuentaId={lista.cuenta.id} periodo={lista.periodo} /> : null}
       {t.por_revisar > 0 ? <PorRevisar cuentaId={lista.cuenta.id} periodo={lista.periodo} total={t.por_revisar} /> : null}
       {lista.corregidos_despues.length > 0 ? <Corregidos filas={lista.corregidos_despues} /> : null}
     </>
@@ -172,10 +219,15 @@ function EnlaceVerificacion({ cuentaId, item }: { cuentaId: string; item: Lista[
   if (item.codigo === "MES_ANTERIOR_SIN_CONFIRMAR" && item.periodo) {
     const siguiente = new URLSearchParams(params);
     siguiente.set("periodo", item.periodo);
-    siguiente.delete("posicion");
+    for (const clave of Object.keys(SIN_PAGINAS)) siguiente.delete(clave);
     destino = { a: `/consola/reportes/facturables?${siguiente}`, texto: T.irAMes(item.periodo) };
   } else if (item.codigo === "IMPORTACIONES_SIN_TERMINAR") {
     destino = { a: `/consola/imile/importaciones?${new URLSearchParams({ cuenta: cuentaId })}`, texto: T.verImportaciones };
+  } else if (AVISO_DE[item.codigo]) {
+    const filtro = new URLSearchParams({ cuenta_id: cuentaId, aviso: AVISO_DE[item.codigo]! });
+    const cuenta = params.get("cuenta");
+    if (cuenta) filtro.set("cuenta", cuenta);
+    destino = { a: `/consola/reportes/precios?${filtro}`, texto: TEXTOS_TARIFAS.verPorResolver };
   } else if (item.codigo === "CONFLICTOS_ABIERTOS") {
     destino = { a: `/consola/rutas/conflictos${conCuenta}`, texto: T.verConflictos };
   } else {
@@ -343,6 +395,7 @@ function Mes({ cuentaId, periodo }: { cuentaId: string; periodo: string }) {
           bultos: vista.totales.bultos_entregados,
           porRevisar: vista.totales.por_revisar,
           hecho: vista.hecho_facturado,
+          ...(vista.con_valores ? { total: vista.totales.total, sinTarifa: vista.totales.sin_tarifa } : {}),
         })}
         textoVolver={T.seguirRevisando}
         textoConfirmar={T.confirmar}
@@ -415,7 +468,7 @@ export default function Facturables() {
     <div className="flex flex-col gap-4">
       <div className="flex flex-col gap-1">
         <h1 className="font-display text-2xl font-bold text-navy-900">{T.titulo}</h1>
-        <p className="text-sm text-muted">{textosSegunHecho(lista?.hecho_facturado).descripcion}</p>
+        <p className="text-sm text-muted">{textosSegunHecho(lista?.hecho_facturado, lista?.con_valores).descripcion}</p>
       </div>
       <div className="flex flex-col gap-3 md:flex-row md:items-end">
         <div className="md:w-60">
@@ -423,7 +476,7 @@ export default function Facturables() {
             etiqueta={T.cuenta}
             valor={cuentaId ?? SIN_CUENTA}
             disabled={!cuentas.data}
-            alCambiar={(v) => poner({ cuenta_id: v === SIN_CUENTA ? null : v, periodo: null, posicion: null })}
+            alCambiar={(v) => poner({ cuenta_id: v === SIN_CUENTA ? null : v, periodo: null, ...SIN_PAGINAS })}
             opciones={[
               ...(todas.length === 1 ? [] : [{ valor: SIN_CUENTA, texto: T.eligeCuenta }]),
               ...todas.map((c) => ({ valor: c.id, texto: c.nombre })),
@@ -435,7 +488,7 @@ export default function Facturables() {
             etiqueta={T.mes}
             valor={periodo ?? ""}
             disabled={!periodo}
-            alCambiar={(v) => poner({ periodo: v, posicion: null })}
+            alCambiar={(v) => poner({ periodo: v, ...SIN_PAGINAS })}
             opciones={opcionesMes.map((m) => ({ valor: m.periodo, texto: m.texto }))}
           />
         </div>

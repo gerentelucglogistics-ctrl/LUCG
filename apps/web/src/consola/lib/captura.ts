@@ -1,5 +1,6 @@
 import type { components } from "@lucg/api-client";
 import { ErrorApi } from "./errores";
+import { TEXTOS_PESO } from "./textosTarifas";
 
 // Captura rápida (D-04): valores del formulario y su cuerpo para la API. Solo presentación (regla 5).
 
@@ -8,6 +9,7 @@ type Esquemas = components["schemas"];
 /** Lo que se teclea en la captura (D-04): todo texto; `aCuerpo` lo convierte al cuerpo de la API. */
 export type ValoresCaptura = {
   bultos: string;
+  peso: string;
   destinatario: string;
   telefono: string;
   direccion: string;
@@ -22,6 +24,7 @@ export type ValoresCaptura = {
 
 export const valoresVacios: ValoresCaptura = {
   bultos: "1",
+  peso: "",
   destinatario: "",
   telefono: "",
   direccion: "",
@@ -43,10 +46,14 @@ export function capturaCompleta(v: ValoresCaptura): boolean {
 
 const textoONulo = (t: string) => t.trim() || null;
 
-/** Cuerpo de la API: textos vacíos → null y bultos a número (un valor no entero lo rechaza la API con su motivo). */
+/**
+ * Cuerpo de la API: textos vacíos → null y bultos a número (un valor no entero lo rechaza la API con su motivo). El peso
+ * viaja como se tecleó, con su coma, y vacío no viaja.
+ */
 export function aCuerpo(v: ValoresCaptura): Esquemas["EnvioDeSobranteIn"] {
   return {
     bultos: Number(v.bultos),
+    ...(v.peso.trim() ? { peso: v.peso.trim() } : {}),
     destinatario: v.destinatario.trim(),
     telefono: v.telefono.trim(),
     direccion: v.direccion.trim(),
@@ -65,7 +72,11 @@ export function pideRemitente(e: unknown): boolean {
   return e instanceof ErrorApi && (e.message.startsWith("REMITENTE_") || e.message === "TELEFONO_REMITENTE_INVALIDO");
 }
 
-/** Errores por campo de un 422 de validación de la API (`campos` de `ErrorApi`); nada más del cuerpo. */
+/**
+ * Errores por campo de un 422 de validación de la API (`campos` de `ErrorApi`); nada más del cuerpo. PESO_INVALIDO no
+ * nombra su campo: se le pone aquí.
+ */
 export function camposDeError(e: unknown): Readonly<Record<string, string>> {
-  return e instanceof ErrorApi ? e.campos : {};
+  if (!(e instanceof ErrorApi)) return {};
+  return e.message === "PESO_INVALIDO" ? { ...e.campos, peso: TEXTOS_PESO.falta } : e.campos;
 }
