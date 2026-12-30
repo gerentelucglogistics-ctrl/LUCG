@@ -21,6 +21,9 @@ export const TEXTOS_PRECIO = {
 } as const;
 
 export const MOTIVO_SIN_TARIFA: Record<NonNullable<PrecioEnvio["motivo"]>, string> = {
+  ANTERIOR_A_LA_TARIFA: "Aceptado antes de la primera tarifa",
+  CUENTA_SIN_TARIFA: "La cuenta no tiene tarifa",
+  SIN_TARIFA_GENERAL: "No hay tarifa general",
   SIN_DESTINO: "El envío no tiene municipio",
 };
 

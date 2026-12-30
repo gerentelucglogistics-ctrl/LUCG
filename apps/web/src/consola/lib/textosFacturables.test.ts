@@ -29,6 +29,18 @@ describe("verificación previa", () => {
       "2 conflictos abiertos pueden cambiar esta lista",
     ],
     ["ENVIOS_POR_REVISAR", "No hay envíos por revisar", "1 envío por revisar no suma", "2 envíos por revisar no suman"],
+    [
+      "ENVIOS_SIN_TARIFA",
+      "Todos los envíos tienen tarifa",
+      "1 envío sin tarifa va sin valor",
+      "2 envíos sin tarifa van sin valor",
+    ],
+    [
+      "ENVIOS_SIN_PESO",
+      "No hay envíos sin peso",
+      "1 envío sin peso va con el precio base",
+      "2 envíos sin peso van con el precio base",
+    ],
   ] as const)("%s", (codigo, cumplido, uno, dos) => {
     expect(textoVerificacion({ codigo, cumplido: true, conteo: 0 })).toBe(cumplido);
     expect(textoVerificacion({ codigo, cumplido: false, conteo: 1 })).toBe(uno);

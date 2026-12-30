@@ -36,6 +36,14 @@ const VERIFICACION: Record<CodigoVerificacion, { cumplido: string; pendiente: (n
     cumplido: "No hay envíos por revisar",
     pendiente: (n) => `${envios(n)} por revisar no ${n === 1 ? "suma" : "suman"}`,
   },
+  ENVIOS_SIN_TARIFA: {
+    cumplido: "Todos los envíos tienen tarifa",
+    pendiente: (n) => `${envios(n)} sin tarifa ${n === 1 ? "va" : "van"} sin valor`,
+  },
+  ENVIOS_SIN_PESO: {
+    cumplido: "No hay envíos sin peso",
+    pendiente: (n) => `${envios(n)} sin peso ${n === 1 ? "va" : "van"} con el precio base`,
+  },
 };
 
 export function textoVerificacion({
