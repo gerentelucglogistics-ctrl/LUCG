@@ -20,6 +20,11 @@ const PRECIO: Precio = {
   aceptado_el: "2027-01-05",
   provisional: false,
   sin_peso: false,
+  redondeo: null,
+  devolucion: null,
+  lista: null,
+  acciones_permitidas: [],
+  historial: [],
 };
 const SIN_TARIFA: Precio = { ...PRECIO, situacion: "SIN_TARIFA", total: null, lineas: [], kilos_incluidos: null, tarifa: null };
 
