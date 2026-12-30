@@ -85,10 +85,14 @@ class TarifaCuentaIn(ValoresYExcepcionesIn):
     vigente_desde: Annotated[date, Field(le=date(2100, 12, 31))]
 
 
+#: El número de revisión que se tenía a la vista; el tope es el de la columna.
+RevisionVista = Annotated[int, Field(ge=1, le=2**31 - 1)]
+
+
 class TarifaEdicionIn(TarifaCuentaIn):
     """Lo que reemplaza a una programada, con la `revision_actual` que tenía a la vista quien edita."""
 
-    revision_vista: Annotated[int, Field(ge=1)]
+    revision_vista: RevisionVista
 
 
 class ValoresTarifaOut(BaseModel):

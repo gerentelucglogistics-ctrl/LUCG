@@ -21,7 +21,16 @@ export const TEXTOS_PRECIO = {
 } as const;
 
 export const MOTIVO_SIN_TARIFA: Record<NonNullable<PrecioEnvio["motivo"]>, string> = {
+  ANTERIOR_A_LA_TARIFA: "Aceptado antes de la primera tarifa",
+  CUENTA_SIN_TARIFA: "La cuenta no tiene tarifa",
+  SIN_TARIFA_GENERAL: "No hay tarifa general",
   SIN_DESTINO: "El envío no tiene municipio",
+};
+
+/** Los de «Precios por resolver»: los de un envío sin tarifa y el de uno sin peso (superficie 5). */
+export const MOTIVO_POR_RESOLVER: Record<Esquemas["PrecioPorResolverOut"]["motivo"], string> = {
+  ...MOTIVO_SIN_TARIFA,
+  SIN_PESO: "Cobrado con el precio base",
 };
 
 const porUnidad = (uno: string, varios: string) => (l: LineaPrecio) =>
