@@ -3,6 +3,7 @@ import {
   CalendarClock,
   ChartColumn,
   CircleAlert,
+  CircleDollarSign,
   ClipboardCheck,
   ClipboardList,
   FileCheck,
@@ -66,6 +67,7 @@ import Operacion from "./pantallas/Operacion";
 import Pendientes from "./pantallas/Pendientes";
 import Pqr from "./pantallas/Pqr";
 import Pqrs from "./pantallas/Pqrs";
+import PreciosPorResolver from "./pantallas/PreciosPorResolver";
 import Recepcion from "./pantallas/Recepcion";
 import ReciboDevolucion from "./pantallas/ReciboDevolucion";
 import Relacion from "./pantallas/Relacion";
@@ -287,6 +289,8 @@ export const rutasConsola: RutaConsola[] = [
     permiso: "reportes.ver",
     oculta: true,
   },
+  // Antes de «Facturables» (5.1, D-12): se atiende antes de confirmar el mes.
+  { path: "reportes/precios", texto: "Precios por resolver", Icono: CircleDollarSign, seccion: "Reportes", Pantalla: PreciosPorResolver, permiso: "tarifas.ver" },
   { path: "reportes/facturables", texto: "Facturables", Icono: ReceiptText, seccion: "Reportes", Pantalla: Facturables, permiso: "facturables.ver" },
   { path: "cuentas", texto: "Cuentas", Icono: Building2, seccion: "Administración", Pantalla: Cuentas, permiso: "cuentas.ver" },
   {

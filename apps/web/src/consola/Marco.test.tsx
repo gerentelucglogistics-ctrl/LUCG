@@ -153,16 +153,18 @@ describe("Marco", () => {
     expect(await screen.findAllByRole("link", { name: "Tarifa general" })).not.toHaveLength(0);
   });
 
-  it("«Tarifa general» aparece solo con tarifas.ver: la bodega no la ve (5.1, D-16)", async () => {
-    yoPrueba = { usuario: "id-2", nombre: "beto", permisos: ["envios.ver", "envios.recibir"] };
+  it("«Precios por resolver» va antes de «Facturables» y la bodega no la ve (5.1, D-12, D-16)", async () => {
+    yoPrueba = { usuario: "id-2", nombre: "beto", permisos: ["envios.ver", "envios.recibir", "envios.corregir_peso"] };
     const { unmount } = renderConConsulta(ui, { ruta: "/consola/imile" });
     await screen.findByText("beto");
-    await waitFor(() => expect(screen.queryByRole("link", { name: "Tarifa general" })).not.toBeInTheDocument());
+    expect(screen.queryByRole("link", { name: "Precios por resolver" })).not.toBeInTheDocument();
     unmount();
 
-    yoPrueba = { usuario: "id-1", nombre: "Ana Prueba", permisos: ["cuentas.ver", "tarifas.ver"] };
+    yoPrueba = { usuario: "id-1", nombre: "Ana Prueba", permisos: ["tarifas.ver", "facturables.ver"] };
     renderConConsulta(ui, { ruta: "/consola/imile" });
-    expect(await screen.findAllByRole("link", { name: "Tarifa general" })).not.toHaveLength(0);
+    const [precios] = await screen.findAllByRole("link", { name: "Precios por resolver" });
+    const [facturables] = screen.getAllByRole("link", { name: "Facturables" });
+    expect(precios!.compareDocumentPosition(facturables!)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
   });
 
   it("la bodega ve Relaciones y Actas en «Recepción» y no ve IMILE (D-06)", async () => {
