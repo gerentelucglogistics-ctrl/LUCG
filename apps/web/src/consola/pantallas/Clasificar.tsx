@@ -6,7 +6,9 @@ import { BotonImprimir } from "../lib/componentes";
 import { useClasificar, useLeerParaClasificar, useYo, useZonasBodega } from "../lib/consultas";
 import { senalLectura } from "../lib/senal";
 import { TEXTO_RESULTADO_CLASIFICACION, textoErrorBodega, textoEstadoOperativo } from "../lib/textosBodega";
+import { textoPesoEnvio, TEXTOS_PESO } from "../lib/textosTarifas";
 import { useEnLinea } from "../lib/useEnLinea";
+import { DialogoCorregirPeso, type PesoCorregido } from "./DialogoCorregirPeso";
 import { DialogoRetener } from "./DialogosBodega";
 
 // Clasificación por zona (D-01..D-06, D-14). La API identifica el bulto, propone la zona, dice si hay que confirmar la
@@ -54,6 +56,8 @@ export default function Clasificar() {
   const [retenido, setRetenido] = useState<string | null>(null);
   const [ultimas, setUltimas] = useState<Ultima[]>([]);
   const [retener, setRetener] = useState(false);
+  const [pesando, setPesando] = useState(false);
+  const [pesoGuardado, setPesoGuardado] = useState<string | null>(null);
 
   const enfocar = () => setTimeout(() => campo.current?.focus(), 0);
   const identificado = leido?.resultado === "IDENTIFICADO" ? leido : null;
@@ -74,6 +78,7 @@ export default function Clasificar() {
     setFalloClasificar(null);
     setHecho(null);
     setRetenido(null);
+    setPesoGuardado(null);
     try {
       const r = await leerApi.mutateAsync({ codigo: l.codigo, hora_dispositivo: l.hora });
       setLeido(r);
@@ -123,11 +128,26 @@ export default function Clasificar() {
     }
   }
 
-  // La cámara llama con el último `leer`; con el diálogo de retener abierto se ignoran sus lecturas.
+  useEffect(() => {
+    if (!pesoGuardado) return;
+    // Radix devuelve el foco al botón en una tarea posterior al cierre del diálogo: este va después, al campo del código.
+    const espera = setTimeout(() => campo.current?.focus(), 0);
+    return () => clearTimeout(espera);
+  }, [pesoGuardado]);
+
+  /** La lectura se queda en pantalla con el peso que dejó la API; no se vuelve a leer, así no se pierde la zona. */
+  function alGuardarPeso(mensaje: string, { peso_kg }: PesoCorregido) {
+    setPesando(false);
+    setPesoGuardado(mensaje);
+    // El origen puede haber cambiado y la respuesta no lo dice: se muestra el peso sin él.
+    setLeido((l) => l && { ...l, peso_kg, peso_origen: null });
+  }
+
+  // La cámara llama con el último `leer`; con un diálogo abierto se ignoran sus lecturas.
   const leerDesdeCamara = useRef<(codigo: string) => void>(() => undefined);
   useEffect(() => {
     leerDesdeCamara.current = (codigo) => {
-      if (!retener) leer(codigo);
+      if (!retener && !pesando) leer(codigo);
     };
   });
 
@@ -209,6 +229,7 @@ export default function Clasificar() {
           </Aviso>
         ) : null}
         {retenido ? <Aviso tipo="ok">{retenido}</Aviso> : null}
+        {pesoGuardado ? <Aviso tipo="ok">{pesoGuardado}</Aviso> : null}
         {leido && lectura ? (
           <TarjetaLectura
             leido={leido}
@@ -224,6 +245,10 @@ export default function Clasificar() {
             puedeImprimir={permisos.includes("etiquetas.imprimir")}
             alConfirmar={() => void confirmar()}
             alRetener={() => setRetener(true)}
+            alCorregirPeso={() => {
+              setPesoGuardado(null);
+              setPesando(true);
+            }}
           />
         ) : null}
       </div>
@@ -246,6 +271,20 @@ export default function Clasificar() {
           }}
         />
       ) : null}
+
+      {pesando && leido?.envio_id ? (
+        <DialogoCorregirPeso
+          envio={{
+            id: leido.envio_id,
+            guia: leido.guia_lucg ?? "",
+            peso: leido.peso_kg,
+            origen: leido.peso_origen,
+            bultos: leido.total_bultos,
+          }}
+          alCerrar={() => setPesando(false)}
+          alGuardado={alGuardarPeso}
+        />
+      ) : null}
     </div>
   );
 }
@@ -264,6 +303,7 @@ function TarjetaLectura({
   puedeImprimir,
   alConfirmar,
   alRetener,
+  alCorregirPeso,
 }: {
   leido: LecturaOut;
   codigo: string;
@@ -278,6 +318,7 @@ function TarjetaLectura({
   puedeImprimir: boolean;
   alConfirmar: () => void;
   alRetener: () => void;
+  alCorregirPeso: () => void;
 }) {
   const enLinea = useEnLinea();
   const r = leido;
@@ -287,6 +328,18 @@ function TarjetaLectura({
     conBulto && r.retenible && puedeRetener ? (
       <Boton variante="secundario" disabled={!enLinea} onClick={alRetener}>
         Retener
+      </Boton>
+    ) : null;
+  // Lo ofrece la API (`puede_corregir_peso`): el peso es del envío completo y no agrega pasos a la clasificación.
+  const botonPeso =
+    conBulto && r.puede_corregir_peso && r.envio_id ? (
+      <Boton
+        variante="secundario"
+        disabled={!enLinea}
+        aria-label={TEXTOS_PESO.botonGuia(r.guia_lucg ?? "")}
+        onClick={alCorregirPeso}
+      >
+        {TEXTOS_PESO.titulo}
       </Boton>
     ) : null;
 
@@ -323,11 +376,17 @@ function TarjetaLectura({
               Confirmar zona
             </Boton>
             {botonRetener}
+            {botonPeso}
           </div>
         </>
       ) : null}
 
-      {r.resultado === "NO_CLASIFICABLE" && botonRetener ? <div>{botonRetener}</div> : null}
+      {r.resultado === "NO_CLASIFICABLE" && (botonRetener || botonPeso) ? (
+        <div className="flex flex-wrap gap-3">
+          {botonRetener}
+          {botonPeso}
+        </div>
+      ) : null}
 
       {r.resultado === "LEER_CODIGO_BULTO" ? <p className="text-base text-ink">Lea el rótulo de la caja.</p> : null}
 
@@ -347,6 +406,7 @@ function DatosBulto({ leido }: { leido: LecturaOut }) {
       <Dato etiqueta="Municipio" valor={leido.municipio ?? leido.municipio_codigo ?? "—"} />
       <Dato etiqueta="Estado del bulto" valor={leido.estado_bulto ? textoEstadoOperativo(leido.estado_bulto) : "—"} />
       <Dato etiqueta="Estado del envío" valor={leido.estado_envio ? textoEstadoOperativo(leido.estado_envio) : "—"} />
+      <Dato etiqueta={TEXTOS_PESO.dato} valor={textoPesoEnvio(leido.peso_kg, leido.peso_origen)} />
     </dl>
   );
 }
