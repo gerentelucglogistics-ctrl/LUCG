@@ -126,6 +126,20 @@ export const claves = {
   listaFacturables: (cuenta: string, periodo: string) => ["facturables", cuenta, "lista", periodo] as const,
   porRevisar: (cuenta: string, periodo: string, posicion: number) =>
     ["facturables", cuenta, "por-revisar", periodo, posicion] as const,
+  enviosFacturables: (cuenta: string, periodo: string, filtros: object) =>
+    ["facturables", cuenta, "envios", periodo, filtros] as const,
+  // Tarifas de cuenta de 5.1 (`tarifas` son las del repartidor): paneles, detalle, por resolver y opciones cuelgan
+  // de `todo`.
+  tarifasCuenta: {
+    todo: ["tarifas-cuenta"] as const,
+    cuenta: (cuenta: string) => ["tarifas-cuenta", "panel", cuenta] as const,
+    general: ["tarifas-cuenta", "general"] as const,
+    ficha: (id: string) => ["tarifas-cuenta", "ficha", id] as const,
+    destinos: ["tarifas-cuenta", "destinos"] as const,
+    porResolverTodo: ["tarifas-cuenta", "por-resolver"] as const,
+    porResolver: (filtros: object) => ["tarifas-cuenta", "por-resolver", filtros] as const,
+    opciones: (cuenta: string) => ["tarifas-cuenta", "opciones", cuenta] as const,
+  },
   // Teléfono activo de cada repartidor (3.2, D-02).
   telefonos: ["dispositivos", "telefonos"] as const,
   // Tablero, pendientes, contador e indicadores de 4.3: invalidar `todo` refresca las cifras.
@@ -2744,4 +2758,183 @@ export function useRegistrarInicio(cuenta: string) {
       body: inicio,
     }),
   );
+}
+
+// --- Tarifas de cuenta, asignación y peso (5.1): la API calcula precios, efectos y qué se puede hacer. Las escrituras
+// reciben la `clave` que la pantalla fija con `useIntencion` (T-5.1-44); los efectos preguntan y no la llevan ---
+
+export type FiltrosPorResolver = Consulta<"/api/v1/tarifas/por-resolver">;
+export type FiltrosEnviosFacturables = Consulta<"/api/v1/facturables/{cuenta_id}/{periodo}/envios">;
+/** De quién es la tarifa nueva. La general se pide por su nombre: una cuenta ausente no la crea por error. */
+export type DestinoTarifa = { cuentaId: string } | "GENERAL";
+
+type Exige<T extends true> = T;
+type Rechaza<V> = V extends Parameters<typeof useCrearTarifaCuenta>[0] ? false : true;
+/** Prueba de tipos (T-5.1-44): si el alta llegara a admitir una cuenta ausente, esto no compila. */
+export type AltaSinCuentaAusente = [Exige<Rechaza<undefined>>, Exige<Rechaza<{ cuentaId: undefined }>>];
+
+/** Situación, tarifa vigente, historial y fecha mínima de una cuenta. */
+export function useTarifasCuenta(cuentaId: string | undefined) {
+  return useQuery({
+    queryKey: claves.tarifasCuenta.cuenta(cuentaId ?? ""),
+    enabled: cuentaId !== undefined,
+    queryFn: async () =>
+      datos(await api.GET("/api/v1/cuentas/{cuenta_id}/tarifas", { params: { path: { cuenta_id: cuentaId! } } })),
+  });
+}
+
+export function useTarifaGeneral() {
+  return useQuery({
+    queryKey: claves.tarifasCuenta.general,
+    queryFn: async () => datos(await api.GET("/api/v1/tarifas/general")),
+  });
+}
+
+/** Una tarifa con sus cambios y lo que esta persona puede hacer con ella. */
+export function useTarifa(id: string | undefined) {
+  return useQuery({
+    queryKey: claves.tarifasCuenta.ficha(id ?? ""),
+    enabled: id !== undefined,
+    queryFn: async () =>
+      datos(await api.GET("/api/v1/tarifas/{tarifa_id}", { params: { path: { tarifa_id: id! } } })),
+  });
+}
+
+/** Destinos que pueden tener excepción. */
+export function useDestinosTarifa() {
+  return useQuery({
+    queryKey: claves.tarifasCuenta.destinos,
+    queryFn: async () => datos(await api.GET("/api/v1/tarifas/destinos")),
+  });
+}
+
+export function usePreciosPorResolver(filtros: FiltrosPorResolver = {}) {
+  return useQuery({
+    queryKey: claves.tarifasCuenta.porResolver(filtros),
+    placeholderData: keepPreviousData,
+    queryFn: async () =>
+      datos(
+        await api.GET("/api/v1/tarifas/por-resolver", { params: { query: { ...filtros, limite: LIMITE_PAGINA } } }),
+      ),
+  });
+}
+
+/** Las tarifas que se les pueden asignar a los envíos de la cuenta. */
+export function useOpcionesAsignacion(cuentaId: string | undefined) {
+  return useQuery({
+    queryKey: claves.tarifasCuenta.opciones(cuentaId ?? ""),
+    enabled: cuentaId !== undefined,
+    queryFn: async () =>
+      datos(
+        await api.GET("/api/v1/tarifas/asignacion/opciones", { params: { query: { cuenta_id: cuentaId! } } }),
+      ),
+  });
+}
+
+/** Envíos de la lista del mes con su valor; en una confirmada, lo congelado. */
+export function useEnviosFacturables(
+  cuentaId: string | undefined,
+  periodo: string | undefined,
+  filtros: FiltrosEnviosFacturables = {},
+) {
+  return useQuery({
+    queryKey: claves.enviosFacturables(cuentaId ?? "", periodo ?? "", filtros),
+    enabled: cuentaId !== undefined && periodo !== undefined,
+    placeholderData: keepPreviousData,
+    ...SIN_RECARGA_AUTOMATICA,
+    queryFn: async () =>
+      datos(
+        await api.GET("/api/v1/facturables/{cuenta_id}/{periodo}/envios", {
+          params: {
+            path: { cuenta_id: cuentaId!, periodo: periodo! },
+            query: { ...filtros, limite: LIMITE_PAGINA },
+          },
+        }),
+      ),
+  });
+}
+
+/** Un cambio de tarifa mueve precios: paneles y por resolver, facturables y el detalle de cualquier envío. */
+function useEscrituraTarifas<V, T>(pedir: (valores: V) => Promise<{ data?: T; error?: unknown; response: Response }>) {
+  const cliente = useQueryClient();
+  return useEscritura(pedir, () =>
+    Promise.all(
+      [claves.tarifasCuenta.todo, ["facturables"], ["envio"]].map((queryKey) =>
+        cliente.invalidateQueries({ queryKey }),
+      ),
+    ),
+  );
+}
+
+export function useCrearTarifaCuenta(destino: DestinoTarifa) {
+  return useEscrituraTarifas(({ clave, ...tarifa }: Esquemas["TarifaCuentaIn"] & ConClave) =>
+    destino === "GENERAL"
+      ? api.POST("/api/v1/tarifas/general", { params: { header: cabecera(clave) }, body: tarifa })
+      : api.POST("/api/v1/cuentas/{cuenta_id}/tarifas", {
+          params: { path: { cuenta_id: destino.cuentaId }, header: cabecera(clave) },
+          body: tarifa,
+        }),
+  );
+}
+
+/** Solo una programada; `revision_vista` es la `revision_actual` que se cargó en el formulario. */
+export function useEditarTarifaCuenta(id: string) {
+  return useEscrituraTarifas(({ clave, ...tarifa }: Esquemas["TarifaEdicionIn"] & ConClave) =>
+    api.PATCH("/api/v1/tarifas/{tarifa_id}", {
+      params: { path: { tarifa_id: id }, header: cabecera(clave) },
+      body: tarifa,
+    }),
+  );
+}
+
+export function useEfectoCorreccion(id: string) {
+  return useMutation({
+    networkMode: "always",
+    mutationFn: async (valores: Esquemas["EfectoCorreccionIn"]) =>
+      datos(
+        await api.POST("/api/v1/tarifas/{tarifa_id}/correccion/efecto", {
+          params: { path: { tarifa_id: id } },
+          body: valores,
+        }),
+      ),
+  });
+}
+
+export function useCorregirTarifaCuenta(id: string) {
+  return useEscrituraTarifas(({ clave, ...correccion }: Esquemas["CorreccionTarifaIn"] & ConClave) =>
+    api.POST("/api/v1/tarifas/{tarifa_id}/correccion", {
+      params: { path: { tarifa_id: id }, header: cabecera(clave) },
+      body: correccion,
+    }),
+  );
+}
+
+export function useEfectoAsignacion() {
+  return useMutation({
+    networkMode: "always",
+    mutationFn: async (valores: Esquemas["EfectoAsignacionIn"]) =>
+      datos(await api.POST("/api/v1/tarifas/asignacion/efecto", { body: valores })),
+  });
+}
+
+export function useAsignarTarifa() {
+  return useEscrituraTarifas(({ clave, ...asignacion }: Esquemas["AsignacionTarifaIn"] & ConClave) =>
+    api.POST("/api/v1/tarifas/asignacion", { params: { header: cabecera(clave) }, body: asignacion }),
+  );
+}
+
+/** El peso es del envío completo; refresca ese envío, por resolver y facturables. */
+export function useCorregirPeso() {
+  const cliente = useQueryClient();
+  return useMutation({
+    networkMode: "always",
+    mutationFn: async ({ clave, ...peso }: Esquemas["PesoIn"] & ConClave) =>
+      datos(await api.POST("/api/v1/bodega/pesos", { params: { header: cabecera(clave) }, body: peso })),
+    onSettled: (_respuesta, _error, { envio_id }) =>
+      Promise.all(
+        [claves.envio(envio_id), claves.tarifasCuenta.porResolverTodo, ["facturables"]].map((queryKey) =>
+          cliente.invalidateQueries({ queryKey }),
+        ),
+      ),
+  });
 }
