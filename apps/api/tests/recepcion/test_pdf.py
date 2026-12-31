@@ -66,8 +66,8 @@ def _desescapar(cadena: bytes) -> bytes:
 
     def reemplazar(m: re.Match[bytes]) -> bytes:
         s = m.group(1)
-        if s[:1].isdigit():
-            return bytes([int(s, 8)])
+        if s[:1] in b"01234567":
+            return bytes([int(s, 8) & 0xFF])  # la norma PDF ignora lo que pase de un byte
         return simples.get(s, s)
 
     return re.sub(rb"\\([0-7]{1,3}|.)", reemplazar, cadena, flags=re.S)
@@ -103,6 +103,15 @@ def _texto_pdf(datos: bytes) -> list[str]:
 
 def _contiene(textos: list[str], buscado: str) -> bool:
     return any(buscado in t for t in textos)
+
+
+@pytest.mark.parametrize(
+    ("cadena", "esperado"),
+    [(rb"\101", b"A"), (rb"\9", b"9"), (rb"\18", b"\x018"), (rb"\777", b"\xff"), (rb"\(\n", b"(\n")],
+)
+def test_desescapar_acepta_cualquier_escape(cadena: bytes, esperado: bytes) -> None:
+    """En los bytes comprimidos puede salir cualquier escape: uno raro no debe tumbar la lectura."""
+    assert _desescapar(cadena) == esperado
 
 
 # --- contenido y huella ------------------------------------------------------------------------------------
