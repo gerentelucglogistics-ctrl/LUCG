@@ -79,7 +79,7 @@ jobs:
       # WebKit para dev-driver-webkit (D-19 de 3.2: compuerta sin red en Chromium y WebKit).
       - run: pnpm exec playwright install --with-deps chromium webkit
       # Antes de Playwright: cruce.spec genera sus Excel con scripts/practica/libros_imile.py; el contrato también lo usa.
-      - uses: astral-sh/setup-uv@v10.4.0
+      - uses: astral-sh/setup-uv@v10.4.2
         if: ${{ !cancelled() && steps.humo.outcome == 'success' }}
         with: { python-version: "3.12" }
       - name: Playwright (dev)
