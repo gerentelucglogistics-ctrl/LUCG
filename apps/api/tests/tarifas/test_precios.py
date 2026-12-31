@@ -327,6 +327,7 @@ def test_un_devuelto_en_una_lista_no_cambia_mientras_siga_devuelto(
             aceptado=dia(-4),
             provisional=False,
             zona_cambio=False,
+            deja_devuelto=False,
             actor_id=None,
         )
 

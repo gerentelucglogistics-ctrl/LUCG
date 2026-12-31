@@ -152,6 +152,7 @@ from app.modules.envios.estados import (
     EstadoRecaudo,
     TipoCustodia,
     TipoEvento,
+    devuelto_completo,
 )
 from app.modules.envios.horas import hora_efectiva
 from app.modules.envios.intentos import (
@@ -179,6 +180,10 @@ ANOTACIONES_SERVIDOR: Final[Mapping[str, frozenset[Any]]] = {
     "hora_dispositivo_descartada": frozenset({"FUTURA", "ANTERIOR_A_ASIGNACION"}),
     "dispositivo_revocado": frozenset({True}),
 }
+
+
+def _devuelto(p: ProyeccionEnvio) -> bool:
+    return devuelto_completo([b.estado for b in p.bultos])
 
 
 def _validar_anotaciones(anotaciones: Mapping[str, Any]) -> None:
@@ -341,6 +346,7 @@ def _registrar(
             aceptado=aceptado and min(aceptado, hora.astimezone(BOGOTA).date()),
             provisional=terminal,
             zona_cambio=nueva.zona_id != envio.proyeccion.zona_id,
+            deja_devuelto=_devuelto(envio.proyeccion) and not _devuelto(nueva),
             actor_id=ev.actor_id,
         )
         if motivo is not None:  # la auditoría va después del INSERT del evento

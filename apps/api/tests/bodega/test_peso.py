@@ -305,7 +305,7 @@ def test_en_una_lista_confirmada_cambia_el_peso_y_no_el_precio(
 
 
 @pytest.mark.usefixtures("tarifa")
-def test_repetir_el_peso_pone_al_dia_un_precio_que_estuvo_congelado(
+def test_deshacer_la_devolucion_aplica_el_peso_corregido_mientras_estuvo_congelado(
     api: TestClient,
     cabeceras: Cabeceras,
     sesion_lucg: Session,
@@ -320,13 +320,14 @@ def test_repetir_el_peso_pone_al_dia_un_precio_que_estuvo_congelado(
     d = _bien(_corregir(api, cabeceras("coordinador"), envio, "7"))
     assert d["precio"] == {"anterior": BASE, "nuevo": BASE, "en_lista_confirmada": True}
     corregir_envio(s, actores, envio, estado_destino="RECIBIDO_BODEGA")
-    pesos = _pesos(s, envio)
+    antes = _foto(s, envio)
+    assert antes["precio"]["total"] == BASE + 1000
+    assert historial_de(s, envio)[-1]["causa"] == "PESO"
 
     d = _bien(_corregir(api, cabeceras("coordinador"), envio, "7"))
 
-    assert d["precio"] == {"anterior": BASE, "nuevo": BASE + 1000, "en_lista_confirmada": False}
-    assert historial_de(s, envio)[-1]["causa"] == "PESO"
-    assert _pesos(s, envio) == pesos
+    assert d["precio"] == {"anterior": BASE + 1000, "nuevo": BASE + 1000, "en_lista_confirmada": False}
+    assert _foto(s, envio) == antes
 
 
 @pytest.mark.usefixtures("tarifa")

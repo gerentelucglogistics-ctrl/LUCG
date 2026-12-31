@@ -47,8 +47,7 @@
   no nombra el siniestro.
 - **Contrato con `evento_facturable` distinto de ENTREGADO:** si el envío se devuelve completo después de ese hecho, la lista cobra el total,
   mientras el detalle y el efecto de una corrección cuentan la devolución. El valor por defecto y la semilla usan ENTREGADO.
-- **Envío que se descongela:** si el peso se corrigió con el precio congelado, la CORRECCION que lo descongela no recalcula. Repetir el peso sí
-  lo pone al día.
+- **Envío que se descongela:** resuelto en el plan 24. La CORRECCION que deshace la devolución recalcula el precio.
 - **Efecto de una corrección:** la huella cubre todos los envíos de la tarifa; uno nuevo al que no afecta también da 409.
 - **Plan 20:** una entrada DESTINO o CORRECCION del historial puede cambiar solo la devolución, y el UI-SPEC no tiene texto para eso.
 - **Limpieza no aplicada:** pasar la escritura del peso de `bodega/peso.py` a `envios/servicio.py`, para que `app.envios` y `app.pesos_envio`
@@ -168,3 +167,26 @@
   diez archivos; la consulta a `/envios/resolver` y la sesión de otro usuario, en varios; y `testMatch` repite la misma lista en
   `local` y `dev`.
 - **Sin aplicar, por tiempo de corrida:** `tarifas.spec` siembra dos veces un mes en curso (plan 23, prueba 2 y E7).
+
+## Vistos en la revisión final (plan 24)
+
+De `/simplify` sobre toda la fase. No son defectos: son cambios de estructura que piden su propia prueba y, varios, volver a medir.
+
+- **Antes de la 5.2, «qué se cobra de este envío» está escrito en cuatro sitios:** `correccion.py`, `consulta.py`, `facturables.py` y
+  `asignacion.py`. Es la causa común de las decisiones de cobro pendientes de las olas 5 y 6. Propuesta: una función pura en `calculo.py`.
+- **Antes de la 5.2, el permiso para ver el precio lo pone cada ruta:** `precio_de_envio` no mira permisos y la RLS no protege a bodega. Una
+  ruta nueva que lo olvide muestra precios. Propuesta: que la función reciba los permisos.
+- **Antes de agregar columnas al precio, hay dos escritores de `precios_envio` y su historial:** `precios._GUARDAR` y `lotes._ESCRIBIR`.
+- **Dos caminos para dar el precio:** `precios.aceptar` y `tarifa_del_dia` solo los usa `completar.py`; `al_registrar` hace lo mismo con otra
+  consulta. No se unieron al cierre porque es el camino de cada evento.
+- **Con un segundo servicio (5.3 o 5.4):** `_HAY_GENERAL` y `_USAN_LA_GENERAL` (`consulta.py`) y `_ANTERIOR` (`vigencia.py`) no filtran por
+  servicio; el cálculo sí. Propuesta: un fragmento SQL común para «la tarifa que rige ese día».
+- **El worker recorre `envios`, `precios_envio` y `eventos` cada 10 minutos** aunque no haya nada pendiente: 15 ms con 22.000 eventos en
+  local, y crece con la historia. Propuesta: índice parcial de los precios abiertos y buscar los envíos sin fila una vez al día.
+- **Día de llegada** calculado en Python (`envios/servicio.py`) y en SQL (`completar.py`): cambiar la regla exige tocar los dos.
+- **Versión de la lista de facturables:** siete `isinstance` en la ruta y el Excel. Con una versión 3 conviene convertir la 1 al leerla.
+- **`_LISTAS` abre dos veces el contenido** de cada mes confirmado, y las escrituras de tarifas toman dos veces el mismo candado.
+- **La consola usa `servicio` como señal de personal de LUCG** para mostrar el peso (`Envio.tsx`): cambiarlo con la 5.2.
+- **Limpieza menor:** `columnasValores` repite los textos de `CAMPO_TARIFA`; `Fila.devolucion` (`lotes.py`) sobra; tres hooks de
+  `consultas.ts` aceptan `undefined` sin necesitarlo; `DialogoAsignarTarifa` tiene una rama inalcanzable sin fecha; el aviso con
+  «Reintentar» se copió en dos pantallas más.

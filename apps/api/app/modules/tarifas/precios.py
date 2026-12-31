@@ -42,9 +42,16 @@ _INTENTAR = text("select pg_try_advisory_xact_lock(hashtextextended(:k, 0))").bi
 _CUENTA = text("select 1 from app.cuentas where id = :c for key share")
 #: Estados terminales que cuentan como aceptación si no hubo llegada (D-21). En ANULADO no se aceptó nada.
 FINALES_ACEPTADOS: Final = TERMINALES - {EstadoOperativo.ANULADO}
+#: `envios.estados.devuelto_completo` en SQL, sobre `app.envios e`. El estado agregado no sirve: con otro
+#: bulto siniestrado es SINIESTRADO.
+_DEVUELTO_COMPLETO: Final = (
+    "(select bool_or(b.estado = 'DEVUELTO_REMITENTE') and not bool_or(b.estado = 'ENTREGADO')"  # noqa: S608
+    f" and bool_and(b.estado in ({', '.join(f"'{e.value}'" for e in sorted(TERMINALES))}))"
+    " from app.bultos b where b.envio_id = e.id)"
+)
 #: Condición SQL sobre un renglón de lista `l` y su envío `app.envios e`: congela el precio (ADR-040 §7). La
 #: base protege la fila `cobrado`; la del devuelto sin valor, solo esta condición.
-RENGLON_CONGELA: Final = "(l.cobrado or (l.clase = 'DEVUELTO' and e.estado_operativo = 'DEVUELTO_REMITENTE'))"
+RENGLON_CONGELA: Final = f"(l.cobrado or (l.clase = 'DEVUELTO' and {_DEVUELTO_COMPLETO}))"
 #: Condición SQL sobre `app.envios e`: el precio ya salió en una lista confirmada y no cambia.
 CONGELADO: Final = (
     "exists (select 1 from app.lista_facturable_envios l"  # noqa: S608 (constantes)
@@ -246,7 +253,11 @@ def tarifa_de(filas: Sequence[Mapping[Any, Any]]) -> TarifaLeida | None:
             f["municipio_codigo"],
             f["zona_id"],
             Valores(
-                f["base"], f["kilos_incluidos"], f["kilo_adicional"], f["bulto_adicional"], f["devolucion"]
+                base=f["base"],
+                kilos_incluidos=f["kilos_incluidos"],
+                kilo_adicional=f["kilo_adicional"],
+                bulto_adicional=f["bulto_adicional"],
+                devolucion=f["devolucion"],
             ),
         )
         for f in filas
@@ -424,6 +435,7 @@ def al_registrar(
     aceptado: date | None,
     provisional: bool,
     zona_cambio: bool,
+    deja_devuelto: bool,
     actor_id: uuid.UUID | None,
 ) -> None:
     """Lo que un evento hace con el precio, con el envío bloqueado y su proyección ya escrita.
@@ -434,13 +446,15 @@ def al_registrar(
       `abierto`: al bloquear el envío, su precio esperaba una fecha (PRECIO_AL_LLEGAR o provisional). Es un
       prefiltro leído antes del candado; lo que decide se vuelve a leer después.
     - Con `zona_cambio`, el mismo precio con el destino de la zona nueva.
+    - Con `deja_devuelto` (una corrección deshizo la devolución completa) pudo dejar de estar congelado:
+      se pone al día con el peso y la revisión de su tarifa que no se le aplicaron mientras lo estuvo.
 
     Cualquier otro evento no consulta ni bloquea nada. Un envío sin fila lo completa el worker.
     """
     if creado:
         if nacer(s, envio_id, cuenta_id) and aceptado is None:
             return
-    elif not zona_cambio and not (abierto and aceptado is not None):
+    elif not zona_cambio and not deja_devuelto and not (abierto and aceptado is not None):
         return
     compartir(s)
     leido = _leer_con_tarifa(s, envio_id, aceptado)
@@ -452,3 +466,6 @@ def al_registrar(
         _dar(s, f, decision, tarifa, actor_id=actor_id)
     elif zona_cambio:
         _recalcular(s, f, causa="DESTINO", actor_id=actor_id)
+    elif deja_devuelto:
+        causa: Causa = "CORRECCION" if f.peso == f.peso_del_precio else "PESO"
+        _recalcular(s, f, causa=causa, actor_id=actor_id)

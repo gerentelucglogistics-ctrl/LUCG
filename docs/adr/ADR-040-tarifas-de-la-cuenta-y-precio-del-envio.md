@@ -106,7 +106,9 @@ estados.
   `PESO`, `DESTINO`, `CORRECCION`, `ASIGNACION` o `LLEGADA`. El peso tiene su historial en `app.pesos_envio`.
 - Precio y peso **no son eventos**: los eventos los ven bodega y las cuentas. El rastro va en esas tablas y en auditoría.
 - **Congelado:** el precio de un envío cobrado en una lista confirmada no cambia, ni el de un devuelto que ya salió en una
-  lista y sigue `DEVUELTO_REMITENTE`. La base rechaza cambiar el primero y borrar cualquiera; el segundo lo cuida la API.
+  lista y sigue devuelto por completo (todos los bultos terminados, alguno devuelto y ninguno entregado). Si una
+  corrección deshace esa devolución, el precio se pone al día con el peso y la revisión actual de su tarifa, con su
+  entrada en el historial. La base rechaza cambiar el primero y borrar cualquiera; el segundo lo cuida la API.
 
 ### §8. Candados (D-09)
 Todo el que escribe o decide con precios usa el candado de transacción `tarifas_cuenta`, propio y distinto del de las

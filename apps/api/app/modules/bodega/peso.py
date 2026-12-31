@@ -81,7 +81,7 @@ def _corregir(s: Session, actor: uuid.UUID, envio_id: uuid.UUID, peso: Decimal) 
             despues={"peso_kg": peso},
             motivo=None,
         )
-    # También con el mismo peso: el precio pudo quedar atrás si se corrigió mientras estaba congelado.
+    # También con el mismo peso: pone al día un precio que hubiera quedado atrás.
     recalculo = precios.recalcular(s, envio_id, causa="PESO", actor_id=actor)
     precio = None
     if recalculo is not None:

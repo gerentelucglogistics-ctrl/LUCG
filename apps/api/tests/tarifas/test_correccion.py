@@ -310,6 +310,49 @@ def test_los_congelados_no_cambian_y_se_cuentan(caso: Caso) -> None:
     assert caso.revision()["envios_cambiados"] == 2
 
 
+def test_un_devuelto_con_otro_bulto_siniestrado_tambien_se_congela(caso: Caso) -> None:
+    """Su estado agregado es SINIESTRADO, pero la lista ya lo informó como devuelto y no lo vuelve a tomar."""
+    caso.con_tarifa(devolucion=2000)
+    envio = crear_envio(caso.s, caso.actores, caso.cuenta, bultos=2).envio_id
+    _terminar(caso, envio, "DEVUELTO_REMITENTE", "SINIESTRADO")
+    en_lista(caso.s, envio, caso.cuenta, "DEVUELTO")
+    antes = precio_guardado(caso.s, envio)
+
+    efecto = caso.corregir(_valores(3000, devolucion=200))
+
+    assert _cifras(efecto) == (0, 0, 0, 1)
+    assert precio_guardado(caso.s, envio) == antes
+
+
+@pytest.mark.parametrize("destino", ["ENTREGADO", "RECIBIDO_BODEGA"])
+def test_deshacer_una_devolucion_ya_listada_pone_el_precio_al_dia(caso: Caso, destino: str) -> None:
+    """La tarifa se corrigió mientras el envío estaba congelado: sin esto se cobraría con el valor errado."""
+    [envio] = caso.con_tarifa(80_000).envios(1)
+    corregir_envio(caso.s, caso.actores, envio, estado_destino="DEVUELTO_REMITENTE")
+    en_lista(caso.s, envio, caso.cuenta, "DEVUELTO")
+    caso.corregir(_valores(8000))
+    assert caso.total(envio) == 80_000
+
+    corregir_envio(caso.s, caso.actores, envio, estado_destino=destino)
+
+    assert caso.total(envio) == 8000
+    assert _causas(caso.s, envio) == ["INICIAL", "CORRECCION"]
+
+
+def test_deshacer_una_devolucion_no_toca_un_precio_cobrado_o_al_dia(caso: Caso) -> None:
+    cobrado, al_dia = caso.con_tarifa(80_000).envios(2)
+    for envio in (cobrado, al_dia):
+        corregir_envio(caso.s, caso.actores, envio, estado_destino="DEVUELTO_REMITENTE")
+    en_lista(caso.s, cobrado, caso.cuenta, "FACTURABLE")
+    caso.corregir(_valores(8000))
+    antes = [(precio_guardado(caso.s, e), _causas(caso.s, e)) for e in (cobrado, al_dia)]
+
+    for envio in (cobrado, al_dia):
+        corregir_envio(caso.s, caso.actores, envio, estado_destino="ENTREGADO")
+
+    assert [(precio_guardado(caso.s, e), _causas(caso.s, e)) for e in (cobrado, al_dia)] == antes
+
+
 def test_corregir_una_excepcion_no_toca_los_demas_destinos(caso: Caso) -> None:
     caso.con_tarifa(excepciones=A_TURBO)
     [de_turbo] = caso.envios(1, TURBO)
