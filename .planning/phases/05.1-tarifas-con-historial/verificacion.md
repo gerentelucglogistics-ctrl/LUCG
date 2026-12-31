@@ -181,3 +181,36 @@ en `deferred-items.md`, «Vistos en la revisión final».
 
 Los textos largos se comprueban por su clase CSS, no por su ancho real: jsdom no mide. Los dos descartados se confirmaron en el código: una
 tarifa siempre nace con el precio de todos los destinos y su entrada «Creada», y el diálogo del peso tiene un solo campo, numérico.
+
+## Suite local
+
+2026-12-30, base local recreada con `just db-reset` (34 migraciones, hasta `20261229000000`) y con los usuarios de prueba sembrados.
+Migraciones de la fase frente a `origin/dev`: solo `20261229000000_0034_tarifas.sql`. Se corrió por partes, sobre el código de `3c20b29d`
+(la API arrancó antes de ese commit; después solo se acortaron un comentario y una docstring de `precios.py`).
+
+| Comprobación | Resultado |
+|---|---|
+| API, `pytest --cov` | 10.011 en verde, 3 saltadas, 0 fallos |
+| Cobertura global | 99,42 % (22.756 sentencias, 132 sin cubrir) |
+| Cobertura `envios` | 99 % (2.874, 8 sin cubrir) |
+| Cobertura `tarifas` | 99 % (1.205, 3 sin cubrir) |
+| Cobertura `reportes` | 99 % (1.812, 5 sin cubrir) |
+| Cobertura `conectores/imile` | 99 % (1.466, 4 sin cubrir) |
+| Demás umbrales del `justfile` | todos cumplidos |
+| `pnpm test` | web 2.114, repartidor 580, ui 135; 0 fallos |
+| Lint, tipos y formato (web y API) | 0 |
+| Builds de la web y del repartidor | 0 y 0 |
+| `just test-scripts` | 0 |
+| `pnpm e2e` (`local` y `consola-imile`) | 128 pruebas: 124 en verde en la corrida completa y las otras 4 al repetir sus archivos |
+| `scripts/contrato-api.sh local` | VERDE: 204 operaciones (17 excluidas), 4.500 casos, 0 respuestas 5xx, 259 s, semilla `6283541858` |
+| API otra vez, con la tarifa general que deja el e2e | 10.010 en verde, 3 saltadas, 1 fallo que no es de la tarifa |
+
+- **e2e, los 4 fallos:** no hubo una corrida completa con todo en verde. `cruce`, `devoluciones` y `consola-imile` agotaron esperas con la
+  máquina saturada (carga de 30 a 45 en 12 núcleos) y pasaron con un solo proceso, sin cambiar código. `recepcion` llama al CLI de la API y
+  al entorno le faltaba `SUPABASE_JWKS_URL`; con la variable pasó. La API no dio ningún 5xx.
+- **API con la tarifa general:** se corrió en tres partes, cada una con su copia temporal de la base (ya borradas). El fallo es
+  `liquidacion/test_generacion.py::test_pendientes_sin_repartidores`: exige una base sin repartidores activos y el e2e deja dos. Es anterior a
+  esta fase; queda en `deferred-items.md`.
+- **Duración del contrato:** 259 s con la máquina saturada; en 4.4 fueron 17 s. No sirve para prever la de dev, que se mide en el ciclo 1.
+- `tarifas.spec` corrió también como bodega (D-16), con un usuario de bodega local.
+- Los proyectos de Playwright del repartidor corren en CI, contra `preview` y dev.

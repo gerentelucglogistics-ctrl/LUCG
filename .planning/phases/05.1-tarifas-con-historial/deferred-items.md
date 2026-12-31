@@ -190,3 +190,13 @@ De `/simplify` sobre toda la fase. No son defectos: son cambios de estructura qu
 - **Limpieza menor:** `columnasValores` repite los textos de `CAMPO_TARIFA`; `Fila.devolucion` (`lotes.py`) sobra; tres hooks de
   `consultas.ts` aceptan `undefined` sin necesitarlo; `DialogoAsignarTarifa` tiene una rama inalcanzable sin fecha; el aviso con
   «Reintentar» se copió en dos pantallas más.
+
+De `/code-review`:
+
+- **Contrato que factura antes de la entrega:** confirmado otra vez. El detalle y el efecto de una corrección hablan de la devolución, pero la
+  lista cobra el precio completo. Lo cobrado está bien. Sigue siendo la decisión anotada en la ola 5.
+
+De la suite local:
+
+- **`test_pendientes_sin_repartidores` (liquidación) falla después del e2e:** exige cero repartidores activos en la base. No es de esta fase.
+  Propuesta: desactivarlos dentro de la transacción de la prueba, como hace `apartar_tarifa_general` con la tarifa.
