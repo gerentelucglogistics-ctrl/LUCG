@@ -95,6 +95,20 @@ describe("detalle de la tarifa: encabezado y valores", () => {
     expect(GET).toHaveBeenCalledWith("/api/v1/tarifas/{tarifa_id}", { params: { path: { tarifa_id: "t1" } } });
   });
 
+  it("los cinco valores salen en «Todos los destinos» y en cada excepción", async () => {
+    const valores = { base: 8000, kilos_incluidos: 5, kilo_adicional: 500, bulto_adicional: 2000, devolucion: 4000 };
+    const turbo = { base: 9500, kilos_incluidos: 7, kilo_adicional: 600, bulto_adicional: 2500, devolucion: 4500 };
+    const destino = { municipio_codigo: "05837", municipio: "Turbo", zona_id: null, zona: null };
+    respuesta = () => ({ data: { ...TARIFA, valores, excepciones: [{ ...turbo, ...destino }] } });
+    montar();
+    const filas = within(await screen.findByRole("table", { name: "Valores de la tarifa" })).getAllByRole("row").slice(1);
+    const textos = filas.map((f) => within(f).getAllByRole("cell").map((c) => c.textContent));
+    expect(textos).toEqual([
+      ["Todos los destinos", "$ 8.000", "5 kg", "$ 500", "$ 2.000", "$ 4.000"],
+      ["Turbo", "$ 9.500", "7 kg", "$ 600", "$ 2.500", "$ 4.500"],
+    ]);
+  });
+
   it("la general lo dice en el título y vuelve a «Tarifa general»", async () => {
     respuesta = () => ({ data: { ...TARIFA, cuenta_id: null, cuenta_nombre: null, vigente_hasta: "2027-03-31" } });
     montar();
@@ -178,6 +192,16 @@ describe("detalle de la tarifa: cambios", () => {
     expect(primera).toHaveTextContent("Vigente desde: de 1 feb 2027 → a 5 feb 2027");
     expect(primera).toHaveTextContent("Apartadó: excepción nueva");
     expect(primera).toHaveTextContent("Turbo · Centro: sin excepción");
+  });
+});
+
+describe("detalle de la tarifa: motivo largo", () => {
+  it("un motivo de varias líneas sale completo y parte línea", async () => {
+    const motivo = `Primera línea del motivo.\n${"palabralarga".repeat(12)}`;
+    respuesta = () => ({ data: { ...TARIFA, revisiones: [{ ...corregida(2), motivo }, CREADA] } });
+    montar();
+    const texto = await screen.findByText((_, e) => e?.tagName === "SPAN" && e.textContent === `Motivo: ${motivo}`);
+    expect(texto).toHaveClass("whitespace-pre-line", "wrap-anywhere");
   });
 });
 

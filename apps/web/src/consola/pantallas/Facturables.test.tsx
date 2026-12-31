@@ -888,6 +888,52 @@ describe("facturables con valores (5.1)", () => {
   });
 });
 
+describe("carga y textos largos (5.1)", () => {
+  const pendiente = (ruta: string) => {
+    const base = GET.getMockImplementation()!;
+    GET.mockImplementation(async (r: string, o: unknown) => (r === ruta ? new Promise(() => {}) : base(r, o)));
+  };
+
+  it("mientras carga el mes sale el esqueleto y ningún monto", async () => {
+    pendiente(LISTA);
+    abrir();
+    await waitFor(() => expect(llamadas(LISTA)).toHaveLength(1));
+    expect(await screen.findByText("Cargando…")).toBeInTheDocument();
+    expect(screen.queryByText(/\$/)).not.toBeInTheDocument();
+  });
+
+  it("mientras carga «Envíos» sale su esqueleto, sin filas ni conteo", async () => {
+    pendiente(ENVIOS);
+    await cargada();
+    const seccion = (await screen.findByRole("heading", { level: 2, name: "Envíos" })).parentElement!;
+    expect(within(seccion).getByText("Cargando…")).toBeInTheDocument();
+    expect(within(seccion).queryByText(/\$/)).not.toBeInTheDocument();
+  });
+
+  it("una referencia y un municipio largos parten línea en todas las tablas del mes", async () => {
+    const referencia = "R".repeat(80);
+    const municipio = "San Juan de ".repeat(8).trim();
+    envios = [envio({ referencia, municipio })];
+    actual = lista(
+      { por_municipio: [{ municipio, envios: 1, bultos_entregados: 2, valor_entregas: 11500 }] },
+      { por_revisar: 1 },
+    );
+    const base = GET.getMockImplementation()!;
+    GET.mockImplementation(async (ruta: string, o: unknown) =>
+      ruta === POR_REVISAR ? ok({ total: 1, posicion: 0, limite: 50, items: [revision({ referencia })] }) : base(ruta, o),
+    );
+    await cargada();
+    for (const [tabla, textosLargos] of [
+      ["Envíos", [referencia, municipio]],
+      ["Por municipio", [municipio]],
+      ["Por revisar", [referencia]],
+    ] as const) {
+      const pintada = await screen.findByRole("table", { name: tabla });
+      for (const texto of textosLargos) expect(within(pintada).getByText(texto)).toHaveClass("wrap-anywhere");
+    }
+  });
+});
+
 describe("«Envíos» con su valor (5.1)", () => {
   const AVISO_LARGO = { envio_id: "e2", guia_lucg: "LUCG-000102", referencia: null, concepto: "DEVOLUCION", peso_kg: null };
 

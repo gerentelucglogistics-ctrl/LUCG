@@ -92,6 +92,13 @@ describe("pestaña «Tarifas»: valores vigentes e historial", () => {
     expect(screen.getByText("Un destino con excepción usa solo los valores de su fila.")).toBeInTheDocument();
   });
 
+  it("un destino con nombre largo parte línea dentro de su celda", async () => {
+    const municipio = "San Pedro de ".repeat(8).trim();
+    panel = () => ({ data: { ...PANEL, vigente: { ...VIGENTE, excepciones: [{ ...TURBO, municipio }] } } });
+    montar();
+    expect(within(await tabla("Valores de la tarifa")).getByText(municipio)).toHaveClass("wrap-anywhere");
+  });
+
   it("sin excepciones la tabla tiene una fila y no explica cómo se aplican", async () => {
     panel = () => ({ data: { ...PANEL, vigente: { ...VIGENTE, excepciones: [] } } });
     montar();

@@ -345,9 +345,10 @@ test.describe("en un teléfono", () => {
     await guardar.tap();
     await expect(texto(page, `Tarifa guardada. Rige desde el ${fecha(hoyBogota())}.`)).toBeVisible(LENTO);
 
+    // En el teléfono la tabla de valores son tarjetas, también en el detalle.
+    await expect(page.getByRole("list", { name: "Valores de la tarifa" })).toContainText(municipios[8]!);
     await sinDesplazamientoEnAnchos(page, "detalle de la tarifa");
     await page.goto(`/consola/cuentas/${cuenta.id}?pestana=tarifas`);
-    // En el teléfono la tabla de valores son tarjetas.
     await expect(page.getByRole("list", { name: "Valores de la tarifa" })).toContainText(municipios[8]!);
     await sinDesplazamientoEnAnchos(page, "pestaña «Tarifas»");
   });

@@ -345,15 +345,22 @@ export function BotonImprimir({
   );
 }
 
+/** Referencias y municipios largos pasan a otra línea dentro de su celda. */
+export function TextoLargo({ texto }: { texto: string }) {
+  return <span className="inline-block min-w-24 wrap-anywhere">{texto}</span>;
+}
+
 /** Filtro de una lista que vive en la URL: `TODOS` lo quita y cambiarlo vuelve a la primera página. */
 export function FiltroUrl({
   etiqueta,
   clave,
   valor,
   opciones,
+  clavePagina = "posicion",
 }: {
   etiqueta: string;
   clave: string;
+  clavePagina?: string;
   valor: string | undefined;
   opciones: { valor: string; texto: string }[];
 }) {
@@ -363,7 +370,7 @@ export function FiltroUrl({
       <Selector
         etiqueta={etiqueta}
         valor={valor ?? TODOS}
-        alCambiar={(v) => poner({ [clave]: v === TODOS ? null : v, posicion: null })}
+        alCambiar={(v) => poner({ [clave]: v === TODOS ? null : v, [clavePagina]: null })}
         opciones={opciones}
       />
     </div>

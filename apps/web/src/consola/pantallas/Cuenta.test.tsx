@@ -69,6 +69,13 @@ describe("Ficha de cuenta", () => {
     expect(screen.getByLabelText("Correo de contacto")).toHaveValue("ana@imile.test");
   });
 
+  it("un nombre largo parte línea en el título", async () => {
+    const nombre = "Comercializadora ".repeat(8).trim();
+    responder({ data: { ...ALIADA, nombre } });
+    renderFicha();
+    expect(await screen.findByRole("heading", { level: 1, name: nombre })).toHaveClass("wrap-anywhere");
+  });
+
   it("el PATCH lleva solo lo que cambió", async () => {
     PATCH.mockResolvedValue({ data: ALIADA });
     renderFicha();

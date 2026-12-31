@@ -12,7 +12,7 @@ import {
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { useIntencion } from "../lib/clave";
-import { AvisoCerrado, ErrorCuentas, EstadoConsulta, LineaSinConexion, ListaPaginada, SinPermiso } from "../lib/componentes";
+import { AvisoCerrado, ErrorCuentas, EstadoConsulta, LineaSinConexion, ListaPaginada, SinPermiso, TextoLargo } from "../lib/componentes";
 import {
   pedirFacturablesXlsx,
   useConfirmarFacturables,
@@ -61,7 +61,7 @@ const AVISO_DE: Partial<Record<CodigoVerificacion, string>> = {
 
 const C = T.columnas;
 const columnasMunicipio: ColumnaTabla<Municipio>[] = [
-  { clave: "municipio", titulo: C.municipio, celda: (f) => T.municipio(f.municipio) },
+  { clave: "municipio", titulo: C.municipio, celda: (f) => <TextoLargo texto={T.municipio(f.municipio)} /> },
   { clave: "envios", titulo: C.envios, numerica: true, celda: (f) => String(f.envios) },
   { clave: "bultos", titulo: C.bultosEntregados, numerica: true, celda: (f) => String(f.bultos_entregados) },
 ];
@@ -104,7 +104,7 @@ function PorRevisar({ cuentaId, periodo, total }: { cuentaId: string; periodo: s
         queCargar={T.queCargar}
         columnas={[
           guia,
-          { clave: "referencia", titulo: C.referencia, celda: (f) => f.referencia ?? "—" },
+          { clave: "referencia", titulo: C.referencia, celda: (f) => <TextoLargo texto={f.referencia ?? "—"} /> },
           { clave: "hecho", titulo: C.hechoEn, celda: (f) => hora(f.hecho_en) },
           corregido,
           motivo,

@@ -1227,6 +1227,14 @@ describe("Precio y peso en el envío (5.1)", () => {
     expect(screen.queryByRole("heading", { name: "Precio" })).not.toBeInTheDocument();
   });
 
+  it("mientras el envío carga no sale la tarjeta «Precio» ni un monto", async () => {
+    responder(null, new Promise(() => {}));
+    renderConConsulta(ui, { ruta: "/consola/envios/e1" });
+    expect(await screen.findByText("Cargando…")).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Precio" })).not.toBeInTheDocument();
+    expect(screen.queryByText(/\$/)).not.toBeInTheDocument();
+  });
+
   it("si el envío no carga, el error es el de la página y no sale un precio", async () => {
     responder(null, { error: { title: "ERROR" }, response: { status: 500 } });
     renderConConsulta(ui, { ruta: "/consola/envios/e1" });
