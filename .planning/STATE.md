@@ -5,10 +5,10 @@ current_phase: "5.1"
 current_phase_name: Tarifas con historial
 current_plan: 24
 status: executing
-stopped_at: "Fase 5.1: olas 1 a 14 de 16 completas (planes 01 a 23 y 26); siguiente: /gsd:execute-phase 5.1 --wave 15 (plan 24)"
+stopped_at: "Fase 5.1, ola 15 (plan 24): tareas 1 y 2 hechas; la 3 (ciclo 1 en dev) bloqueada porque Railway está caído. Con Railway arriba: /gsd:execute-phase 5.1 --wave 15"
 last_updated: "2026-12-30T21:09:57.000Z"
 last_activity: 2026-12-30
-last_activity_desc: "Fase 5.1: ola 14 completa, 24 de 26 planes"
+last_activity_desc: "Fase 5.1: plan 24 a medias, bloqueado por Railway; 24 de 26 planes"
 state_head: 6f35f04623d3b2f92903a9de89f6e7944f971b77
 progress:
   total_phases: 40
@@ -756,15 +756,15 @@ Plan: 24 of 26 completos (01 a 23 y 26); sigue el 24, solo en la ola 15
 **Current Plan:** 24
 **Total Plans in Phase:** 26
 **Status:** Executing Phase 5.1
-**Last Activity:** 2026-12-30 — Fase 5.1, ola 14 completa
-**Last Activity Description:** Fase 5.1: ola 14 completa, 24 de 26 planes
+**Last Activity:** 2026-12-30 — Fase 5.1, plan 24, tareas 1 y 2
+**Last Activity Description:** Fase 5.1: plan 24 a medias, bloqueado por Railway; 24 de 26 planes
 
 Progress: [███████░░░] 70% (28 de 40 fases completas)
 
 ## Session Continuity
 
 **Last session:** 2026-12-30T21:09:57.000Z
-**Stopped at:** Fase 5.1: olas 1 a 14 de 16 completas (planes 01 a 23 y 26); siguiente: /gsd:execute-phase 5.1 --wave 15 (plan 24)
+**Stopped at:** Fase 5.1, ola 15 (plan 24): tareas 1 y 2 hechas; la 3 (ciclo 1 en dev) bloqueada porque Railway está caído. Con Railway arriba: /gsd:execute-phase 5.1 --wave 15
 **Resume File:** .planning/phases/05.1-tarifas-con-historial/05.1-24-PLAN.md
 
 ## Performance Metrics
@@ -821,4 +821,6 @@ Progress: [███████░░░] 70% (28 de 40 fases completas)
 
 ### Blockers
 
-None
+- **Railway caído en dev y prod (visto el 2026-12-30):** `api`, `worker` y `respaldo` están Offline y la API responde «Application not found».
+  «Salud diaria» falla desde el 2026-12-28 21:31 UTC. Causa sin confirmar; puede ser la prueba gratuita o la facturación del workspace.
+  Lo revisa el desarrollador en Railway. Frena el ciclo 1 de la 5.1: sin API, el merge migraría dev y el despliegue fallaría.
