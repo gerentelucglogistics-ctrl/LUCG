@@ -83,7 +83,29 @@ class FilaDevuelto(_Cerrado):
     municipio: str
 
 
-class ContenidoFacturables(_Cerrado):
+class _FilasEnOrden(_Cerrado):
+    """El orden canónico de las listas, igual en todas las versiones: entra en la huella."""
+
+    @field_validator("por_municipio", check_fields=False)
+    @classmethod
+    def _ordenar_municipios(cls, filas: list[Any]) -> list[Any]:
+        """Por nombre; sin municipio, al final."""
+        return sorted(filas, key=lambda f: (not f.municipio, f.municipio))
+
+    @field_validator("facturables", "devueltos", check_fields=False)
+    @classmethod
+    def _ordenar_por_hecho(cls, filas: list[Any]) -> list[Any]:
+        return sorted(filas, key=lambda f: (f.hecho_en, f.guia_lucg, f.envio_id))
+
+    @field_validator("por_revisar", check_fields=False)
+    @classmethod
+    def _ordenar_por_revisar(cls, filas: list[FilaPorRevisar]) -> list[FilaPorRevisar]:
+        return sorted(
+            filas, key=lambda f: (f.hecho_en or SIN_FECHA, f.guia_lucg, f.envio_id, f.motivo, f.evento_id)
+        )
+
+
+class ContenidoFacturables(_FilasEnOrden):
     version: Literal[1] = 1
     cuenta: CuentaReporte
     periodo: str
@@ -93,29 +115,6 @@ class ContenidoFacturables(_Cerrado):
     facturables: list[FilaFacturable]
     por_revisar: list[FilaPorRevisar]
     devueltos: list[FilaDevuelto]
-
-    @field_validator("por_municipio")
-    @classmethod
-    def _ordenar_municipios(cls, filas: list[FilaMunicipio]) -> list[FilaMunicipio]:
-        """Por nombre; sin municipio, al final."""
-        return sorted(filas, key=lambda f: (not f.municipio, f.municipio))
-
-    @field_validator("facturables")
-    @classmethod
-    def _ordenar_facturables(cls, filas: list[FilaFacturable]) -> list[FilaFacturable]:
-        return sorted(filas, key=lambda f: (f.hecho_en, f.guia_lucg, f.envio_id))
-
-    @field_validator("por_revisar")
-    @classmethod
-    def _ordenar_por_revisar(cls, filas: list[FilaPorRevisar]) -> list[FilaPorRevisar]:
-        return sorted(
-            filas, key=lambda f: (f.hecho_en or SIN_FECHA, f.guia_lucg, f.envio_id, f.motivo, f.evento_id)
-        )
-
-    @field_validator("devueltos")
-    @classmethod
-    def _ordenar_devueltos(cls, filas: list[FilaDevuelto]) -> list[FilaDevuelto]:
-        return sorted(filas, key=lambda f: (f.hecho_en, f.guia_lucg, f.envio_id))
 
 
 # --- versión 2: con valores (D-15 de 5.1, ADR-040 §11) ---------------------------------------------------
@@ -185,7 +184,7 @@ class DevueltoConValor(FilaDevuelto):
         return "SIN_TARIFA" if self.sin_tarifa else None
 
 
-class ContenidoConValores(_Cerrado):
+class ContenidoConValores(_FilasEnOrden):
     version: Literal[2] = 2
     cuenta: CuentaReporte
     periodo: str
@@ -195,29 +194,6 @@ class ContenidoConValores(_Cerrado):
     facturables: list[FacturableConValor]
     por_revisar: list[FilaPorRevisar]
     devueltos: list[DevueltoConValor]
-
-    @field_validator("por_municipio")
-    @classmethod
-    def _ordenar_municipios(cls, filas: list[MunicipioConValor]) -> list[MunicipioConValor]:
-        """Por nombre; sin municipio, al final."""
-        return sorted(filas, key=lambda f: (not f.municipio, f.municipio))
-
-    @field_validator("facturables")
-    @classmethod
-    def _ordenar_facturables(cls, filas: list[FacturableConValor]) -> list[FacturableConValor]:
-        return sorted(filas, key=lambda f: (f.hecho_en, f.guia_lucg, f.envio_id))
-
-    @field_validator("por_revisar")
-    @classmethod
-    def _ordenar_por_revisar(cls, filas: list[FilaPorRevisar]) -> list[FilaPorRevisar]:
-        return sorted(
-            filas, key=lambda f: (f.hecho_en or SIN_FECHA, f.guia_lucg, f.envio_id, f.motivo, f.evento_id)
-        )
-
-    @field_validator("devueltos")
-    @classmethod
-    def _ordenar_devueltos(cls, filas: list[DevueltoConValor]) -> list[DevueltoConValor]:
-        return sorted(filas, key=lambda f: (f.hecho_en, f.guia_lucg, f.envio_id))
 
 
 ContenidoLista = Annotated[ContenidoFacturables | ContenidoConValores, Field(discriminator="version")]

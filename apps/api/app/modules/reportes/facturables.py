@@ -332,8 +332,9 @@ def _valor_devuelto(precio: Mapping[str, Any], *, con_entrega: bool) -> dict[str
 
 
 def _clasificar(s: Session, cuenta_id: uuid.UUID, *, listado_en: str | None = None) -> _Borrador:
-    """Los candidatos de la cuenta, clasificados. Con `listado_en`, solo los de la lista de ese mes."""
-    listas = s.execute(_LISTAS, {"cuenta": cuenta_id}).mappings().all()
+    """Los candidatos de la cuenta, clasificados. Con `listado_en`, solo los de la lista de ese mes, y
+    de ellos solo sirve `corregidos`: no se leen las listas, que deciden el mes destino y lo ya informado."""
+    listas = [] if listado_en else s.execute(_LISTAS, {"cuenta": cuenta_id}).mappings().all()
     confirmados = {x["periodo"]: x["envios"] for x in listas}
     informados = {(r["envio_id"], r["motivo"], r["evento_id"]) for x in listas for r in x["por_revisar"]}
     candidatos = {

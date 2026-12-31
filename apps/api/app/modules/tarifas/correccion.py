@@ -95,7 +95,11 @@ def _envio(f: RowMapping, cambio: lotes.Cambio) -> _Envio:
     previos = None
     if f["base"] is not None:
         previos = Valores(
-            f["base"], f["kilos_incluidos"], f["kilo_adicional"], f["bulto_adicional"], f["devolucion"]
+            base=f["base"],
+            kilos_incluidos=f["kilos_incluidos"],
+            kilo_adicional=f["kilo_adicional"],
+            bulto_adicional=f["bulto_adicional"],
+            devolucion=f["devolucion"],
         )
     return _Envio(cambio, previos, devuelto_completo(f["estados"]), f["anulado"], f["congelado"])
 

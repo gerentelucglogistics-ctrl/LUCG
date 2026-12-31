@@ -125,7 +125,11 @@ def _destino(datos: ValoresTarifaIn) -> Destino:
         (datos.municipio_codigo, datos.zona_id) if isinstance(datos, ExcepcionTarifaIn) else (None, None)
     )
     valores = Valores(
-        datos.base, datos.kilos_incluidos, datos.kilo_adicional, datos.bulto_adicional, datos.devolucion
+        base=datos.base,
+        kilos_incluidos=datos.kilos_incluidos,
+        kilo_adicional=datos.kilo_adicional,
+        bulto_adicional=datos.bulto_adicional,
+        devolucion=datos.devolucion,
     )
     return Destino(uuid.uuid4(), municipio, zona, valores)
 

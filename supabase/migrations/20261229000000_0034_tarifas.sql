@@ -381,6 +381,9 @@ create index if not exists tarifa_valores_municipio on app.tarifa_valores (munic
 create index if not exists tarifa_valores_zona on app.tarifa_valores (zona_id);
 create index if not exists precios_envio_por_resolver
   on app.precios_envio (cuenta_id, situacion_precio, fecha_aceptacion);
+-- «Precios por resolver» sin filtro de cuenta: la página ya ordenada y solo los pendientes.
+create index if not exists precios_envio_pendientes on app.precios_envio (fecha_aceptacion, envio_id)
+  where situacion_precio = 'SIN_TARIFA' or sin_peso;
 create index if not exists precios_envio_tarifa on app.precios_envio (tarifa_id);
 create index if not exists precios_envio_valores on app.precios_envio (valores_id);
 create index if not exists precios_envio_historial_envio
