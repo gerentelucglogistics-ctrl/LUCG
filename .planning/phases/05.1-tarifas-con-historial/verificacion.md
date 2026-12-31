@@ -214,3 +214,31 @@ Migraciones de la fase frente a `origin/dev`: solo `20261229000000_0034_tarifas.
 - **Duración del contrato:** 259 s con la máquina saturada; en 4.4 fueron 17 s. No sirve para prever la de dev, que se mide en el ciclo 1.
 - `tarifas.spec` corrió también como bodega (D-16), con un usuario de bodega local.
 - Los proyectos de Playwright del repartidor corren en CI, contra `preview` y dev.
+
+## Ciclo 1
+
+`just cierre-fase` el 2026-12-31, de 14:35 a 15:42 de Bogotá.
+
+PR del ciclo 1: #139 (https://github.com/gerentelucglogistics-ctrl/LUCG/pull/139), fusionado por `lucglogisticsbot`; SHA de
+fusión y release `76cbe14b270d3b266e1bf48bbeb1a56d86c33731`.
+
+| Comprobación | Resultado |
+|---|---|
+| Despliegue a dev | https://github.com/gerentelucglogistics-ctrl/LUCG/actions/runs/53031142037, todos los jobs en success |
+| API de dev | versión `76cbe14`, `db: true`, rol `lucg_api` |
+| Migraciones | `20261229000000` en la lista de dev (MCP, solo lectura). No hay `20261229000100`: S-8 quedó síncrono |
+| RLS | activa en las siete tablas nuevas, todas con políticas |
+| `completar_precios` | 4 vueltas terminadas en el worker de dev, la última a las 15:40 de Bogotá |
+| Playwright (dev) | 180 en verde, 1 inestable y 10 saltadas, 10,9 min |
+| `tarifas.spec` | 5 en verde y 2 saltadas: la tarifa general y la de 600 envíos, que solo corren en local |
+| Contrato de API | VERDE: 204 operaciones (17 excluidas), 4.500 casos, 0 respuestas 5xx, 0 respuestas 401, 253 s de 360, semilla `1126931131` |
+
+- Envíos sin fila de precio en dev: 0 (2.915 envíos y 2.915 filas, a las 15:42, después de los e2e).
+- Tarifas generales en dev (`cuenta_id` nulo): 0. Hay 5 tarifas de cuenta.
+- **D-16 como bodega no se probó en dev:** allá no hay usuario de bodega de e2e. Queda para «Comprobaciones en dev» (plan 25).
+- **Railway:** estuvo apagado y se renovó el plan el 2026-12-31. Railway intentó reiniciar `api` y `worker` de dev sin compilar y
+  fallaron. Se compilaron de nuevo con el código de `origin/dev`, sin la 5.1, antes de fusionar.
+- **Primera CI del PR en rojo:** 1 fallo de 10.011, en `inventario/test_pdf.py`. El lector de PDF de las pruebas fallaba con ciertos
+  bytes al azar; es anterior a la fase y no toca la aplicación. Corregido con su prueba en `2b7aae26`.
+- **Prueba inestable:** `driver-sin-red.spec.ts`, caso 2, en WebKit; pasó al repetir. En `deferred-items.md`.
+- La rama de la fase se recreó desde `dev` después de la fusión.

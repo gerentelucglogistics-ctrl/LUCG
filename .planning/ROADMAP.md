@@ -1238,7 +1238,7 @@ Plans:
 - [x] 05.1-23-PLAN.md — (ola 14) prueba de punta a punta y respaldos de la interfaz
 
 **Wave 15** *(blocked on Wave 14 completion)*
-- [ ] 05.1-24-PLAN.md — (ola 15) revisión final, suite desde cero y ciclo 1 en dev
+- [x] 05.1-24-PLAN.md — (ola 15) revisión final, suite desde cero y ciclo 1 en dev
 
 **Wave 16** *(blocked on Wave 15 completion)*
 - [ ] 05.1-25-PLAN.md — (ola 16) comprobaciones en dev, trazabilidad, ciclo 2 y promoción a prod; punto de control condicional

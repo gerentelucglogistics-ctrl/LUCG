@@ -200,3 +200,10 @@ De la suite local:
 
 - **`test_pendientes_sin_repartidores` (liquidación) falla después del e2e:** exige cero repartidores activos en la base. No es de esta fase.
   Propuesta: desactivarlos dentro de la transacción de la prueba, como hace `apartar_tarifa_general` con la tarifa.
+
+## Vistos en el ciclo 1 (plan 24)
+
+- **`e2e/driver-sin-red.spec.ts`, caso 2, en WebKit contra dev:** esperó 45 s el aviso «Todo subido» y pasó al repetir. Causa sin
+  investigar; mirarla si se repite.
+- **`NuevaPqr.test.tsx`, «un 422 cae en su campo»:** falló por el foco en la CI del PR de Dependabot que actualiza librerías de npm
+  (run 53001654509). En el PR #139 pasó. Revisarlo antes de fusionar esa actualización.

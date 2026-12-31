@@ -3,18 +3,18 @@ gsd_state_version: "1.0"
 milestone: v1.0
 current_phase: "5.1"
 current_phase_name: Tarifas con historial
-current_plan: 24
+current_plan: 25
 status: executing
-stopped_at: "Fase 5.1, ola 15 (plan 24): tareas 1 y 2 hechas; la 3 (ciclo 1 en dev) bloqueada porque Railway está caído. Con Railway arriba: /gsd:execute-phase 5.1 --wave 15"
-last_updated: "2026-12-30T21:09:57.000Z"
-last_activity: 2026-12-30
-last_activity_desc: "Fase 5.1: plan 24 a medias, bloqueado por Railway; 24 de 26 planes"
+stopped_at: "Fase 5.1, ola 15 completa: plan 24 cerrado, ciclo 1 en dev (PR #139). Sigue la ola 16: /gsd:execute-phase 5.1 --wave 16"
+last_updated: "2026-12-31T20:50:00.000Z"
+last_activity: 2026-12-31
+last_activity_desc: "Fase 5.1: ciclo 1 en dev; 25 de 26 planes"
 state_head: 6f35f04623d3b2f92903a9de89f6e7944f971b77
 progress:
   total_phases: 40
   completed_phases: 28
   total_plans: 477
-  completed_plans: 475
+  completed_plans: 476
   percent: 70
 milestone_name: milestone
 ---
@@ -26,8 +26,8 @@ milestone_name: milestone
 **Fase 4.4 (Inventario inicial, capacitación y operación en paralelo) completada en dev y promovida el 2026-12-28**
 (ADR-038 y ADR-039): 30 planes en 17 olas, con las migraciones 0032 (cruce) y 0033 (rol de copias); ciclos en los PR #134 y #135;
 promoción en el #136 (merge `eb70e80`). Prod: run 52258765671, en espera de la aprobación de jaras97 (leído el
-2026-12-28). Sigue la 5.1: planeada el 2026-12-28, 26 planes en 16 olas; olas 1 a 14 ejecutadas en local
-(migración 0034, ADR-040, fórmula del precio, medida base de la importación, primera tarifa de una cuenta, precio
+2026-12-28). Sigue la 5.1: planeada el 2026-12-28, 26 planes en 16 olas; olas 1 a 15 ejecutadas y en dev desde el
+2026-12-31 (PR #139) (migración 0034, ADR-040, fórmula del precio, medida base de la importación, primera tarifa de una cuenta, precio
 visible en el envío, precio de los aliados, vigencias, tarifa general, peso declarado,
 corrección de una tarifa, corrección del peso, facturables con valores, precios por resolver, asignación de tarifa, confirmación con valores
 medidas de volumen, con S-8 cerrado como síncrono, precio oculto por rol, contrato de API, carreras de candados, textos y
@@ -750,22 +750,22 @@ See: .planning/PROJECT.md (updated 2026-11-26)
 ## Current Position
 
 Phase: 5.1 (Tarifas con historial) — EXECUTING
-Plan: 24 of 26 completos (01 a 23 y 26); sigue el 24, solo en la ola 15
+Plan: 25 of 26 completos (01 a 24 y 26); sigue el 25, solo en la ola 16
 **Current Phase:** 5.1
 **Current Phase Name:** Tarifas con historial
-**Current Plan:** 24
+**Current Plan:** 25
 **Total Plans in Phase:** 26
 **Status:** Executing Phase 5.1
-**Last Activity:** 2026-12-30 — Fase 5.1, plan 24, tareas 1 y 2
-**Last Activity Description:** Fase 5.1: plan 24 a medias, bloqueado por Railway; 24 de 26 planes
+**Last Activity:** 2026-12-31 — Fase 5.1, plan 24 completo
+**Last Activity Description:** Fase 5.1: ciclo 1 en dev; 25 de 26 planes
 
 Progress: [███████░░░] 70% (28 de 40 fases completas)
 
 ## Session Continuity
 
-**Last session:** 2026-12-30T21:09:57.000Z
-**Stopped at:** Fase 5.1, ola 15 (plan 24): tareas 1 y 2 hechas; la 3 (ciclo 1 en dev) bloqueada porque Railway está caído. Con Railway arriba: /gsd:execute-phase 5.1 --wave 15
-**Resume File:** .planning/phases/05.1-tarifas-con-historial/05.1-24-PLAN.md
+**Last session:** 2026-12-31T20:50:00.000Z
+**Stopped at:** Fase 5.1, ola 15 completa: plan 24 cerrado, ciclo 1 en dev (PR #139). Sigue la ola 16: /gsd:execute-phase 5.1 --wave 16
+**Resume File:** .planning/phases/05.1-tarifas-con-historial/05.1-25-PLAN.md
 
 ## Performance Metrics
 
@@ -821,6 +821,6 @@ Progress: [███████░░░] 70% (28 de 40 fases completas)
 
 ### Blockers
 
-- **Railway caído en dev y prod (visto el 2026-12-30):** `api`, `worker` y `respaldo` están Offline y la API responde «Application not found».
-  «Salud diaria» falla desde el 2026-12-28 21:31 UTC. Causa sin confirmar; puede ser la prueba gratuita o la facturación del workspace.
-  Lo revisa el desarrollador en Railway. Frena el ciclo 1 de la 5.1: sin API, el merge migraría dev y el despliegue fallaría.
+- **Prod caído (visto la tarde del 2026-12-31):** la API responde «Application not found». «Salud diaria» falla desde el 2026-12-28
+  21:31 UTC. El desarrollador renovó el plan de Railway el 2026-12-31 y dev ya funciona, compilado de nuevo. A prod lo levantaría el run
+  52258765671 (4.4), que compila desde cero y espera la aprobación de jaras97. También frena la promoción de la 5.1.
