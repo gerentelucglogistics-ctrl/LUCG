@@ -139,3 +139,45 @@ lockf -k -t 3000 /tmp/lucg-pytest.lock uv run python -m tests.tarifas.medir_volu
 ```
 
 **Limpieza:** la consulta de arriba volvió a dar 0 en las cuatro columnas.
+
+## Revisión final
+
+2026-12-30, diff completo de la fase contra `origin/dev`, con `/code-review` (nivel alto) y `/simplify` (cuatro revisores).
+
+**`/code-review`: tres hallazgos, los tres de lo que se cobra por un devuelto.**
+
+| Hallazgo | Qué se hizo |
+|---|---|
+| Un devuelto ya listado, con otro bulto siniestrado, no quedaba congelado: se le podía asignar una tarifa que nunca se cobraría | Corregido en `3c20b29d`, con su prueba |
+| Al deshacer una devolución ya listada, el envío se cobraba con el peso o la tarifa de antes de corregirlos | Corregido en `3c20b29d`, con su prueba. Estaba aplazado desde la ola 5 |
+| Con un contrato que factura antes de la entrega, el detalle y el efecto de una corrección hablan de la devolución, pero la lista cobra el precio completo | Sin corregir: lo que se cobra está bien, lo que se muestra no. Es la decisión pendiente «Contrato con `evento_facturable` distinto de ENTREGADO» de `deferred-items.md`. Los contratos usan ENTREGADO por defecto |
+
+**`/simplify`:** aplicado en `1d1f46be` y `7993aa18` (índice de «Precios por resolver», un solo orden canónico, valores por nombre, no
+cargar listas que no se usan, `FiltroUrl`). El índice entró en la 0034 porque todavía no se había aplicado fuera de local. Lo demás está
+en `deferred-items.md`, «Vistos en la revisión final».
+
+| R | Pregunta | Respuesta | Archivo |
+|---|---|---|---|
+| R1 | ¿Hay una sola fórmula y ninguna suma en el navegador? | Sí. El total sale de `calcular`; facturables arma sus sumandos con `lineas`, del mismo módulo. En la consola no hay sumas: `FormularioTarifa` solo convierte los kilos escritos a número | `apps/api/app/modules/tarifas/calculo.py` |
+| R2 | ¿`derivacion.py` sigue igual y ningún precio o peso es un evento? | Sí. `git diff` contra `origin/dev` vacío; `tarifas` y `bodega/peso.py` no llaman a `registrar_evento` | `apps/api/app/modules/tarifas/precios.py` |
+| R3 | ¿Alguna corrección o asignación escribe en `app.envios`? | No. `tarifas` no tiene ningún `insert` ni `update` sobre esa tabla. Corregir el **peso** sí escribe `envios.peso_kg`, desde bodega, como pide D-10 | `apps/api/app/modules/tarifas/correccion.py`, `asignacion.py`, `apps/api/app/modules/bodega/peso.py` |
+| R4 | ¿El precio sale en alguna respuesta sin `tarifas.ver`? | No. Una prueba recorre todas las rutas GET y otra las escrituras, por rol. El permiso lo pone cada ruta: el riesgo para rutas nuevas está en `deferred-items.md` | `apps/api/tests/tarifas/test_permisos_precio.py` |
+| R5 | ¿Hay montos reales o secretos en el diff? | No. Cero claves; los montos son de ejemplo y el único correo es de `example.com` | `docs/adr/ADR-040-tarifas-de-la-cuenta-y-precio-del-envio.md` |
+| R6 | ¿«Sin valores.» sale solo en la versión 1? | Sí. En el Excel, solo con el contenido de la versión 1; en la consola, solo si la API dice `con_valores: false` | `apps/api/app/modules/reportes/exportacion_facturables.py`, `apps/web/src/consola/lib/textosFacturables.ts` |
+| R7 | ¿Los 47 casos del UI-SPEC, sus cuatro respaldos y los dos descartados tienen prueba o razón? | Sí, desde esta revisión: cuatro casos no tenían prueba y tres la tenían a medias. Detalle abajo | `apps/web/src/consola/pantallas/`, `e2e/tarifas.spec.ts` |
+| R8 | ¿Se construyó algo aplazado? | No. No hay simulador, aviso de vencimiento, carga desde Excel, portal, origen, recargos ni indemnización. `monto_recaudo` solo se lee para reconstruir el estado del envío. El catálogo tiene un solo servicio | `supabase/migrations/20261229000000_0034_tarifas.sql` |
+
+**R7, casos que se completaron en `7993aa18`:**
+
+| Caso | Prueba |
+|---|---|
+| loading E5 | `Envio.test.tsx`, «mientras el envío carga no sale la tarjeta «Precio» ni un monto» |
+| loading E7 | `Facturables.test.tsx`, «mientras carga el mes sale el esqueleto y ningún monto» y «mientras carga «Envíos» sale su esqueleto, sin filas ni conteo» |
+| long-text E1 | `Cuenta.test.tsx`, «un nombre largo parte línea en el título»; `TarifasCuenta.test.tsx`, «un destino con nombre largo parte línea dentro de su celda» |
+| long-text E7 | `Facturables.test.tsx`, «una referencia y un municipio largos parten línea en todas las tablas del mes». Aquí faltaba también el código en «Por municipio» y «Por revisar» |
+| populated E2 | `DetalleTarifa.test.tsx`, «los cinco valores salen en «Todos los destinos» y en cada excepción» |
+| overflow E2 | `e2e/tarifas.spec.ts`, E3: el detalle también se ve como tarjetas a 412 px |
+| long-text E2 | `DetalleTarifa.test.tsx`, «un motivo de varias líneas sale completo y parte línea» |
+
+Los textos largos se comprueban por su clase CSS, no por su ancho real: jsdom no mide. Los dos descartados se confirmaron en el código: una
+tarifa siempre nace con el precio de todos los destinos y su entrada «Creada», y el diálogo del peso tiene un solo campo, numérico.
