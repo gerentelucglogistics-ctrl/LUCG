@@ -1,5 +1,5 @@
 import type { components } from "@lucg/api-client";
-import { fechaHora, mesTexto } from "./formato";
+import { fechaHora, mesTexto, pesos } from "./formato";
 import { FALLO_DESCARGA, HUELLA_NO_COINCIDE, textoRechazo } from "./textosReportes";
 
 // Textos de los facturables (4.2; UI-SPEC, superficie 6). Solo presentación (regla 5): cifras, verificación, qué bloquea y
@@ -10,6 +10,10 @@ type Esquemas = components["schemas"];
 export type CodigoVerificacion = Esquemas["VerificacionFacturablesOut"]["codigo"];
 export type EstadoLista = Esquemas["ListaFacturablesOut"]["estado"];
 export type HechoFacturado = Esquemas["HechoFacturadoOut"];
+type TotalesConValor = Pick<
+  Esquemas["ListaFacturablesOut"]["totales"],
+  "sin_tarifa" | "devueltos_cobrados" | "total_entregas" | "total_devoluciones"
+>;
 
 const envios = (n: number) => (n === 1 ? "1 envío" : `${n} envíos`);
 const bultos = (n: number) => (n === 1 ? "1 bulto" : `${n} bultos`);
@@ -36,6 +40,14 @@ const VERIFICACION: Record<CodigoVerificacion, { cumplido: string; pendiente: (n
     cumplido: "No hay envíos por revisar",
     pendiente: (n) => `${envios(n)} por revisar no ${n === 1 ? "suma" : "suman"}`,
   },
+  ENVIOS_SIN_TARIFA: {
+    cumplido: "Todos los envíos tienen tarifa",
+    pendiente: (n) => `${envios(n)} sin tarifa ${n === 1 ? "va" : "van"} sin valor`,
+  },
+  ENVIOS_SIN_PESO: {
+    cumplido: "No hay envíos sin peso",
+    pendiente: (n) => `${envios(n)} sin peso ${n === 1 ? "va" : "van"} con el precio base`,
+  },
 };
 
 export function textoVerificacion({
@@ -50,13 +62,18 @@ export function textoVerificacion({
 
 /**
  * Descripción de la pantalla y vacío del mes. Si el contrato factura un hecho que no es la entrega, son neutros; sin la
- * lista todavía (`undefined`) hablan de la entrega.
+ * lista todavía (`undefined`) hablan de la entrega y no dicen nada de valores: eso lo decide `con_valores`, no la fecha.
  */
-export function textosSegunHecho(hecho: Pick<HechoFacturado, "es_entrega" | "nombre"> | undefined) {
+export function textosSegunHecho(
+  hecho: Pick<HechoFacturado, "es_entrega" | "nombre"> | undefined,
+  conValores?: boolean,
+) {
   const neutro = hecho?.es_entrega === false ? hecho : undefined;
   const fecha = neutro ? `del hecho que se factura: ${neutro.nombre}` : "de la entrega";
+  const valores =
+    conValores === undefined ? "" : conValores ? " Valores antes de impuestos; no es una factura." : " Sin valores.";
   return {
-    descripcion: `Envíos que se cobran a una cuenta en un mes, por la fecha real ${fecha}. Sin valores.`,
+    descripcion: `Envíos que se cobran a una cuenta en un mes, por la fecha real ${fecha}.${valores}`,
     vacioInstruccion: neutro
       ? "Aparecen aquí cuando ocurre en ese mes el hecho que se factura. Prueba con otro mes."
       : "Aparecen aquí cuando se registran entregas de ese mes. Prueba con otro mes.",
@@ -71,6 +88,9 @@ export function textoConfirmacion(datos: {
   bultos: number;
   porRevisar: number;
   hecho: Pick<HechoFacturado, "es_entrega">;
+  /** Nulos en una lista sin valores; `total` es nulo si ningún envío tiene valor. */
+  total?: number | null;
+  sinTarifa?: number | null;
 }): string {
   const entregados = datos.hecho.es_entrega
     ? ` y ${bultos(datos.bultos)} ${datos.bultos === 1 ? "entregado" : "entregados"}`
@@ -79,8 +99,14 @@ export function textoConfirmacion(datos: {
     datos.porRevisar > 0
       ? ` ${envios(datos.porRevisar)} por revisar ${datos.porRevisar === 1 ? "queda" : "quedan"} por fuera.`
       : "";
+  const total = datos.total == null ? "" : ` Total: ${pesos(datos.total)}, antes de impuestos.`;
+  const uno = datos.sinTarifa === 1;
+  const sinValor = datos.sinTarifa
+    ? ` ${envios(datos.sinTarifa)} sin tarifa ${uno ? "queda" : "quedan"} sin valor en esta lista ` +
+      `y no se ${uno ? "podrá" : "podrán"} corregir después.`
+    : "";
   return (
-    `${datos.cuenta}: ${envios(datos.envios)}${entregados}. La lista queda fija y no se puede cambiar ni volver a abrir. ` +
+    `${datos.cuenta}: ${envios(datos.envios)}${entregados}.${total}${sinValor} La lista queda fija y no se puede cambiar ni volver a abrir. ` +
     `Lo que llegue después entra en el siguiente mes por confirmar.${fuera}`
   );
 }
@@ -116,7 +142,28 @@ export const TEXTOS_FACTURABLES = {
     periodoAnterior: "De periodo anterior",
     porRevisar: "Por revisar",
     devueltos: "Devueltos",
+    total: "Total",
+    sinTarifa: "Sin tarifa",
+    sinPeso: "Sin peso",
   },
+  /** Las cifras las suma la API; aquí solo se escriben. */
+  detalleTotal: (t: TotalesConValor) =>
+    [
+      "Antes de impuestos",
+      t.sin_tarifa ? `No incluye ${envios(t.sin_tarifa)} sin tarifa` : null,
+      t.devueltos_cobrados
+        ? `Entregas ${pesos(t.total_entregas ?? 0)} · Devoluciones ${pesos(t.total_devoluciones ?? 0)}`
+        : null,
+    ]
+      .filter(Boolean)
+      .join(". "),
+  devueltosCobrados: (n: number) => (n === 0 ? "No se cobran" : n === 1 ? "1 se cobra" : `${n} se cobran`),
+  sinValor: "Sin valor",
+  conPrecioBase: "Con el precio base",
+  envios: "Envíos",
+  enviosTitulo: (n: number) => `Envíos (${n})`,
+  queCargarEnvios: "los envíos",
+  concepto: { ENTREGA: "Entrega", DEVOLUCION: "Devolución" },
   deBultos: (total: number) => `de ${bultos(total)}`,
   incluidos: "Incluidos en los facturables",
   noSuman: "No suman",
@@ -133,6 +180,12 @@ export const TEXTOS_FACTURABLES = {
     hechoEn: "Fecha del hecho",
     corregidoEn: "Corregido el",
     motivo: "Motivo",
+    valorEntregas: "Valor de entregas",
+    concepto: "Concepto",
+    bultos: "Bultos",
+    peso: "Peso",
+    valor: "Valor",
+    aviso: "Aviso",
   },
   porRevisarTitulo: (n: number) => `Por revisar (${n})`,
   ayudaPorRevisar: "No suman mientras sigan así. El motivo dice qué revisar en cada uno.",
@@ -152,8 +205,10 @@ export const TEXTOS_FACTURABLES = {
 /** `apps/api/app/modules/reportes/errores.py` más los rechazos de otros módulos que llegan por estas rutas. */
 const TEXTO_ERROR: Record<string, string> = {
   LISTA_CAMBIO: "La lista cambió mientras la revisabas y no se confirmó. Revisa las cifras nuevas y confirma otra vez.",
+  LISTA_OCUPADA: "Hay envíos de esta lista cambiando en este momento. Intenta de nuevo.",
   LISTA_BLOQUEADA: RESUELVE_BLOQUEOS,
   LISTA_SIN_FACTURABLES: SIN_FACTURABLES,
+  LISTA_SIN_VALORES: "Esta lista se confirmó sin valores.",
   INTEGRIDAD_REPORTE: HUELLA_NO_COINCIDE,
   CUENTA_NO_ENCONTRADA: "No encontramos esa cuenta.",
   EXPORTACION_DEMASIADO_GRANDE: "El mes tiene demasiadas filas para un solo archivo. Avisa a soporte.",

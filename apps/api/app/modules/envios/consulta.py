@@ -12,7 +12,7 @@ quien tiene `devoluciones.ver`: la tarjeta, la marca «por devolver» y las acci
 observación pueden llevar datos personales: solo con `con_receptor` (`devoluciones.confirmar`; ADR-035 §7).
 
 El plazo (fase 4.3; D-14) sale de la misma sentencia más el umbral del contrato; el número de PQR sin cerrar
-es la única consulta aparte y solo corre con `con_pqr`.
+es una consulta aparte y solo corre con `con_pqr`; el precio (fase 5.1; D-16) es otra, con `con_precio`.
 """
 
 import uuid
@@ -29,8 +29,10 @@ from app.modules.envios.devolucion import acciones_devolucion, hay_devolvible
 from app.modules.envios.errores import EnvioNoEncontrado
 from app.modules.envios.esquemas import CLAVE_SERVIDOR, CLAVES_METADATOS
 from app.modules.envios.estados import NO_TERMINALES, EstadoOperativo, TipoEvento
+from app.modules.envios.pesos import ORIGEN_SQL, admite_corregir_peso
 from app.modules.envios.plazos import BOGOTA
 from app.modules.envios.semaforo import horas_amarillo_por_cuenta, nivel_de
+from app.modules.tarifas.consulta import precio_de_envio
 
 # ADR-034 §8 (D-06): la «CORRECCION de conflicto», la entrega que el coordinador aplica desde la bandeja,
 # cuenta como entrega en los lectores SQL (prueba de entrega, `entregado_en` del seguimiento). Mismo criterio
@@ -79,7 +81,9 @@ _DETALLE = text(
     "  then coalesce(e.custodia_id, (select p.id from app.bodegas p where p.principal))"
     "  else e.custodia_id end as custodia_id,"
     " e.estado_recaudo, e.estado_facturacion, e.marcas, e.fecha_limite, e.municipio_codigo, e.creado_en,"
-    " e.valor_declarado,"
+    f" e.valor_declarado, e.peso_kg, {ORIGEN_SQL} as peso_origen,"
+    " (select json_build_object('codigo', sv.codigo, 'nombre', sv.nombre) from app.servicios sv"
+    "   where sv.codigo = e.servicio) as servicio,"
     f" least({ENTREGA_IMILE_SQL}, {ENTREGA_APP_SQL}) as entregado_en,"
     " case when z.id is null then null"
     "  else json_build_object('id', z.id, 'codigo', z.codigo, 'nombre', z.nombre) end as zona,"
@@ -215,6 +219,10 @@ def _vista_cuenta(detalle: dict[str, Any]) -> dict[str, Any]:
         **detalle,
         "custodia_id": None,
         "valor_declarado": None,
+        "peso_kg": None,
+        "peso_origen": None,
+        "servicio": None,
+        "puede_corregir_peso": False,
         "bultos": [{**b, "custodia_id": None, "hoja_ruta": None} for b in detalle["bultos"]],
         "eventos": [
             {
@@ -295,6 +303,9 @@ def obtener_envio(
     ahora: datetime | None = None,
     con_pqr: bool = False,
     con_valor_declarado: bool = False,
+    con_precio: bool = False,
+    asigna_tarifa: bool = False,
+    corrige_peso: bool = False,
 ) -> dict[str, Any]:
     """Envío visible en el contexto de `s`, con bultos, referencias y eventos. Si no, EnvioNoEncontrado.
 
@@ -303,8 +314,9 @@ def obtener_envio(
     `con_devolucion` (quien tiene `devoluciones.ver`) agrega la devolución; sin él va en null, vacío o false.
     `con_receptor` (quien tiene `devoluciones.confirmar`) deja ver quién la recibió y su observación.
     `ahora` es la hora del semáforo; sin ella no hay `nivel` ni `calculado_en`. `con_pqr` (`pqr.ver`)
-    cuenta las PQR sin cerrar y `con_valor_declarado` (`pqr.gestionar`) deja el valor declarado; sin
-    ellas van en null.
+    cuenta las PQR sin cerrar, `con_valor_declarado` (`pqr.gestionar`) deja el valor declarado y
+    `con_precio` (`tarifas.ver`) agrega el precio; sin ellas van en null. `asigna_tarifa`
+    (`precios.resolver`) y `corrige_peso` (`envios.corregir_peso`) ofrecen esa acción si el envío la admite.
     """
     params = {
         "id": envio_id,
@@ -322,6 +334,14 @@ def obtener_envio(
         detalle["valor_declarado"] = None
     if con_pqr:
         detalle["pqr_sin_cerrar"] = s.execute(_PQR_SIN_CERRAR, {"id": envio_id}).scalar_one()
+    if con_precio:
+        detalle["precio"] = precio_de_envio(
+            s,
+            envio_id,
+            hoy=(ahora or datetime.now(UTC)).astimezone(BOGOTA).date(),
+            asigna_tarifa=asigna_tarifa,
+        )
+    detalle["puede_corregir_peso"] = corrige_peso and admite_corregir_peso(detalle["estado_operativo"])
     if con_devolucion:
         detalle = _con_devolucion(detalle, decision)
     if not (con_devolucion and con_receptor):

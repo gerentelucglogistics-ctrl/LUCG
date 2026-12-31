@@ -1,0 +1,153 @@
+{
+  "contenido": {
+    "version": 1,
+    "cuenta": {
+      "id": "00000000-0000-0000-0000-0000000051c0",
+      "nombre": "Cuenta Ficticia Ñandú S.A.S."
+    },
+    "periodo": "2040-11",
+    "evento_facturable": "ENTREGADO",
+    "totales": {
+      "envios": 4,
+      "bultos_totales": 7,
+      "bultos_entregados": 6,
+      "de_periodo_anterior": 1,
+      "por_revisar": 4,
+      "devueltos": 2
+    },
+    "por_municipio": [
+      {
+        "municipio": "Apartadó",
+        "envios": 1,
+        "bultos_entregados": 1
+      },
+      {
+        "municipio": "Turbo",
+        "envios": 2,
+        "bultos_entregados": 4
+      },
+      {
+        "municipio": "",
+        "envios": 1,
+        "bultos_entregados": 1
+      }
+    ],
+    "facturables": [
+      {
+        "envio_id": "00000000-0000-0000-0000-000051000004",
+        "guia_lucg": "LUCG-MUESTRA-0004",
+        "referencia": null,
+        "hecho_en": "2040-10-30T15:00:00Z",
+        "de_periodo_anterior": true,
+        "municipio": "",
+        "bultos_totales": 1,
+        "bultos_entregados": 1,
+        "intentos": 1
+      },
+      {
+        "envio_id": "00000000-0000-0000-0000-000051000002",
+        "guia_lucg": "LUCG-MUESTRA-0002",
+        "referencia": "REF-FICTICIA-2",
+        "hecho_en": "2040-11-01T15:00:00Z",
+        "de_periodo_anterior": false,
+        "municipio": "Turbo",
+        "bultos_totales": 2,
+        "bultos_entregados": 1,
+        "intentos": 1
+      },
+      {
+        "envio_id": "00000000-0000-0000-0000-000051000001",
+        "guia_lucg": "LUCG-MUESTRA-0001",
+        "referencia": "REF-FICTICIA-1",
+        "hecho_en": "2040-11-02T03:00:00Z",
+        "de_periodo_anterior": false,
+        "municipio": "Turbo",
+        "bultos_totales": 3,
+        "bultos_entregados": 3,
+        "intentos": 2
+      },
+      {
+        "envio_id": "00000000-0000-0000-0000-000051000003",
+        "guia_lucg": "LUCG-MUESTRA-0003",
+        "referencia": "REF-FICTICIA-3",
+        "hecho_en": "2040-11-05T15:00:00Z",
+        "de_periodo_anterior": false,
+        "municipio": "Apartadó",
+        "bultos_totales": 1,
+        "bultos_entregados": 1,
+        "intentos": 1
+      }
+    ],
+    "por_revisar": [
+      {
+        "envio_id": "00000000-0000-0000-0000-000051000008",
+        "guia_lucg": "LUCG-MUESTRA-0008",
+        "referencia": "REF-FICTICIA-8",
+        "hecho_en": "2002-11-05T15:00:00Z",
+        "corregido_en": null,
+        "motivo": "FECHA_NO_CREIBLE",
+        "estado_corregido": null,
+        "periodo_listado": null,
+        "evento_id": "00000000-0000-0000-0000-000051e00008"
+      },
+      {
+        "envio_id": "00000000-0000-0000-0000-000051000006",
+        "guia_lucg": "LUCG-MUESTRA-0006",
+        "referencia": "REF-FICTICIA-6",
+        "hecho_en": "2040-10-03T15:00:00Z",
+        "corregido_en": "2040-11-04T16:00:00Z",
+        "motivo": "CORREGIDO_TRAS_CONFIRMAR",
+        "estado_corregido": null,
+        "periodo_listado": "2040-10",
+        "evento_id": "00000000-0000-0000-0000-000051e00006"
+      },
+      {
+        "envio_id": "00000000-0000-0000-0000-000051000005",
+        "guia_lucg": "LUCG-MUESTRA-0005",
+        "referencia": "REF-FICTICIA-5",
+        "hecho_en": "2040-11-03T15:00:00Z",
+        "corregido_en": "2040-11-04T15:00:00Z",
+        "motivo": "HECHO_CORREGIDO",
+        "estado_corregido": "ENTREGADO",
+        "periodo_listado": null,
+        "evento_id": "00000000-0000-0000-0000-000051e00005"
+      },
+      {
+        "envio_id": "00000000-0000-0000-0000-000051000007",
+        "guia_lucg": "LUCG-MUESTRA-0007",
+        "referencia": "REF-FICTICIA-7",
+        "hecho_en": null,
+        "corregido_en": null,
+        "motivo": "HISTORIA_NO_LEGIBLE",
+        "estado_corregido": null,
+        "periodo_listado": null,
+        "evento_id": "00000000-0000-0000-0000-000051e00007"
+      }
+    ],
+    "devueltos": [
+      {
+        "envio_id": "00000000-0000-0000-0000-000051000009",
+        "guia_lucg": "LUCG-MUESTRA-0009",
+        "referencia": "REF-FICTICIA-9",
+        "hecho_en": "2040-10-20T15:00:00Z",
+        "de_periodo_anterior": true,
+        "motivo": "Dirección errada",
+        "intentos": 3,
+        "bultos": 2,
+        "municipio": "Turbo"
+      },
+      {
+        "envio_id": "00000000-0000-0000-0000-00005100000a",
+        "guia_lucg": "LUCG-MUESTRA-0010",
+        "referencia": "REF-FICTICIA-10",
+        "hecho_en": "2040-11-06T15:00:00Z",
+        "de_periodo_anterior": false,
+        "motivo": null,
+        "intentos": 0,
+        "bultos": 1,
+        "municipio": ""
+      }
+    ]
+  },
+  "huella": "43e100c1ce6b4bf06427b663f4ad709d852e4fc57d01e6e99ec1ee14fcae2806"
+}

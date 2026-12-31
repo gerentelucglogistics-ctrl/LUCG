@@ -23,7 +23,7 @@ del superadministrador e2e (`scripts/contrato-api.sh dev`). Corre si «Humo» pa
 prod. El resultado está en el resumen del run: operaciones, casos, 5xx, informativos, escrituras con 2xx y **semilla**.
 
 **Qué prueba y qué no**
-- 181 operaciones: todas menos las 16 excluidas en `scripts/contrato-api/schemathesis.toml`. Un endpoint nuevo entra solo.
+- 204 operaciones: todas menos las 17 excluidas en `scripts/contrato-api/schemathesis.toml`. Un endpoint nuevo entra solo.
 - Los datos son generados, sin ids reales: casi todo lo que pide un id responde 404 y no llega a la lógica de dentro.
 - Las rutas del teléfono (`/hojas-ruta/mia*`, `/sync/eventos`, `/evidencias/{id}`) solo prueban su 403.
 - Los códigos sin declarar y las diferencias de esquema se cuentan como «informativos» y no hacen fallar el paso.

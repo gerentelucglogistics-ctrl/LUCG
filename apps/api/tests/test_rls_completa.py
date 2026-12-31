@@ -29,7 +29,13 @@ import pytest
 from sqlalchemy import Connection, Engine, create_engine, text
 from sqlalchemy.exc import DBAPIError, ProgrammingError
 
-from tests.fabricas import crear_cuenta_imile, sembrar_cuenta_completa, sesion_en
+from tests.fabricas import (
+    apartar_tarifa_general,
+    crear_cuenta_imile,
+    crear_tarifa_cuenta,
+    sembrar_cuenta_completa,
+    sesion_en,
+)
 
 # --- listas de excepciones (toda entrada lleva justificación) --------------------------------------------
 
@@ -66,6 +72,7 @@ EXCEPCIONES_SIN_CUENTA: dict[str, str] = {
         " solo interno"
     ),
     "causas_cruce": "catálogo interno de causas del cruce (regla 8, ADR-038): solo el personal de LUCG",
+    "servicios": "catálogo de servicios (ADR-040): solo el personal de LUCG hasta la 5.2",
     "tipos_vehiculo": "catálogo global de códigos estables (regla 8): lectura para todos, escritura interna",
     "categorias_licencia": "catálogo global de códigos estables (regla 8): lectura global, escritura interna",
 }
@@ -135,6 +142,12 @@ SOLO_INTERNAS: dict[str, str] = {
     "cruce_errores_corregidos": "documento interno de operación (ADR-038)",
     "cruce_logros": "documento interno de operación (ADR-038)",
     "cruce_revisiones": "documento interno de operación (ADR-038)",
+    "tarifas_cuenta": "el portal es de 5.2 (ADR-040)",
+    "tarifa_revisiones": "el portal es de 5.2 (ADR-040)",
+    "tarifa_valores": "el portal es de 5.2 (ADR-040)",
+    "precios_envio": "el portal es de 5.2 (ADR-040)",
+    "precios_envio_historial": "el portal es de 5.2 (ADR-040)",
+    "pesos_envio": "el portal es de 5.2 (ADR-040)",
 }
 
 #: Vistas y vistas materializadas permitidas en `app` (ninguna: una vista saltaría la RLS de sus tablas).
@@ -657,6 +670,35 @@ def test_una_pqr_sin_cuenta_solo_la_ve_lucg(mundo: Mundo, rol: str) -> None:
         mundo.con.execute(text("set local role lucg_api"))
         mundo.con.execute(text("select app.set_contexto('lucg', null, '{coordinador}')"))
         assert mundo.con.execute(contar, {"p": pqr}).scalar_one() == 1
+    finally:
+        savepoint.rollback()
+        mundo.con.execute(text("reset role"))
+
+
+@pytest.mark.parametrize("rol", ROLES_EXTERNOS)
+def test_la_tarifa_general_solo_la_ve_lucg(mundo: Mundo, rol: str) -> None:
+    """La tarifa con `cuenta_id` nulo (ADR-040) no entra en la matriz, que filtra por cuenta."""
+    savepoint = mundo.con.begin_nested()
+    try:
+        with sesion_en(mundo.con) as s:
+            apartar_tarifa_general(s)
+            hoy = s.execute(text("select (now() at time zone 'America/Bogota')::date")).scalar_one()
+            tarifa = crear_tarifa_cuenta(s, None, hoy, {"base": 9000})
+            s.commit()  # libera el savepoint de la sesión; el de la prueba lo revierte
+        contar = [
+            text("select count(*) from app.tarifas_cuenta where id = :t"),
+            text("select count(*) from app.tarifa_revisiones where tarifa_id = :t"),
+            text(
+                "select count(*) from app.tarifa_valores v join app.tarifa_revisiones r"
+                " on r.id = v.revision_id where r.tarifa_id = :t"
+            ),
+        ]
+        for cuenta in (mundo.a, mundo.b):
+            with como(mundo, rol, cuenta=cuenta) as con:
+                assert [con.execute(q, {"t": tarifa}).scalar_one() for q in contar] == [0, 0, 0]
+        mundo.con.execute(text("set local role lucg_api"))
+        mundo.con.execute(text("select app.set_contexto('lucg', null, '{coordinador}')"))
+        assert [mundo.con.execute(q, {"t": tarifa}).scalar_one() for q in contar] == [1, 1, 1]
     finally:
         savepoint.rollback()
         mundo.con.execute(text("reset role"))

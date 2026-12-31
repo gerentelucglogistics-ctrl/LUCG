@@ -39,7 +39,7 @@ import {
   textoEstadoDocumento,
   textoTipoDocumento,
 } from "../lib/etiquetas";
-import { fechaHora, fechaHoraCorta, pesos } from "../lib/formato";
+import { diaBogota, fechaHoraCorta, pesos } from "../lib/formato";
 import { ENLACE, SIN_ACCIONES, TODOS, textoFallo } from "../lib/textos";
 import { TEXTOS_TELEFONO } from "../lib/textosRutas";
 import { useEnLinea } from "../lib/useEnLinea";
@@ -121,8 +121,6 @@ function InsigniaDocumentos({ repartidor }: { repartidor: Repartidor }) {
   }
   return <span className="text-sm text-ink">{textoEstadoDocumento("SIN_DOCUMENTOS")}</span>;
 }
-/** Día en Bogotá de un instante de la API: `12 dic 2026` (solo presentación). */
-const diaBogota = (iso: string) => fechaCorta(fechaHora(iso).slice(0, 10));
 
 /** Teléfono activo del repartidor (D-02): lo decide la API; aquí solo se pinta. Sus estados no rompen la fila. */
 function CeldaTelefono({

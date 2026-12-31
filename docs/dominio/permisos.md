@@ -97,6 +97,10 @@ Fuente única en código: `apps/api/app/core/permisos.py` (D-04, fase 2.1). Este
 | cruce.ver | ✓ | ✓ |  |  |  |  |  |
 | cruce.anotar | ✓ | ✓ |  |  |  |  |  |
 | cruce.corregir_error | ✓ |  |  |  |  |  |  |
+| tarifas.ver | ✓ | ✓ |  |  |  |  |  |
+| tarifas.editar | ✓ |  |  |  |  |  |  |
+| precios.resolver | ✓ | ✓ |  |  |  |  |  |
+| envios.corregir_peso | ✓ | ✓ | ✓ |  |  |  |  |
 
 ## Permisos de relaciones y actas (fase 2.3)
 
@@ -269,6 +273,17 @@ tienen ninguno.
 - `cruce.corregir_error`: marcar corregido un error de la plataforma (solo superadministrador).
 - Salir de ERROR_PLATAFORMA (corregir esa causa por otra) exige además `cruce.corregir_error`: con `cruce.anotar` solo,
   la API responde 403. Elegir «Error de la plataforma» sí lo puede hacer el coordinador.
+
+## Permisos de tarifas, precio y peso (fase 5.1)
+
+D-16 de la fase 5.1 (ADR-040 §12). Todos son solo internos (ámbito `lucg`). Repartidor y los roles externos no tienen
+ninguno; cada cuenta verá su tarifa en el portal (5.2). Bodega no ve precios: la API no le manda precio, tarifa ni la
+marca «sin tarifa».
+
+- `tarifas.ver`: ver las tarifas, el precio de cada envío y «Precios por resolver» (superadministrador, coordinador).
+- `tarifas.editar`: crear una tarifa, editar la programada y corregir (solo superadministrador).
+- `precios.resolver`: asignar una tarifa a envíos sin precio (superadministrador, coordinador).
+- `envios.corregir_peso`: corregir el peso de un envío (superadministrador, coordinador, bodega).
 
 ## Permisos por evento
 

@@ -6,9 +6,11 @@ import { useCuenta, useEditarCuenta, useFijarClausula, useYo, type CuentaCambios
 import { ErrorApi } from "../lib/errores";
 import { textoEstadoCuenta, textoTipoCuenta, textoUsaConector } from "../lib/etiquetas";
 import { ENLACE, textoFallo } from "../lib/textos";
+import { TEXTOS_TARIFAS } from "../lib/textosTarifas";
 import { useEnLinea } from "../lib/useEnLinea";
 import { useParamsUrl } from "../lib/useParamsUrl";
 import ContratosCuenta from "./ContratosCuenta";
+import TarifasCuenta from "./TarifasCuenta";
 import UsuariosCuenta from "./UsuariosCuenta";
 
 const FALLO_GUARDAR = "No pudimos guardar. Revisa la conexión e inténtalo de nuevo.";
@@ -297,6 +299,7 @@ export default function Cuenta() {
   const { id = "" } = useParams();
   const { params, poner, conCuenta } = useParamsUrl();
   const consulta = useCuenta(id);
+  const veTarifas = useYo().data?.permisos.includes("tarifas.ver") ?? false;
 
   if (consulta.error instanceof ErrorApi && consulta.error.status === 404) {
     return (
@@ -320,6 +323,15 @@ export default function Cuenta() {
         const pestanas = [
           { valor: "datos", titulo: "Datos", contenido: <PestanaDatos cuenta={cuenta} /> },
           { valor: "contratos", titulo: "Contratos", contenido: <ContratosCuenta cuentaId={cuenta.id} /> },
+          ...(veTarifas
+            ? [
+                {
+                  valor: "tarifas",
+                  titulo: TEXTOS_TARIFAS.pestana,
+                  contenido: <TarifasCuenta key={cuenta.id} cuentaId={cuenta.id} />,
+                },
+              ]
+            : []),
           {
             valor: "usuarios",
             titulo: "Usuarios",
@@ -332,7 +344,7 @@ export default function Cuenta() {
             <Link to={`/consola/cuentas${conCuenta}`} className={ENLACE}>
               Volver a cuentas
             </Link>
-            <h1 className="text-2xl font-bold text-navy-900">{cuenta.nombre}</h1>
+            <h1 className="text-2xl font-bold wrap-anywhere text-navy-900">{cuenta.nombre}</h1>
             <p className="text-sm text-muted">Usa conector IMILE: {textoUsaConector(cuenta.usa_conector)}</p>
             <Pestanas valor={valor} alCambiar={(v) => poner({ pestana: v === "datos" ? null : v })} pestanas={pestanas} />
           </div>

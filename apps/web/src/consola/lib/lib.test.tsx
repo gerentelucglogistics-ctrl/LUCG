@@ -15,7 +15,7 @@ import {
   textoTipoCuenta,
   textoTipoDocumento,
 } from "./etiquetas";
-import { fechaHora, pesos, textoMulta } from "./formato";
+import { conMiles, fechaHora, kilos, leerPesos, pesos, textoMulta } from "./formato";
 import { useCuenta } from "./useCuenta";
 
 const GET = vi.fn();
@@ -141,6 +141,14 @@ describe("formato", () => {
     expect(pesos(1234567)).toBe("$ 1.234.567");
     expect(pesos("5000")).toBe("$ 5.000");
   });
+  it.each([
+    [4.5, "4,5 kg"],
+    [5, "5 kg"],
+    ["7.200", "7,2 kg"],
+    ["0.125", "0,125 kg"],
+  ])("kilos(%s) → %s: coma decimal y sin ceros al final", (valor, texto) => {
+    expect(kilos(valor)).toBe(texto);
+  });
 });
 
 const cuentaDe = (id: string, contrato = true) => ({ id, nombre: id, tipo: "ALIADO", contrato_vigente: contrato });
@@ -158,6 +166,31 @@ function clienteConLista(lista: unknown[]) {
   cliente.setQueryData(claves.cuentas, lista);
   return cliente;
 }
+
+describe("pesos escritos a mano (D-17)", () => {
+  it.each([
+    ["30.000", 30000],
+    ["30000", 30000],
+    [" 3000 ", 3000],
+    ["1.234.567", 1234567],
+    ["0", 0],
+  ])("leerPesos(%s) → %s", (texto, valor) => {
+    expect(leerPesos(texto)).toBe(valor);
+  });
+
+  it.each(["3.00", "30.00", "30,5", "30.000,5", "1.0000", "-1", "+1", "1e3", "abc", "$ 3000", "30 000", "", "  "])(
+    "leerPesos(%j) → null: decimales, letras, signos y vacío no entran",
+    (texto) => {
+      expect(leerPesos(texto)).toBeNull();
+    },
+  );
+
+  it("conMiles deja el campo como se muestra, y leerPesos lo vuelve a leer", () => {
+    expect(conMiles(30000)).toBe("30.000");
+    expect(conMiles(500)).toBe("500");
+    expect(leerPesos(conMiles(1234567))).toBe(1234567);
+  });
+});
 
 describe("useCuentas", () => {
   it("pide las cuentas aliadas activas e invalidar el prefijo de cuentas las vuelve a pedir", async () => {

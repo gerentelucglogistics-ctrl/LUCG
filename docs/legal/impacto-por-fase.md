@@ -45,7 +45,7 @@ Las obligaciones de operador habilitado tienen su campo diseñado desde ya, aunq
 | PQR y consultas | 4.3 | `app.pqr` sin CUN (hoy no aplica: es de servicio propio y lo asigna el operador responsable; nunca se genera un número propio con ese nombre), `vence_en` con calendario de festivos, respuesta y reapertura. Revisado el 2026-12-26 en el normograma de la CRC: no se encontró reforma de los plazos de 15 días hábiles; las notas de suspensión sin leer quedan «validar con abogado». Los plazos son parámetro (D-11; ADR-037) | D-11; HP-10; HP-11 |
 | Consultas y reclamos de habeas data | 4.3 | Cola con plazos de 10 y 15 días hábiles; el reclamo queda en el historial inmutable de la PQR (`app.pqr_movimientos`) | DP-06 |
 | Siniestro | 4.3 | Siniestro con valor declarado e investigación desde la PQR, con el evento `SINIESTRO`; el cargo `PERDIDO` frente al operador aliado no se genera todavía (H6) (ADR-037) | D-10; PS-01; PS-04 |
-| Indemnización legal | 5.1 | Desde 5.1, con servicio propio habilitado: fórmula con tope legal solo en `SERVICIO_PROPIO` y plazos de reclamación como parámetros | PS-02; PS-03 |
+| Indemnización legal | futura | Cuando LUCG tenga servicio propio habilitado (D-19 de 5.1): fórmula con tope legal solo en `SERVICIO_PROPIO` y plazos de reclamación como parámetros | PS-02; PS-03 |
 | Aviso de privacidad en el portal | 5.2 | Texto AVISO_PRIVACIDAD visible en el login y el registro, con aceptación registrada | D-15; DP-04 |
 | Identificación del usuario en mostrador | 5.3 | Captura del documento del remitente al crear el envío propio | HP-14 |
 | Seguimiento público | 5.5 | Estado, municipio, fechas y receptor enmascarado; visible al menos 3 meses desde la admisión; enmascarado en la API; aviso corto; operadores que intervienen | D-16; HP-09; HP-13; HP-15; DP-04; DP-12 |
@@ -67,5 +67,5 @@ la parada no ofrece mapa, llamada ni WhatsApp y nunca inventa datos (3.2).
 
 ## Cómo usar este documento
 
-Cada fase listada (1.1, 1.4, 2.1, 2.4, 3.1, 3.2, 3.3, 3.4, 4.2, 4.3, 5.1, 5.2, 5.3, 5.5, 5.6, 6.2, 6.4) lee sus filas en su
+Cada fase listada (1.1, 1.4, 2.1, 2.4, 3.1, 3.2, 3.3, 3.4, 4.2, 4.3, 5.2, 5.3, 5.5, 5.6, 6.2, 6.4) lee sus filas en su
 discuss-phase y las cita en su PLAN. Si una fila cambia, se actualiza aquí y en el tema que la origina el mismo día.

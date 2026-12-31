@@ -25,7 +25,7 @@ Generado por `scripts/glosario.py`; no editar a mano.
 - **Hallazgo de calidad**: resultado de un control de calidad sobre una entrega importada (WEB_SIN_APP, SIN_COORDENADAS, MISMO_PUNTO, RAFAGA, RECEPTOR_OTROS_SIN_NOMBRE, FUERA_HORARIO, OFFLINE_TARDIO, MUNICIPIO_DISTINTO); es derivado y recalculable, no es un evento ni una marca.
 - **Equivalencia de repartidor**: relación confirmada por una persona entre el nombre del repartidor que trae un aliado, normalizado, y un repartidor de LUCG; la plataforma sugiere y nunca confirma sola.
 - **No liquidable**: equivalencia confirmada sin repartidor, con motivo, para quien no es de LUCG; sus entregas no generan cargo.
-- **Sin tarifa**: entrega de un repartidor confirmado sin tarifa vigente en su fecha; no genera cargo hasta que se cargue la tarifa.
+- **Entrega sin tarifa (repartidor)**: entrega de un repartidor confirmado sin tarifa vigente en su fecha; no genera cargo hasta que se cargue la tarifa. No es el «Envío sin tarifa», que es del precio que se cobra a la cuenta.
 - **Cargo de reverso**: cargo de signo contrario que anula otro, registrado como CORRECCION con motivo; el original no se edita.
 - **Periodo de liquidación**: mes calendario de Bogotá según la fecha de la entrega; se cierra de forma explícita y queda congelado.
 - **Corte**: último instante del mes en Bogotá; los pendientes, vencidos y la multa del reporte de cierre IMILE se miden a esa hora, así da lo mismo cerrar el día 2 o el día 5 (ADR-018).
@@ -79,7 +79,7 @@ Generado por `scripts/glosario.py`; no editar a mano.
 - **Diferencia de la devolución**: bulto que salió en un lote y no llegó con el recibo; sigue EN_DEVOLUCION hasta que aparece y se confirma, o se declara el siniestro (ADR-035).
 - **Reporte diario**: correo con totales y Excel que cubre un día de Bogotá de una cuenta que lo tiene activo en su contrato; una vez emitido no cambia. Sus estados son de un documento, no del envío: PENDIENTE, ENVIADO, FALLIDO y SIN_CONTENIDO (ADR-036).
 - **Registrada después**: marca de un movimiento del reporte diario cuyo día es anterior al día cubierto y que no salió en un reporte anterior; conserva su fecha real (ADR-036).
-- **Lista de facturables**: envíos facturables de una cuenta en un mes, sin montos; cada envío entra en una sola. Es **Borrador** mientras se recalcula y **Confirmada** cuando queda congelada con huella, y no se recalcula ni se reabre (ADR-036).
+- **Lista de facturables**: envíos que se cobran a una cuenta en un mes; cada envío se cobra en una sola. Muestra el valor de cada envío y el total, antes de impuestos, y no es una factura; las confirmadas antes de la fase 5.1 no traen valores. Es **Borrador** mientras se recalcula y **Confirmada** cuando queda congelada con huella, y no se recalcula ni se reabre (ADR-036, ADR-040).
 - **Por revisar**: envío que sigue FACTURABLE pero cuyo hecho deshizo una CORRECCION, o cuya historia no se puede leer; no suma en la lista de facturables y no es un estado del envío (ADR-036).
 - **Reconteo**: conteo independiente desde los eventos que se compara con el reporte diario: PENDIENTE, COINCIDE o CON_DIFERENCIAS; una diferencia se muestra y no cambia el reporte (ADR-036).
 - **Por vencer**: envío pendiente que no ha vencido y al que le quedan `semaforo_amarillo_horas` o menos; en listas, tarjetas y contadores no incluye los que están en devolución. En una PQR son 3 días hábiles o menos (ADR-037).
@@ -94,6 +94,13 @@ Generado por `scripts/glosario.py`; no editar a mano.
 - **Entrega sin hoja de ruta**: entrega que llegó en el archivo de IMILE sin recepción por escaneo del repartidor; suma en entregados y en cumplimiento de plazo, no en la entrega sobre recibidos (ADR-037).
 - **Día hábil**: día que no es sábado, domingo ni festivo de Colombia; con él se cuentan los plazos de PQR y los de entrega en días hábiles (ADR-037).
 - **Cruce diario**: comparación de un día de Bogotá entre los archivos originales de IMILE, lo que tiene la plataforma y lo que registraron bodega y los repartidores; es un documento, no registra eventos ni cambia envíos (ADR-038).
+- **Tarifa de la cuenta**: lo que LUCG cobra a una cuenta por un envío, con vigencia: precio base, kilos incluidos, kilo adicional, bulto adicional, devolución y excepciones por destino. Los valores son pesos enteros antes de impuestos. No es la tarifa del repartidor ni el `flete_por_envio` del contrato (ADR-040).
+- **Tarifa general**: la de LUCG para las cuentas que no son aliados y no tienen tarifa propia; nunca se aplica a un aliado (ADR-040).
+- **Precio del envío**: valor guardado en el envío con su desglose; solo cambia con un recálculo registrado. Son pesos enteros antes de impuestos (ADR-040).
+- **Situación del precio**: PRECIO_AL_LLEGAR (aliado que aún no se ha aceptado), CON_PRECIO o SIN_TARIFA; no son estados del envío (ADR-040).
+- **Envío sin tarifa**: envío que se opera sin precio porque ninguna tarifa le aplica o porque le falta el municipio que la tarifa necesita. No es la «Entrega sin tarifa (repartidor)», que es de la liquidación (ADR-040).
+- **Envío sin peso**: envío cobrado con el precio base porque su tarifa cobra kilo adicional y no hay peso registrado (ADR-040).
+- **Servicio**: lo que LUCG presta por un envío, de un catálogo de códigos estables; hoy solo `ULTIMA_MILLA` («Última milla») (ADR-040).
 - **Diferencia del cruce**: guía en la que las fuentes del cruce no coinciden; no es la diferencia de recepción, la de devolución ni la del reconteo (ADR-038).
 - **Causa de la diferencia**: explicación que una persona anota a una diferencia del cruce, con código de catálogo y nota obligatoria; no es la causa de una novedad (ADR-038).
 - **Error de la plataforma**: causa de una diferencia del cruce que hace volver a empezar los días seguidos, una vez corregido (ADR-038).

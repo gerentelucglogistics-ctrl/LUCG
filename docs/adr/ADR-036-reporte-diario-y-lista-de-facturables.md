@@ -218,3 +218,31 @@ para cerrarlo, **sin crearla**.
 + Un envío no se cobra dos veces, aunque falle el código.
 − Dos vías de cálculo que hay que mantener de acuerdo.
 − El mes de un envío en facturables puede no coincidir con el de la liquidación a repartidores.
+
+## Enmienda 2026-12-28 (fase 5.1, ADR-040): la lista con valores
+
+El texto anterior no se reescribe. Lo que sigue vale para las listas que se confirmen desde la 5.1; las confirmadas antes
+no cambian, se siguen leyendo como contenido versión 1 y conservan «sin montos».
+
+- **§8, hecho facturable.** No cambia. La devolución sigue sin ser hecho facturable y entra por los devueltos.
+- **§9, valores (D-15 de 5.1).** Deja de regir «Sin montos» (D-16 de 4.2): la lista nueva muestra el valor de cada envío
+  tomado de su precio guardado, el total y los avisos «sin tarifa» y «sin peso», en pantalla y en Excel. Los valores son
+  pesos enteros antes de impuestos. Sigue sin ser factura ni prefactura, y `flete_por_envio` sigue sin usarse.
+- **§9, contenido versión 2.** La versión 1 no se toca. La huella cubre los valores: si un precio cambia entre ver y
+  confirmar, la lista cambió y no se confirma.
+- **§9, devolución cobrable (D-13 de 5.1).** Los devueltos ya no «no suman» siempre: si la tarifa del envío trae valor de
+  devolución, suma al total como devolución, sin contar como envío facturable. Sin ese valor no se cobra. Con un bulto
+  entregado y otro devuelto se cobra solo la entrega.
+- **§9, un solo cobro.** La base garantiza una sola fila cobrada por envío entre todas las listas. Lo ya cobrado como
+  entrega sale después en «Devueltos» sin valor; lo ya cobrado como devolución que ahora sería entrega sale en «Por
+  revisar» con el motivo `YA_COBRADO_EN_OTRA_LISTA`.
+- **§9, corregido después de confirmar.** El aviso vale también para una devolución cobrada que una CORRECCION deshace: sale
+  en la lista confirmada y en «Por revisar» de la siguiente, con el motivo `CORREGIDO_TRAS_CONFIRMAR`. Si el envío después
+  se entrega, el motivo es `YA_COBRADO_EN_OTRA_LISTA`.
+- **§9, mes solo con devoluciones cobradas.** Se confirma, y bloquea a los siguientes como cualquier otro: la
+  confirmación, `MES_ANTERIOR_SIN_CONFIRMAR` y el mes inicial cuentan también las devoluciones con valor. Un mes sin nada
+  que cobrar sigue sin confirmarse.
+- **§9, avisos.** `ENVIOS_SIN_TARIFA` y `ENVIOS_SIN_PESO` avisan y no bloquean. Un devuelto sin tarifa cuenta en
+  `ENVIOS_SIN_TARIFA`. Si un envío de la lista está en uso, 409 `LISTA_OCUPADA` y no se confirma nada (ADR-040 §8).
+- **§10, permisos.** No cambian: facturables sigue siendo de superadministrador y coordinador, que también tienen
+  `tarifas.ver`.

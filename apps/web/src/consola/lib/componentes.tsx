@@ -1,4 +1,4 @@
-import { Aviso, Boton, EstadoLista, Paginador, Tabla, type ColumnaTabla } from "@lucg/ui";
+import { Aviso, Boton, EstadoLista, Paginador, Selector, Tabla, type ColumnaTabla } from "@lucg/ui";
 import { Printer, TriangleAlert } from "lucide-react";
 import { useEffect, type ReactNode } from "react";
 import { Link, Navigate, useLocation } from "react-router-dom";
@@ -6,7 +6,7 @@ import { esCuentaSinConector, falloReemplaza } from "./conector";
 import { LIMITE_PAGINA, periodoPorDefecto, useImprimirEtiquetas, usePeriodos } from "./consultas";
 import { ErrorApi } from "./errores";
 import { abrirVentanaPdf } from "./imprimir";
-import { ENLACE, SIN_ACCIONES, SIN_CONEXION } from "./textos";
+import { ENLACE, SIN_ACCIONES, SIN_CONEXION, TODOS } from "./textos";
 import { textoRechazo } from "./textosRecepcion";
 import { useEnLinea } from "./useEnLinea";
 import { useParamsUrl } from "./useParamsUrl";
@@ -226,6 +226,7 @@ export function PieFormulario({
   ocupado,
   textoGuardar,
   textoVolver = "Cancelar",
+  esperarAlGuardar = false,
 }: {
   alCerrar: () => void;
   alGuardar: () => void;
@@ -233,17 +234,42 @@ export function PieFormulario({
   ocupado: boolean;
   textoGuardar: string;
   textoVolver?: string;
+  /** Mientras guarda no se puede volver: quien cierra creería que canceló algo que la API ya guardó. */
+  esperarAlGuardar?: boolean;
 }) {
   const enLinea = useEnLinea();
   return (
     <>
-      <Boton variante="secundario" onClick={alCerrar}>
+      <Boton variante="secundario" disabled={esperarAlGuardar && ocupado} onClick={alCerrar}>
         {textoVolver}
       </Boton>
       <Boton ocupado={ocupado} disabled={!habilitado || !enLinea || ocupado} onClick={alGuardar}>
         {textoGuardar}
       </Boton>
     </>
+  );
+}
+
+/** «antes → después»: la flecha no se lee; el lector de pantalla oye «de … a …». */
+function DeAntesADespues({ antes, despues }: { antes: string; despues: string }) {
+  return (
+    <span className="tabular-nums">
+      <span className="sr-only">de </span>
+      {antes}
+      <span aria-hidden="true"> → </span>
+      <span className="sr-only">a </span>
+      {despues}
+    </span>
+  );
+}
+
+/** «etiqueta: antes → después». */
+export function CambioValor({ etiqueta, ...cambio }: { etiqueta: string; antes: string; despues: string }) {
+  return (
+    <span className="text-base wrap-anywhere text-ink">
+      {`${etiqueta}: `}
+      <DeAntesADespues {...cambio} />
+    </span>
   );
 }
 
@@ -315,6 +341,38 @@ export function BotonImprimir({
           </a>
         </Aviso>
       ) : null}
+    </div>
+  );
+}
+
+/** Referencias y municipios largos pasan a otra línea dentro de su celda. */
+export function TextoLargo({ texto }: { texto: string }) {
+  return <span className="inline-block min-w-24 wrap-anywhere">{texto}</span>;
+}
+
+/** Filtro de una lista que vive en la URL: `TODOS` lo quita y cambiarlo vuelve a la primera página. */
+export function FiltroUrl({
+  etiqueta,
+  clave,
+  valor,
+  opciones,
+  clavePagina = "posicion",
+}: {
+  etiqueta: string;
+  clave: string;
+  clavePagina?: string;
+  valor: string | undefined;
+  opciones: { valor: string; texto: string }[];
+}) {
+  const { poner } = useParamsUrl();
+  return (
+    <div className="md:w-60">
+      <Selector
+        etiqueta={etiqueta}
+        valor={valor ?? TODOS}
+        alCambiar={(v) => poner({ [clave]: v === TODOS ? null : v, [clavePagina]: null })}
+        opciones={opciones}
+      />
     </div>
   );
 }

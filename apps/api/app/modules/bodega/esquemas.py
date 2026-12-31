@@ -6,13 +6,23 @@ cuenta, municipio, estados y zona (T-2.5-27).
 """
 
 import uuid
+from decimal import Decimal
 from typing import Annotated, Literal, Self
 
-from pydantic import BaseModel, BeforeValidator, ConfigDict, StrictBool, StringConstraints, model_validator
+from pydantic import (
+    BaseModel,
+    BeforeValidator,
+    ConfigDict,
+    Field,
+    StrictBool,
+    StringConstraints,
+    model_validator,
+)
 
 from app.modules.envios.devolucion import AccionDevolucion
 from app.modules.envios.esquemas import HoraUTC
 from app.modules.envios.estados import EstadoOperativo
+from app.modules.envios.pesos import OrigenPeso
 from app.modules.recepcion.esquemas import MAX_OBSERVACION, CodigoLeido, FotoId, Observacion
 
 
@@ -103,6 +113,8 @@ class LecturaClasificacionOut(BaseModel):
     `elegido_por_guia`: se leyó la guía o la referencia de un envío de varios bultos sin código propio y la
     API eligió el primero que se puede clasificar (P1 de ADR-028); la consola pide imprimir la etiqueta LUCG
     para distinguir las cajas (HI-01).
+    `peso_kg` y `peso_origen` (nulos sin peso) son del envío completo, con sus `total_bultos`;
+    `puede_corregir_peso` ofrece «Corregir peso» (D-10 de 5.1). Nada aquí habla del precio (D-16 de 5.1).
     """
 
     resultado: ResultadoClasificacion
@@ -122,6 +134,10 @@ class LecturaClasificacionOut(BaseModel):
     aviso_envio_con_diferencia: bool = False
     retenible: bool = False
     elegido_por_guia: bool = False
+    total_bultos: int | None = None
+    peso_kg: Decimal | None = None
+    peso_origen: OrigenPeso | None = None
+    puede_corregir_peso: bool = False
     candidatos: list[CandidatoBultoOut] = []
 
 
@@ -227,6 +243,35 @@ class CorreccionZonaOut(BaseModel):
 
     evento_id: uuid.UUID
     zona: ZonaOut
+
+
+class PesoIn(BaseModel):
+    """Corregir el peso del envío completo, con todos sus bultos (D-10 de 5.1). `peso` es texto con coma o
+    punto decimal; lo valida `envios.pesos.leer_peso` (PESO_INVALIDO, también vacío)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    envio_id: uuid.UUID
+    peso: Annotated[str, Field(max_length=40)]
+
+
+class PrecioDelPesoOut(BaseModel):
+    """El total del envío antes y después, en pesos antes de impuestos; nulo es «sin precio».
+    `en_lista_confirmada`: el envío ya salió en una lista de facturables y su precio no cambia (S-9)."""
+
+    anterior: int | None
+    nuevo: int | None
+    en_lista_confirmada: bool
+
+
+class PesoCorregidoOut(BaseModel):
+    """El peso que quedó. `precio` va nulo sin `tarifas.ver` (D-16 de 5.1) o si el envío aún no tiene fila de
+    precio."""
+
+    envio_id: uuid.UUID
+    guia_lucg: str
+    peso_kg: Decimal
+    precio: PrecioDelPesoOut | None
 
 
 # --- vista de retenidos (D-18) -------------------------------------------------------------------------

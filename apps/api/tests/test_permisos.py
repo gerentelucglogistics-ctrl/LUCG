@@ -392,6 +392,25 @@ def test_permisos_del_cruce_diario() -> None:
     assert permisos_de(EXTERNOS).isdisjoint(NUEVOS_4_4)
 
 
+NUEVOS_5_1 = {
+    "tarifas.ver": {_S, _C},
+    "tarifas.editar": {_S},
+    "precios.resolver": {_S, _C},
+    "envios.corregir_peso": {_S, _C, _B},
+}
+
+
+def test_permisos_de_tarifas_y_peso() -> None:
+    """Fase 5.1 (D-16, ADR-040 §12, T-5.1-05): solo el superadministrador cambia tarifas; el coordinador las
+    ve y resuelve; bodega solo corrige el peso."""
+    for permiso, quienes in NUEVOS_5_1.items():
+        assert PERMISOS[permiso] == quienes, permiso
+        assert ambito_requerido(permiso) == "lucg", permiso
+    assert permisos_de([_B]) & set(NUEVOS_5_1) == {"envios.corregir_peso"}
+    assert permisos_de([_R]).isdisjoint(NUEVOS_5_1)
+    assert permisos_de(EXTERNOS).isdisjoint(NUEVOS_5_1)
+
+
 def test_coordinador_lucg_edita_cuentas() -> None:
     p = _principal(["coordinador"])
     assert requiere_permiso("cuentas.editar")(p) is p

@@ -25,6 +25,7 @@ from app.modules.pqr import router as pqr
 from app.modules.recepcion import router as recepcion
 from app.modules.reportes import router_diarios, router_facturables
 from app.modules.sync import router as sync
+from app.modules.tarifas import router as tarifas
 from app.modules.usuarios import router as usuarios
 from app.modules.vehiculos import router as vehiculos
 
@@ -34,6 +35,8 @@ api_v1.include_router(health.router)
 api_v1.include_router(yo.router)
 api_v1.include_router(envios.router)
 api_v1.include_router(cuentas.router)
+# Fase 5.1, ADR-040: tarifas de la cuenta (/cuentas/{cuenta_id}/tarifas y /tarifas).
+api_v1.include_router(tarifas.router)
 api_v1.include_router(legal.router)
 api_v1.include_router(usuarios.router)
 api_v1.include_router(usuarios.router_cuenta)

@@ -6,6 +6,7 @@ por archivo se importan con el servicio real (CSV sintético, `storage_falso`).
 
 import uuid
 from datetime import UTC, datetime, timedelta
+from decimal import Decimal
 from typing import Any
 
 import pytest
@@ -300,6 +301,9 @@ def test_formulario_remitente_opcional_en_directo_se_valida(
         ({"referencia": "LUCG000000123-02"}, "CODIGO_RESERVADO"),
         ({"destinatario": "  "}, "DESTINATARIO_OBLIGATORIO"),
         ({"recaudo": "abc"}, "RECAUDO_INVALIDO"),
+        ({"peso": "4.500"}, "PESO_INVALIDO"),
+        ({"peso": "0"}, "PESO_INVALIDO"),
+        ({"peso": "1000,5"}, "PESO_INVALIDO"),
     ],
 )
 def test_formulario_datos_invalidos_con_el_motivo_de_la_plantilla(
@@ -318,6 +322,20 @@ def test_formulario_datos_invalidos_con_el_motivo_de_la_plantilla(
         text("select count(*) from app.envios where cuenta_id = :c"), {"c": cuenta_directo}
     ).scalar_one()
     assert n == 0
+
+
+@pytest.mark.parametrize(
+    ("peso", "esperado"), [("7,2", Decimal("7.2")), ("7.2", Decimal("7.2")), (None, None), (" ", None)]
+)
+def test_formulario_guarda_el_peso_declarado(
+    sesion_lucg: Session,
+    cuenta_directo: uuid.UUID,
+    usuario_coordinador: uuid.UUID,
+    peso: str | None,
+    esperado: Decimal | None,
+) -> None:
+    out = capturar(sesion_lucg, usuario_coordinador, datos(cuenta_directo, peso=peso))
+    assert envio(sesion_lucg, out.id)["peso_kg"] == esperado
 
 
 def test_formulario_recaudo_no_permitido_por_el_contrato(
@@ -386,9 +404,10 @@ def test_idempotencia_misma_clave_un_solo_envio(
     ).scalar_one()
     assert "Destinatario" not in guardada
     assert "3000000000" not in guardada
-    with pytest.raises(ErrorDominio) as e:
-        capturar(sesion_lucg, usuario_coordinador, datos(cuenta_directo, bultos=3), clave=clave)
-    assert e.value.codigo == "IDEMPOTENCY_KEY_REUTILIZADA"
+    for otros in ({"bultos": 3}, {"peso": "7,2"}):
+        with pytest.raises(ErrorDominio) as e:
+            capturar(sesion_lucg, usuario_coordinador, datos(cuenta_directo, **otros), clave=clave)
+        assert e.value.codigo == "IDEMPOTENCY_KEY_REUTILIZADA"
 
 
 # --- sobrante con envío (D-02) ---------------------------------------------------------------------

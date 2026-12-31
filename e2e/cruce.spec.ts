@@ -3,6 +3,7 @@ import type { Page } from "@playwright/test";
 import { expect } from "./bypass";
 import { apiConSesion, haySesion, testConSesion } from "./consola";
 import { crearCuentaCruce, diaAtras, esperarDias, guiaLarga, importar, nuevaMarca, type Cuenta, type Fila } from "./cruce-datos";
+import { fecha, sinDesplazamiento, texto, titulo } from "./pantalla";
 import { claveSesion, sesionPorApi } from "./sesion";
 
 // Cruce diario de punta a punta por la consola, con API, worker y base reales (N07, D-09; plan 04.4-21). Cada corrida usa
@@ -15,12 +16,6 @@ const correo = process.env.E2E_USER_COORDINADOR;
 const clave = process.env.E2E_PASS_COORDINADOR;
 const hayCoordinador = Boolean(correo && clave);
 const ANCHOS = [360, 412, 1024, 1440];
-
-/** Fecha corta como la escribe la consola: «23 dic 2026». */
-const fecha = (dia: string) => {
-  const [a, m, d] = dia.split("-").map(Number);
-  return `${d} ${["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"][m! - 1]} ${a}`;
-};
 
 /** La página de quien coordina, con su propia sesión. */
 const test = testConSesion.extend<{ coordinacion: Page }>({
@@ -58,20 +53,9 @@ test.beforeEach(() => {
 
 const lista = (page: Page, cuenta: Cuenta) => page.goto(`/consola/imile/cruce?cuenta=${cuenta.id}`);
 const detalle = (page: Page, cuenta: Cuenta, dia: string) => page.goto(`/consola/imile/cruce/${dia}?cuenta=${cuenta.id}`);
-const titulo = (page: Page, nombre: string) => page.getByRole("heading", { level: 1, name: nombre, exact: true });
-/** El texto, dentro del contenido (el menú y los filtros repiten algunos). */
-const texto = (page: Page, t: string | RegExp) => page.getByRole("main").getByText(t, { exact: true });
 const filaDeDia = (page: Page, dia: string) =>
   page.getByRole("table", { name: "Días del cruce" }).getByRole("row").filter({ hasText: fecha(dia) });
 const enfocado = (page: Page) => page.locator(":focus");
-
-/** Ni la página ni el contenido se desplazan a lo ancho. */
-async function sinDesplazamiento(page: Page, donde: string) {
-  const sobra = await page.evaluate(() =>
-    [document.documentElement, document.querySelector("main")!].map((e) => e.scrollWidth - e.clientWidth),
-  );
-  expect(sobra, `${donde}: píxeles de más a lo ancho (página, contenido)`).toEqual([0, 0]);
-}
 
 async function sinInfracciones(page: Page) {
   const { violations } = await new AxeBuilder({ page }).analyze();

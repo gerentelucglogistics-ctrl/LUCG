@@ -1,7 +1,7 @@
 import type { components } from "@lucg/api-client";
 import { Aviso, Boton, Campo, EstadoLista, Esqueleto, InsigniaEstado, InsigniaMarca, LineaEventos, SemaforoPlazo, Tarjeta, textoTiempo } from "@lucg/ui";
 import { ArrowLeft, TriangleAlert } from "lucide-react";
-import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { AvisoSinActualizar, BotonImprimir } from "../lib/componentes";
 import { falloReemplaza } from "../lib/conector";
@@ -24,11 +24,16 @@ import { rutaLoteDevolucion, TEXTOS_DEVOLVER, TEXTOS_TARJETA } from "../lib/text
 import { textoCausa, textoFotosPendientes } from "../lib/textosNovedades";
 import { textoEntregadoTarde, textoLimiteEntrega, TEXTOS_PLAZO } from "../lib/textosOperacion";
 import { TEXTOS_PQR, textoPqrSinCerrar } from "../lib/textosPqr";
+import { textoPesoEnvio, TEXTOS_PESO, TEXTOS_PRECIO } from "../lib/textosTarifas";
 import { useCuenta } from "../lib/useCuenta";
+import { useEnfocarTrasDialogo } from "../lib/useEnfocarTrasDialogo";
 import { useEnLinea } from "../lib/useEnLinea";
 import { useParamsUrl } from "../lib/useParamsUrl";
+import { DialogoAsignarTarifa } from "./DialogoAsignarTarifa";
+import { DialogoCorregirPeso } from "./DialogoCorregirPeso";
 import { DialogoCorregirZona, DialogoDesbloquear, DialogoRetener } from "./DialogosBodega";
 import { BotonesDevolucion, DialogosDecisionDevolucion, type DecisionDevolucion } from "./DialogosDevolucion";
+import { TarjetaPrecio } from "./TarjetaPrecio";
 
 const ENLACE_VOLVER =
   "inline-flex min-h-tactil items-center gap-2 text-sm font-bold text-navy-900 underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-foco";
@@ -517,13 +522,27 @@ export function DetalleEnvio() {
   // La API manda `pqr_sin_cerrar` en null sin `pqr.ver` (T-4.3-55); «Registrar PQR» exige `pqr.gestionar`.
   const registraPqr = permisos.includes("pqr.gestionar");
   const verPqr = permisos.includes("pqr.ver");
-  const [dialogo, setDialogo] = useState<"retener" | "desbloquear" | "zona" | null>(null);
+  const [dialogo, setDialogo] = useState<"retener" | "desbloquear" | "zona" | "peso" | "asignar" | null>(null);
   const cerrarDialogo = () => setDialogo(null);
   const devoluciones = useAccionesDevolucion();
   const [devolucion, setDevolucion] = useState<DecisionDevolucion | null>(null);
   const [exito, setExito] = useState<string | null>(null);
+  // Lo guardado desde «Corregir peso» o «Asignar tarifa»: su aviso recibe el foco, porque el botón puede ya no estar.
+  const [guardado, setGuardado] = useState<string | null>(null);
+  const cajaGuardado = useRef<HTMLDivElement>(null);
+  useEnfocarTrasDialogo(cajaGuardado, guardado);
+  const abrirDeTarifas = (d: "peso" | "asignar") => {
+    setExito(null);
+    setGuardado(null);
+    setDialogo(d);
+  };
+  const alGuardar = (mensaje: string) => {
+    cerrarDialogo();
+    setGuardado(mensaje);
+  };
   const decidirDevolucion = (d: DecisionDevolucion) => {
     setExito(null);
+    setGuardado(null);
     setDevolucion(d);
   };
   const e = envio.data;
@@ -637,6 +656,11 @@ export function DetalleEnvio() {
       </div>
       {envio.isError ? <AvisoSinActualizar que="el envío" alReintentar={() => void envio.refetch()} /> : null}
       {exito ? <Aviso tipo="ok">{exito}</Aviso> : null}
+      {guardado ? (
+        <div ref={cajaGuardado} tabIndex={-1}>
+          <Aviso tipo="ok">{guardado}</Aviso>
+        </div>
+      ) : null}
       <DialogosDecisionDevolucion decision={devolucion} alCerrar={() => setDevolucion(null)} alHecho={setExito} />
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <div className="flex flex-col gap-4">
@@ -647,8 +671,30 @@ export function DetalleEnvio() {
               <Dato etiqueta="Zona" valor={e.zona?.nombre ?? "Sin zona"} />
               <Dato etiqueta="Creado" valor={fechaHora(e.creado_en)} />
               <Dato etiqueta={TEXTOS_PLAZO.etiqueta} valor={<PlazoEntrega envio={e} />} className="sm:col-span-2" />
+              {/* Servicio y peso son del personal de LUCG: a un usuario de cuenta la API no le manda el servicio. */}
+              {e.servicio ? (
+                <>
+                  <Dato etiqueta={TEXTOS_PRECIO.servicio} valor={e.servicio.nombre} />
+                  <Dato etiqueta={TEXTOS_PRECIO.peso} valor={textoPesoEnvio(e.peso_kg, e.peso_origen)} />
+                </>
+              ) : null}
             </dl>
+            {e.puede_corregir_peso ? (
+              <Boton
+                variante="secundario"
+                className="self-start"
+                disabled={!enLinea}
+                aria-label={TEXTOS_PESO.botonGuia(e.guia_lucg)}
+                onClick={() => abrirDeTarifas("peso")}
+              >
+                {TEXTOS_PESO.titulo}
+              </Boton>
+            ) : null}
           </Tarjeta>
+          {/* La API manda `precio` en null sin `tarifas.ver` (D-16 de 5.1). */}
+          {e.precio ? (
+            <TarjetaPrecio precio={e.precio} guia={e.guia_lucg} alAsignar={() => abrirDeTarifas("asignar")} />
+          ) : null}
           <Tarjeta className="flex flex-col gap-2">
             <h2 className="text-xl font-bold text-navy-900">Referencias</h2>
             {e.referencias.length === 0 ? (
@@ -724,6 +770,28 @@ export function DetalleEnvio() {
         alCerrar={cerrarDialogo}
         alDesbloqueado={cerrarDialogo}
       />
+      {dialogo === "peso" ? (
+        <DialogoCorregirPeso
+          envio={{ id: e.id, guia: e.guia_lucg, peso: e.peso_kg, origen: e.peso_origen, bultos: e.bultos.length }}
+          alCerrar={cerrarDialogo}
+          alGuardado={alGuardar}
+        />
+      ) : null}
+      {dialogo === "asignar" ? (
+        <DialogoAsignarTarifa
+          alcance={{
+            tipo: "UNO",
+            envioId: e.id,
+            cuentaId: e.cuenta_id,
+            guia: e.guia_lucg,
+            aceptado: e.precio?.aceptado_el ?? null,
+            provisional: e.precio?.provisional ?? false,
+            sinMunicipio: e.precio?.motivo === "SIN_DESTINO",
+          }}
+          alCerrar={cerrarDialogo}
+          alAsignada={alGuardar}
+        />
+      ) : null}
       <DialogoCorregirZona
         envioId={e.id}
         zonaActual={e.zona ?? null}

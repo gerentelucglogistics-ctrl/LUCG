@@ -1,4 +1,4 @@
-import { CalendarClock, ChartColumn, Gauge, MessageSquareWarning, ReceiptText } from "lucide-react";
+import { CalendarClock, ChartColumn, CircleDollarSign, Gauge, MessageSquareWarning, ReceiptText } from "lucide-react";
 import { matchRoutes } from "react-router-dom";
 import { describe, expect, it, vi } from "vitest";
 import { rutaLoteDevolucion } from "./lib/textosDevolucion";
@@ -252,7 +252,26 @@ describe("rutas de la consola: sección Reportes (4.2, D-05)", () => {
     expect(ruta).toMatchObject({ seccion: "Reportes", texto: "Facturables", permiso: "facturables.ver", Icono: ReceiptText });
     expect(ruta?.oculta).toBeFalsy();
     expect(ruta?.conector).toBeUndefined();
-    expect(indice("reportes/facturables")).toBe(indice("reportes/diario/:id") + 1);
+    expect(indice("reportes/facturables")).toBe(indice("reportes/precios") + 1);
+  });
+
+  it("«Precios por resolver» pide tarifas.ver y va en el menú, antes de «Facturables» (5.1, D-12, D-16)", () => {
+    const ruta = porPath("reportes/precios");
+    expect(ruta).toMatchObject({
+      seccion: "Reportes",
+      texto: "Precios por resolver",
+      permiso: "tarifas.ver",
+      Icono: CircleDollarSign,
+    });
+    expect(ruta?.oculta).toBeFalsy();
+    expect(ruta?.conector).toBeUndefined();
+    expect(indice("reportes/precios")).toBe(indice("reportes/diario/:id") + 1);
+  });
+
+  // Enlaces que escriben las tarifas de la cuenta y Facturables.
+  it("los enlaces de otras pantallas abren «Precios por resolver»", () => {
+    const registradas = rutasConsola.map((r) => ({ path: `/consola/${r.path}` }));
+    expect(matchRoutes(registradas, "/consola/reportes/precios")?.at(-1)?.route.path).toBe("/consola/reportes/precios");
   });
 
   it("no cambia el índice de quien además ve reportes", () => {
@@ -324,5 +343,47 @@ describe("rutas de la consola: cruce de un día (fase 4.4, D-09)", () => {
     expect(matchRoutes(registradas, "/consola/imile/cruce/2026-12-24")?.at(-1)?.route.path).toBe(
       "/consola/imile/cruce/:dia",
     );
+  });
+});
+
+describe("rutas de la consola: tarifas (fase 5.1, D-05, D-16)", () => {
+  const indice = (path: string) => rutasConsola.findIndex((r) => r.path === path);
+
+  it("«Tarifa general» va en el menú de Administración, después de «Cuentas», con tarifas.ver", () => {
+    const ruta = porPath("tarifas/general");
+    expect(ruta).toMatchObject({ texto: "Tarifa general", seccion: "Administración", permiso: "tarifas.ver" });
+    expect(Boolean(ruta?.oculta)).toBe(false);
+    expect(indice("cuentas")).toBeLessThan(indice("tarifas/general"));
+    expect(indice("tarifas/general")).toBeLessThan(indice("usuarios"));
+  });
+});
+
+describe("rutas de la consola: detalle de la tarifa (fase 5.1)", () => {
+  it("va oculto, con tarifas.ver, y «tarifas/general» no cae en él", () => {
+    const ruta = porPath("tarifas/:id");
+    expect(ruta).toMatchObject({ texto: "Detalle de la tarifa", permiso: "tarifas.ver", oculta: true });
+    const rutas = rutasConsola.map((r) => ({ path: `/consola/${r.path}` }));
+    expect(matchRoutes(rutas, "/consola/tarifas/general")?.[0]?.route.path).toBe("/consola/tarifas/general");
+    expect(matchRoutes(rutas, "/consola/tarifas/abc")?.[0]?.route.path).toBe("/consola/tarifas/:id");
+  });
+});
+
+describe("rutas de la consola: formulario de tarifa (fase 5.1)", () => {
+  const registradas = rutasConsola.map((r) => ({ path: `/consola/${r.path}` }));
+
+  it.each([
+    ["cuentas/:id/tarifas/nueva", "Nueva tarifa", "/consola/cuentas/c1/tarifas/nueva"],
+    ["tarifas/general/nueva", "Nueva tarifa general", "/consola/tarifas/general/nueva"],
+    ["tarifas/:id/editar", "Editar tarifa programada", "/consola/tarifas/t1/editar"],
+    ["tarifas/:id/corregir", "Corregir tarifa", "/consola/tarifas/t1/corregir"],
+  ])("«%s» va oculta y exige tarifas.editar", (path, texto, url) => {
+    expect(porPath(path)).toMatchObject({ texto, permiso: "tarifas.editar", oculta: true, seccion: "Administración" });
+    expect(matchRoutes(registradas, url)?.at(-1)?.route.path).toBe(`/consola/${path}`);
+  });
+
+  it("«tarifas/general/nueva» va antes que «tarifas/:id»", () => {
+    const indice = (path: string) => rutasConsola.findIndex((r) => r.path === path);
+    expect(indice("tarifas/general/nueva")).toBeGreaterThan(-1);
+    expect(indice("tarifas/general/nueva")).toBeLessThan(indice("tarifas/:id"));
   });
 });
