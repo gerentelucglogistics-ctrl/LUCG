@@ -5,17 +5,17 @@ current_phase: "5.1"
 current_phase_name: Tarifas con historial
 current_plan: 25
 status: executing
-stopped_at: "Fase 5.1, ola 16: plan 25 con las tareas 1 y 2 hechas; falta promover (espera el run de prod 52258765671). Retomar: /gsd:execute-phase 5.1 --wave 16"
+stopped_at: "Fase 5.1 cerrada y promovida (PR #141); el run de prod 53179639855 espera a jaras97. Siguiente: /clear y /gsd:discuss-phase 5.2"
 last_updated: "2027-01-01T10:30:00.000Z"
 last_activity: 2027-01-01
-last_activity_desc: "Fase 5.1: comprobada en dev y verificada (30 de 30); falta la promoción"
+last_activity_desc: "Fase 5.1 cerrada y promovida a main; prod espera la aprobación de jaras97"
 state_head: 6f35f04623d3b2f92903a9de89f6e7944f971b77
 progress:
   total_phases: 40
-  completed_phases: 28
+  completed_phases: 29
   total_plans: 477
-  completed_plans: 476
-  percent: 70
+  completed_plans: 477
+  percent: 72
 milestone_name: milestone
 ---
 
@@ -23,13 +23,13 @@ milestone_name: milestone
 
 ## Dónde vamos
 
-**Fase 5.1 (Tarifas con historial) cerrada en dev el 2027-01-01; falta promoverla** (ADR-040): 26 planes en 16 olas, con la migración
-0034; ciclo 1 en el PR #139. El plan 25 queda abierto hasta la promoción, que espera a que jaras97 resuelva el run de prod
-52258765671 de la 4.4. Siguiente fase: 5.2.
+**Fase 5.1 (Tarifas con historial) completada en dev y promovida el 2027-01-01** (ADR-040): 26 planes en 16 olas, con la migración
+0034; ciclos en los PR #139 y #140; promoción en el #141 (merge `a251e32`). Prod: run 53179639855, en espera de la aprobación de
+jaras97 (leído el 2027-01-01). Siguiente fase: 5.2.
 
 - R60 completo para última milla. H5 sigue sin marcar: pide un mes de un cliente directo sin ayuda.
-- `05.1-VERIFICATION.md`: 30 de 30, sin huecos, en `human_needed` por la decisión de cobro de abajo. `05.1-SECURITY.md`: 63 de 65
-  amenazas cerradas; las otras dos se cierran al promover.
+- `05.1-VERIFICATION.md`: 30 de 30, sin huecos, en `human_needed` por la decisión de cobro de abajo. `05.1-SECURITY.md`: las 65
+  amenazas cerradas.
 - Trazabilidad en `verificacion.md` de la fase y revisión en `05.1-REVIEW.md`; lo aplazado, en su `deferred-items.md`.
 
 Pendientes de personas (no bloquean):
@@ -39,12 +39,12 @@ Pendientes de personas (no bloquean):
 - **LUCG:** cargar las tarifas reales de cada cuenta y la general, y asignarlas en «Precios por resolver», **antes** de confirmar un
   mes: lo confirmado sin precio queda sin valor para siempre.
 - **LUCG:** decir si la tarifa de IMILE cobra kilo adicional: su archivo trae peso 0 y todos saldrían «sin peso».
-- **jaras97:** aprobar el run de prod de la 5.1 fuera de una importación o del cierre de rutas; la 0034 bloquea los envíos mientras corre.
+- **jaras97:** aprobar el run de prod 53179639855 (5.1) fuera de una importación o del cierre de rutas; la 0034 bloquea los envíos mientras corre.
 
 **Fase 4.4 (Inventario inicial, capacitación y operación en paralelo) completada en dev y promovida el 2026-12-28**
 (ADR-038 y ADR-039): 30 planes en 17 olas, con las migraciones 0032 (cruce) y 0033 (rol de copias); ciclos en los PR #134 y #135;
-promoción en el #136 (merge `eb70e80`). Prod: run 52258765671, en espera de la aprobación de jaras97 (leído el
-2026-12-28). Siguió la 5.1 (arriba).
+promoción en el #136 (merge `eb70e80`). Prod: run 52258765671, aprobado y
+en success el 2027-01-01. Siguió la 5.1 (arriba).
 
 - **H4 no está cumplido.** Pide diez días reales sin diferencias por explicar, y LUCG no tiene fecha de arranque (D-01, D-20).
 - N03 y N07 parciales; N01 sigue pendiente, con el cruce medido en local.
@@ -53,7 +53,6 @@ promoción en el #136 (merge `eb70e80`). Prod: run 52258765671, en espera de la 
 
 Pendientes de personas (no bloquean):
 
-- **jaras97:** aprobar el run de prod 52258765671.
 - **jaras97:** antes de marcar H4, revisar los días que quedaron antes del inicio (sección 11 de `arranque-mvp.md`).
 - **LUCG:** cuenta de Backblaze B2 y las dos llaves `age` de prod, las dos del mismo tipo (`copias.md`).
 - **LUCG:** fecha de arranque, teléfono de coordinación, hora de carga del archivo de entregas, y si los repartidores registran
@@ -831,6 +830,4 @@ Progress: [███████░░░] 70% (28 de 40 fases completas)
 
 ### Blockers
 
-- **Prod caído (visto la tarde del 2026-12-31):** la API responde «Application not found». «Salud diaria» falla desde el 2026-12-28
-  21:31 UTC. El desarrollador renovó el plan de Railway el 2026-12-31 y dev ya funciona, compilado de nuevo. A prod lo levantaría el run
-  52258765671 (4.4), que compila desde cero y espera la aprobación de jaras97. También frena la promoción de la 5.1.
+- Ninguno. Prod estuvo caído desde el 2026-12-28 (Railway apagado) y volvió el 2027-01-01 con el run 52258765671 de la 4.4.

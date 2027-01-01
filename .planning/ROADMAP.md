@@ -58,7 +58,7 @@ Compuerta: diez días de conciliación sin diferencias; MVP en prod.
 
 ## H5 Portal y clientes directos (sem 19–24) — R60–R66, R33 (en 5.4, D-16 de 2.3)
 
-- [ ] 5.1 Tarifas con historial
+- [x] 5.1 Tarifas con historial
 - [ ] 5.2 Portal transaccional y de aliados
 - [ ] 5.3 Mostrador, envíos salientes, transportador tercero
 - [ ] 5.4 Recogidas y viajes troncales con modalidad y costo
@@ -1241,7 +1241,7 @@ Plans:
 - [x] 05.1-24-PLAN.md — (ola 15) revisión final, suite desde cero y ciclo 1 en dev
 
 **Wave 16** *(blocked on Wave 15 completion)*
-- [ ] 05.1-25-PLAN.md — (ola 16) comprobaciones en dev, trazabilidad, ciclo 2 y promoción a prod; punto de control condicional
+- [x] 05.1-25-PLAN.md — (ola 16) comprobaciones en dev, trazabilidad, ciclo 2 y promoción a prod; punto de control condicional
 
 ### Phase 5.2: Portal transaccional y de aliados
 

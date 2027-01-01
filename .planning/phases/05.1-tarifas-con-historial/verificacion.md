@@ -355,3 +355,41 @@ tarifa general y de 600 envíos. «Parcial» dice qué parte no tiene prueba aut
 
 R60 se sondeó como `unclassified` y sigue así: es un supuesto, no algo cubierto. El servicio es solo última milla; el origen y las
 demás modalidades son de la 5.3.
+
+## Ciclo 2
+
+`just cierre-fase` el 2027-01-01; fusión a las 05:34 de Bogotá y despliegue terminado a las 05:55.
+
+PR del ciclo 2: #140 (https://github.com/gerentelucglogistics-ctrl/LUCG/pull/140), fusionado por `lucglogisticsbot`; SHA de
+fusión y release `93949d2d60c3d028bf98bfa6c10d903f777376ba`.
+
+| Comprobación | Resultado |
+|---|---|
+| CI del PR y de `dev` | en verde; en `dev` se saltan `visual-sitio` y `e2e-preview`, que corrieron en el PR |
+| Despliegue a dev | https://github.com/gerentelucglogistics-ctrl/LUCG/actions/runs/53126306907, todos los jobs en success |
+| API de dev | versión `93949d2`, `db: true`, rol `lucg_api` |
+| Playwright (dev) | 181 en verde, 0 inestables y 10 saltadas, 10,5 min |
+| `tarifas.spec` | 5 en verde y 2 saltadas, las mismas del ciclo 1 |
+| Contrato de API | VERDE: 204 operaciones (17 excluidas), 4.500 casos, 0 respuestas 5xx, 0 respuestas 401, 322 s de 360, semilla `5226442031` |
+
+- **El contrato se acerca a su límite:** 253 s en el ciclo 1 y 322 s en este, de 360.
+- **«Salud diaria» en rojo del 28 al 31 de diciembre, en dev y en prod.** En la del 31, a las 13:48 de Bogotá, la API de prod no
+  respondió (https://github.com/gerentelucglogistics-ctrl/LUCG/actions/runs/53019842229). Ese día Railway estuvo apagado. Dev ya
+  responde; prod no se comprobó desde aquí.
+- La rama de la fase se recreó desde `dev` después de la fusión.
+
+## Cierre
+
+`just promover-prod "Fase 5.1: tarifas con historial"` el 2027-01-01, sin otro run de prod en espera ni PR abiertos hacia `main`.
+
+PR de promoción: #141 (https://github.com/gerentelucglogistics-ctrl/LUCG/pull/141), `dev` → `main`, fusionado por
+`lucglogisticsbot` a las 13:20 de Bogotá; merge `a251e32e7d559cb7630f373bbb1df9cc94c8b556`.
+
+- **Run de prod de la 5.1:** https://github.com/gerentelucglogistics-ctrl/LUCG/actions/runs/53179639855, en `waiting` al escribir esto. Lo aprueba jaras97.
+- **Migraciones que lleva:** solo `20261229000000_0034_tarifas.sql`. Bloquea los envíos mientras corre: conviene aprobarlo fuera de
+  una importación o del cierre de rutas.
+- **Run de la 4.4 (52258765671):** aprobado por una persona, terminó en success a las 12:51 de Bogotá. Aplicó la 0032 y la 0033 y
+  prod volvió a responder: versión `eb70e80`, `db: true`, leído en el registro del run. El paso de las copias se saltó porque
+  `RESPALDO_ACTIVO` no está activa; es un pendiente de la 4.4.
+- El agente no aprobó, canceló ni relanzó ningún run de prod.
+- Sin comprobar: la 5.1 en prod, que depende de esa aprobación.
