@@ -297,10 +297,9 @@ Sentry y registros (solo lectura, últimas 24 h de `dev`, versión `76cbe14`):
 - Registros de Railway dev: `worker`, 3.630 líneas, 0 trazas y 0 errores; en las últimas 4.000 de `api`, las 27 respuestas 500 son
   las de la carga descrita arriba.
 
-`completar_precios`: 42 vueltas entre las 15:10 y las 22:00, las 42 en `Success`, la más larga de 0,65 s. **Los pendientes no se
-volvieron a contar** (esta sesión no tuvo lectura de la base); el último conteo es el de las 15:42, hecho antes de esta tarea: 0
-envíos sin fila de precio.
+`completar_precios`: 42 vueltas entre las 15:10 y las 22:00, las 42 en `Success`, la más larga de 0,65 s. **Pendientes: 0**, contados a
+las 22:12 en la base de dev (MCP, solo lectura): 2.915 envíos, todos con su fila de precio; 7 con precio y 2.908 sin tarifa.
 
 Tarifa general en dev: ninguna; la API responde `SIN_GENERAL`, sin vigente y con el historial vacío, así que las pruebas no
-crearon ninguna. Las cinco tarifas de cuenta vistas son de cuentas «E2E Tarifas» e «IMILE E2E Tarifas»; IMILE no tiene. Esta
+crearon ninguna; la base también da 0 a las 22:12. Las cinco tarifas de cuenta vistas son de cuentas «E2E Tarifas» e «IMILE E2E Tarifas»; IMILE no tiene. Esta
 comprobación no creó usuarios, envíos ni tarifas.
