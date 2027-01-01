@@ -214,3 +214,144 @@ Migraciones de la fase frente a `origin/dev`: solo `20261229000000_0034_tarifas.
 - **Duración del contrato:** 259 s con la máquina saturada; en 4.4 fueron 17 s. No sirve para prever la de dev, que se mide en el ciclo 1.
 - `tarifas.spec` corrió también como bodega (D-16), con un usuario de bodega local.
 - Los proyectos de Playwright del repartidor corren en CI, contra `preview` y dev.
+
+## Ciclo 1
+
+`just cierre-fase` el 2026-12-31, de 14:35 a 15:42 de Bogotá.
+
+PR del ciclo 1: #139 (https://github.com/gerentelucglogistics-ctrl/LUCG/pull/139), fusionado por `lucglogisticsbot`; SHA de
+fusión y release `76cbe14b270d3b266e1bf48bbeb1a56d86c33731`.
+
+| Comprobación | Resultado |
+|---|---|
+| Despliegue a dev | https://github.com/gerentelucglogistics-ctrl/LUCG/actions/runs/53031142037, todos los jobs en success |
+| API de dev | versión `76cbe14`, `db: true`, rol `lucg_api` |
+| Migraciones | `20261229000000` en la lista de dev (MCP, solo lectura). No hay `20261229000100`: S-8 quedó síncrono |
+| RLS | activa en las siete tablas nuevas, todas con políticas |
+| `completar_precios` | 4 vueltas terminadas en el worker de dev, la última a las 15:40 de Bogotá |
+| Playwright (dev) | 180 en verde, 1 inestable y 10 saltadas, 10,9 min |
+| `tarifas.spec` | 5 en verde y 2 saltadas: la tarifa general y la de 600 envíos, que solo corren en local |
+| Contrato de API | VERDE: 204 operaciones (17 excluidas), 4.500 casos, 0 respuestas 5xx, 0 respuestas 401, 253 s de 360, semilla `1126931131` |
+
+- Envíos sin fila de precio en dev: 0 (2.915 envíos y 2.915 filas, a las 15:42, después de los e2e).
+- Tarifas generales en dev (`cuenta_id` nulo): 0. Hay 5 tarifas de cuenta.
+- **D-16 como bodega no se probó en dev:** allá no hay usuario de bodega de e2e. Queda para «Comprobaciones en dev» (plan 25).
+- **Railway:** estuvo apagado y se renovó el plan el 2026-12-31. Railway intentó reiniciar `api` y `worker` de dev sin compilar y
+  fallaron. Se compilaron de nuevo con el código de `origin/dev`, sin la 5.1, antes de fusionar.
+- **Primera CI del PR en rojo:** 1 fallo de 10.011, en `inventario/test_pdf.py`. El lector de PDF de las pruebas fallaba con ciertos
+  bytes al azar; es anterior a la fase y no toca la aplicación. Corregido con su prueba en `2b7aae26`.
+- **Prueba inestable:** `driver-sin-red.spec.ts`, caso 2, en WebKit; pasó al repetir. En `deferred-items.md`.
+- La rama de la fase se recreó desde `dev` después de la fusión.
+
+## Comprobaciones en dev
+
+2026-12-31, de 22:00 a 22:12 de Bogotá, versión `76cbe14`, con el coordinador del simulacro (ve tarifas y no las cambia) y desde
+una Mac. El punto 3 y el formulario se completaron el 2027-01-01 con usuarios «E2E» creados para eso. Una medida del punto 1 pasó
+de 2 s.
+
+Tiempos en dev: **una de las medidas pasó de 2 s** (tope 2 s). Tres por consulta, en segundos:
+
+| Consulta | 1 | 2 | 3 |
+|---|---|---|---|
+| Tarifas de la cuenta, cuenta de prueba con tarifa | 0,38 | 0,19 | 0,18 |
+| Tarifas de la cuenta, IMILE | 0,34 | 0,20 | 0,20 |
+| Tarifa general | 0,19 | 0,19 | 0,21 |
+| Detalle de una tarifa | 0,20 | 0,18 | 0,19 |
+| Por resolver, todas (2.908 envíos) | 0,25 | 0,24 | 0,28 |
+| Por resolver, IMILE | 0,27 | 0,27 | 0,25 |
+| Facturables, meses de IMILE | 1,43 | **2,08** | 1,17 |
+| Facturables de IMILE 2026-10, resumen (1.586 envíos) | 1,04 | 1,51 | 1,10 |
+| Facturables de IMILE 2026-10, envíos | 1,29 | 1,13 | 1,21 |
+| Facturables de la cuenta de prueba 2026-11, resumen | 0,18 | 0,19 | 0,19 |
+| Facturables de la cuenta de prueba 2026-11, envíos | 0,20 | 0,16 | 0,17 |
+
+Todas respondieron 200. La consulta de meses se repitió diez veces después, sin cambiar nada: 1,51, 0,97, 1,04, 1,09, 1,40,
+1,00, 1,53, 1,71, 1,13 y 1,56; ninguna pasó de 2 s. La medida de 2,08 sigue contando. Causa, leída en el
+código: `facturables.meses` arma el `panorama` completo solo para contar por mes, y crece con lo que está sin confirmar. El tope de 2 s
+es de este plan; ningún requisito lo pide para esta consulta. No frena la fase: queda en `deferred-items.md`.
+
+Lighthouse /consola/tarifas: pestaña «Tarifas» de una cuenta: móvil performance=98 accessibility=100 best-practices=100; escritorio
+performance=96 accessibility=100 best-practices=100. «Precios por resolver»: móvil performance=98 accessibility=100
+best-practices=100; escritorio performance=99 accessibility=100 best-practices=100. Formulario de tarifa nueva (2027-01-01, como
+superadministrador): móvil performance=98 accessibility=100 best-practices=100; escritorio performance=96 accessibility=100
+best-practices=100. Los JSON quedaron fuera del repositorio.
+
+Precio por rol en dev: bodega y una cuenta reciben el envío sin precio. El mismo envío, de una cuenta «IMILE E2E Tarifas», se pidió
+a la API con tres sesiones reales el 2027-01-01 y se miró el JSON completo:
+
+| Sesión | Envío | `precio` | Otros campos de dinero con valor | Tarifas de la cuenta y general |
+|---|---|---|---|---|
+| Superadministrador (control) | 200 | con desglose y total | solo los de `precio` | 200 y 200 |
+| Bodega | 200 | `null` | ninguno | 403 y 403 |
+| Consulta, de la cuenta dueña del envío | 200 | `null` | ninguno | 403 y 403 |
+
+Sentry y registros (solo lectura, últimas 24 h de `dev`, versión `76cbe14`):
+
+- **Errores causados por esta comprobación:** 102 `TimeoutError` de la cola de conexiones (`QueuePool limit of size 3 overflow
+  2`) en la ruta de tarifas de cuenta, entre las 22:02 y las 22:03. Un guion mío pidió las tarifas de las 553 cuentas de dev a la
+  vez; la API respondió 500 y 502 y volvió a arrancar, y a las 22:04 ya respondía bien. No se cambió código. Quedan los dos
+  asuntos abiertos en Sentry.
+- Fuera de esos: ningún error de las rutas de tarifas, precio o facturables. `sw.js load failed` en la app del repartidor, ya
+  conocido. Seis avisos de consultas repetidas (novedades, devoluciones, operación, verificación del cierre de IMILE y los dos
+  exportables de liquidación).
+- **Aviso ajeno a la fase, por mirar:** «Cron failure: respaldo». El monitor marca como perdidas las copias nocturnas de dev del
+  29, 30 y 31 de diciembre; la última buena es la del 28. Causa sin investigar.
+- Datos personales: en el último evento de cada asunto no hay tokens; los correos que aparecen están en los datos del commit de la
+  versión (autor y mensajes), no en los del evento. El usuario va sin correo, nombre ni id; tres eventos traen ubicación
+  aproximada (`geo`).
+- Registros de Railway dev: `worker`, 3.630 líneas, 0 trazas y 0 errores; en las últimas 4.000 de `api`, las 27 respuestas 500 son
+  las de la carga descrita arriba.
+
+`completar_precios`: 42 vueltas entre las 15:10 y las 22:00, las 42 en `Success`, la más larga de 0,65 s. **Pendientes: 0**, contados a
+las 22:12 en la base de dev (MCP, solo lectura): 2.915 envíos, todos con su fila de precio; 7 con precio y 2.908 sin tarifa.
+
+Tarifa general en dev: ninguna; la API responde `SIN_GENERAL`, sin vigente y con el historial vacío, así que las pruebas no
+crearon ninguna; la base también da 0 a las 22:12. Las cinco tarifas de cuenta vistas son de cuentas «E2E Tarifas» e «IMILE E2E Tarifas»; IMILE no tiene. Estas
+comprobaciones no crearon envíos ni tarifas. Crearon tres usuarios «E2E» en dev, autorizados por jaras97: bodega y consulta quedan
+activos para repetir D-16, con sus claves en el llavero; el superadministrador temporal se desactivó por la API al terminar (su
+sesión anterior responde 403 y no puede volver a entrar).
+
+## Trazabilidad
+
+Las pruebas de la API están en `apps/api/tests/`, las de la consola en `apps/web/src/consola/pantallas/` y el recorrido en
+navegador en `e2e/tarifas.spec.ts`. «Suite local» las corrió todas; «Ciclo 1» corrió `tarifas.spec` en dev, sin los casos de la
+tarifa general y de 600 envíos. «Parcial» dice qué parte no tiene prueba automática.
+
+| Decisión | Plan(es) | Prueba | Evidencia |
+|---|---|---|---|
+| D-01 cobro por envío, con valor opcional por bulto adicional | 03, 04, 19 | `tarifas/test_calculo.py`, `test_total_con_kilo_y_bulto_adicional` | «Suite local»; «Revisión final», R1 |
+| D-02 peso incluido más kilo adicional, sin rangos | 03, 19 | `tarifas/test_calculo.py`, `test_sin_kilo_adicional_el_peso_no_cambia_el_total` | «Suite local»; «Revisión final», R1 |
+| D-03 destino: precio general y excepciones por municipio o zona; gana la más específica | 03, 06, 19, 23 | `tarifas/test_calculo.py`, `test_elegir_destino`; `tarifas/test_precios.py`, `test_la_zona_cambia_el_destino_y_no_la_tarifa` | «Suite local». Abierto: IM-01 de `05.1-REVIEW.md`, corregir la zona a otro municipio no cambia el precio; sin prueba de ese caso |
+| D-04 catálogo de servicios con uno solo, «Última milla» | 01, 04, 24 | `test_migracion_0034.py`, `test_catalogo_de_servicios`; `scripts/tests/dominio_check.py` | «Revisión final», R8. «Uno solo» es decisión de no construir más |
+| D-05 tarifa general solo para cuentas que no son aliados y no tienen propia | 01, 05, 06, 12, 18 | `tarifas/test_precios.py`, `test_un_aliado_sin_tarifa_propia_nunca_usa_la_general`; `test_migracion_0034.py`, `test_un_aliado_no_usa_la_general`; `tarifas/test_asignacion.py`, `test_a_un_aliado_ni_la_general_ni_la_de_otra_cuenta_422` | «Suite local»; «Comprobaciones en dev» (ninguna general creada por pruebas) |
+| D-06 decide la fecha de aceptación: llegada a bodega en aliados, creación de la guía en las demás | 04, 05 | `tarifas/test_recorrido.py`, `test_un_aliado_espera_su_llegada` y `test_de_la_tarifa_al_precio_del_envio`; `tarifas/test_precios.py`, `test_un_aliado_anunciado_toma_precio_al_recibirse` | «Suite local» |
+| D-07 precio guardado con desglose; solo cambia con recálculo registrado | 04, 05, 08, 09, 13 | `tarifas/test_recorrido.py`, `test_guarda_desglose_servicio_peso_e_historial`; `reportes/test_confirmacion.py`, `test_tras_confirmar_un_cambio_de_peso_no_mueve_el_precio` | «Suite local»; «Revisión final», R3 |
+| D-08 primera tarifa desde hoy, siguientes desde mañana; nada retroactivo | 01, 26, 06 | `tarifas/test_alta.py`, `test_la_segunda_tarifa_empieza_desde_manana` y `test_una_tarifa_no_empieza_en_el_pasado`; `test_migracion_0034.py`, `test_dos_vigencias_no_se_traslapan` | «Suite local» |
+| D-09 corrección con motivo y recálculo; dice cuántos cambian; no toca listas confirmadas | 08, 11, 14, 19 | `tarifas/test_correccion.py`, `test_el_efecto_dice_cuanto_cambia_sin_escribir_nada` y `test_los_congelados_no_cambian_y_se_cuentan`; `RevisionTarifa.test.tsx`; `tarifas.spec` | «Mediciones», corrección con muchos envíos; «Ciclo 1». En dev no se midió una corrección grande |
+| D-10 peso declarado, opcional; bodega lo corrige y el precio se recalcula | 07, 09, 20, 21 | `recepcion/test_plantilla.py`, `test_plantilla_anterior_sin_la_columna_del_peso`; `bodega/test_peso.py`, `test_corregir_recalcula_con_rastro`; `NuevoEnvio.test.tsx` | «Suite local» |
+| D-11 sin peso, precio base y marca «sin peso» solo si hay kilo adicional | 03, 12, 22 | `tarifas/test_calculo.py`, `test_sin_peso_cobra_el_base_y_marca_solo_si_hay_kilo_adicional`; `tarifas/test_por_resolver.py`, `test_sin_peso_solo_si_la_tarifa_cobra_kilo_adicional` | «Suite local» |
+| D-12 sin tarifa se opera igual; lista por resolver; aviso que no bloquea; asignar con motivo | 05, 12, 13, 22 | `tarifas/test_precios.py`, `test_un_envio_sin_tarifa_se_opera_igual`; `tarifas/test_por_resolver.py`, `test_aceptado_antes_de_la_primera_tarifa`; `reportes/test_confirmacion.py`, `test_sin_tarifa_y_sin_peso_avisan_y_no_impiden_confirmar` | «Suite local»; «Ciclo 1». Abierto: asignar a un devuelto muestra el precio de entrega (`deferred-items.md`, ola 6) |
+| D-13 devolución cobrable, opcional; el intento fallido no se cobra | 09, 10, 13 | `reportes/test_facturables.py`, `test_la_devolucion_suma_solo_si_su_tarifa_la_cobra`; `reportes/test_confirmacion.py`, `test_un_mes_con_solo_una_devolucion_cobrada_se_confirma_y_bloquea_al_siguiente` | «Suite local». Parcial: ninguna prueba nombra el intento fallido. Con un contrato que factura antes de la entrega, ver «Revisión final» |
+| D-14 sin recargos por valor declarado ni por recaudo | 02, 24 | Parcial: es no construir. `tarifas/test_alta.py`, `test_valores_fuera_de_rango_422`, rechaza un campo `recargo`; ninguna prueba varía valor declarado o recaudo | «Revisión final», R8 |
+| D-15 facturables con valor, total y avisos, en pantalla y Excel; confirmadas sin cambio; no es factura | 03, 10, 13, 21 | `reportes/test_exportacion_facturables.py`, `test_los_valores_del_libro_suman_los_totales_del_resumen`; `reportes/test_lista_v1.py`; `Facturables.test.tsx` | «Suite local»; «Revisión final», R6. Parcial: que el envío no pase a PREFACTURADO no tiene prueba propia; lo dice `reportes/facturables.py` |
+| D-16 superadministrador cambia; coordinador ve y resuelve; bodega y repartidor no ven precios | 02, 07, 09, 15, 18, 20 | `test_permisos.py`, `test_permisos_de_tarifas_y_peso`; `tarifas/test_alta.py`, `test_el_coordinador_lee_y_no_crea`; `tarifas/test_permisos_precio.py` | «Revisión final», R4; «Comprobaciones en dev», precio por rol (bodega y consulta). El repartidor, solo en local |
+| D-17 pesos enteros y antes de impuestos | 04, 10, 17, 21 | `tarifas/test_calculo.py` (total entero); `reportes/test_exportacion_facturables.py`, `test_el_resumen_con_valores`; `TarjetaPrecio.test.tsx` | «Suite local» |
+| D-18 el kilo empezado se cobra completo | 03 | `tarifas/test_calculo.py`, `test_total_con_kilo_y_bulto_adicional` (5,001 kg cobra un kilo adicional) | «Suite local» |
+| D-19 la indemnización legal sigue aplazada; ajustar la referencia «desde 5.1» | 02, 24 | Parcial: es no construir y documentar; sin prueba automática de la regla. `docs/legal/impacto-por-fase.md` y `polizas-y-siniestros.md` | «Revisión final», R8 |
+| D-20 entrega parcial paga el precio completo; la devolución no se suma aparte | 03, 09, 10 | `reportes/test_facturables.py`, `test_con_entrega_parcial_se_cobra_el_precio_completo_y_ninguna_devolucion`; `tarifas/test_detalle_precio.py`, `test_parte_entregada_cobra_la_entrega_completa` | «Suite local». Abierto: con un bulto siniestrado además, la lista no cobra (`deferred-items.md`, ola 5) |
+| D-21 IMILE entregado sin llegada: fecha de entrega provisional; la llegada recalcula | 05, 20 | `tarifas/test_precios.py`, `test_entregado_sin_llegada_usa_la_entrega_provisional` y `test_la_llegada_tardia_reemplaza_la_fecha_provisional` | «Suite local» |
+| D-22 sin municipio: precio general si no hay excepciones; si las hay, por resolver | 03, 05, 12 | `tarifas/test_calculo.py`, `test_elegir_destino`; `tarifas/test_recorrido.py`, `test_sin_municipio_y_con_excepciones_falta_el_destino`; `tarifas/test_asignacion.py`, `test_sin_destino_aplica_los_valores_de_todos_los_destinos` | «Suite local» |
+
+| Criterio | Prueba | Evidencia |
+|---|---|---|
+| SC1 tarifa de cuenta y general con excepciones; hoy, luego mañana; sin traslape | `tarifas/test_alta.py`; `tarifas/test_general.py`; `tarifas/test_vigencia.py`, `test_la_base_impide_el_traslape_aunque_no_se_vea_la_otra`; `tarifas.spec` | «Suite local»; «Ciclo 1». Parcial: la general con excepciones solo se siembra por fábrica (`tarifas/test_precios.py`); ninguna prueba la crea por la API o la pantalla |
+| SC2 precio con desglose según la vigente al aceptar; aliado sin propia, «sin tarifa»; IMILE sin llegada, provisional | `tarifas/test_recorrido.py`; `tarifas/test_precios.py`; `tarifas/test_completar.py` | «Suite local»; «Comprobaciones en dev» (2.915 envíos con fila de precio, 0 pendientes). Ver IM-01 en D-03 |
+| SC3 peso en «Nuevo envío» y plantilla; bodega corrige sin ver precios; historial; kilo completo | `recepcion/test_precio_captura.py`; `recepcion/test_relaciones.py`, `test_con_peso_guarda_el_declarado_y_reporta_el_ambiguo`; `bodega/test_peso.py`, `test_a_bodega_nada_le_habla_del_precio`; `tarifas/test_calculo.py`; `tarifas.spec` | «Suite local» (incluye `tarifas.spec` como bodega); «Ciclo 1» |
+| SC4 corregir muestra cuántos cambian, exige motivo y no toca listas confirmadas | `tarifas/test_correccion.py`, `test_el_efecto_dice_cuanto_cambia_sin_escribir_nada`, `test_el_motivo_lleva_al_menos_diez_caracteres` y `test_los_congelados_no_cambian_y_se_cuentan`; `tarifas.spec` | «Suite local»; «Ciclo 1»; «Mediciones» |
+| SC5 el coordinador ve y asigna con motivo, uno o varios; sin municipio y sin excepciones, precio general | `tarifas/test_asignacion.py`, `test_asignar_a_uno_deja_precio_y_rastro` y `test_seiscientos_en_una_vez`; `PreciosPorResolver.test.tsx`; `tarifas/test_calculo.py`, `test_elegir_destino` | «Suite local»; «Ciclo 1»; «Comprobaciones en dev» (tiempos de «Por resolver») |
+| SC6 facturables con valor, total antes de impuestos y avisos, en pantalla y Excel; confirmadas sin cambio | `reportes/test_api_facturables.py`, `test_los_envios_de_todas_las_paginas_suman_el_total_de_la_lista`; `reportes/test_exportacion_facturables.py`; `reportes/test_lista_v1.py`; `Facturables.test.tsx`; `tarifas.spec` | «Suite local»; «Revisión final», R6; «Ciclo 1» |
+| SC7 devolución solo si la tarifa la trae; parcial paga completo; ningún envío en dos listas | `reportes/test_facturables.py`, `test_la_devolucion_suma_solo_si_su_tarifa_la_cobra` y `test_con_entrega_parcial_se_cobra_el_precio_completo_y_ninguna_devolucion`; `test_migracion_0034.py`, `test_un_envio_no_se_cobra_en_dos_listas` | «Suite local». Abiertos: los casos de cobro anotados en D-13 y D-20 |
+| SC8 bodega, repartidor y roles externos no reciben precios en ninguna respuesta | `tarifas/test_permisos_precio.py`, `test_ninguna_lectura_de_la_api_lleva_el_precio` y `test_ninguna_escritura_responde_con_el_precio` | «Revisión final», R4; «Comprobaciones en dev», precio por rol. El seguimiento público no tiene ruta todavía (`deferred-items.md`, ola 9) |
+
+R60 se sondeó como `unclassified` y sigue así: es un supuesto, no algo cubierto. El servicio es solo última milla; el origen y las
+demás modalidades son de la 5.3.

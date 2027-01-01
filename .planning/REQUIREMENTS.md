@@ -122,7 +122,7 @@ Numeración estable. Cada fase referencia los requisitos que cubre.
 | R52 | Phase 4.2 (H4) | Partial (fase 4.2: correo; WhatsApp por enlace sin construir, D-18; avisos al destinatario en H5; no incluye la lista de facturables, que no tiene requisito propio) |
 | R53 | Phase 4.3 (H4) | Complete (fase 4.3) |
 | R54 | Phase 4.3 (H4) | Partial (reporte diario probado de punta a punta en 4.3; falta el teléfono de coordinación en prod) |
-| R60 | H5 (fase por definir) | Pending |
+| R60 | Phase 5.1 (H5) | Complete (fase 5.1: solo última milla, en dev; origen y demás modalidades en 5.3; falta decidir qué precio paga un envío cuya zona se corrige a otro municipio; ver .planning/phases/05.1-tarifas-con-historial/verificacion.md) |
 | R61 | H5 (fase por definir) | Pending |
 | R62 | H5 (fase por definir) | Pending |
 | R63 | H5 (fase por definir) | Pending |

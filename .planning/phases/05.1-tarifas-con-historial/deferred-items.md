@@ -200,3 +200,64 @@ De la suite local:
 
 - **`test_pendientes_sin_repartidores` (liquidación) falla después del e2e:** exige cero repartidores activos en la base. No es de esta fase.
   Propuesta: desactivarlos dentro de la transacción de la prueba, como hace `apartar_tarifa_general` con la tarifa.
+
+## Vistos en el ciclo 1 (plan 24)
+
+- **`e2e/driver-sin-red.spec.ts`, caso 2, en WebKit contra dev:** esperó 45 s el aviso «Todo subido» y pasó al repetir. Causa sin
+  investigar; mirarla si se repite.
+- **`NuevaPqr.test.tsx`, «un 422 cae en su campo»:** falló por el foco en la CI del PR de Dependabot que actualiza librerías de npm
+  (run 53001654509). En el PR #139 pasó. Revisarlo antes de fusionar esa actualización.
+
+## Vistos al cerrar la fase (plan 25)
+
+**Decisión de cobro pendiente (jaras97, con LUCG). Hay que tomarla antes de confirmar en prod un mes con una tarifa que tenga excepciones
+por municipio:**
+
+- **Corregir la zona a otro municipio no cambia el precio (IM-01 de `05.1-REVIEW.md`).** El destino sale del municipio declarado al crear
+  el envío. Declarado para Apartadó y corregido a una zona de Turbo, sigue con el precio de Apartadó; sin municipio y ya clasificado en
+  Turbo, paga el de todos los destinos. ADR-040 §2 no lo contempla. En dev no hay ningún envío así (0 de 2.915, el 2026-12-31).
+  Propuesta: si el envío tiene zona, usar el municipio de la zona, y anotarlo en ADR-040.
+
+**Conviene decidir a la vez:** un envío con un bulto entregado y otro siniestrado no se cobra nunca. Viene de la 2.2 y sigue abierto en
+`docs/dominio/riesgos-abiertos.md`; D-20 no nombra el siniestro.
+
+De la trazabilidad, sin prueba propia: crear la tarifa **general con excepciones** por la API o la pantalla, que el **intento fallido** no
+se cobra, y que el envío no pasa a PREFACTURADO. El repartidor sin precios se comprobó solo en local.
+
+De las comprobaciones en dev:
+
+- **Meses facturables de IMILE, una medida de 2,08 s** (tope del plan: 2 s); otras doce, de 0,97 a 1,71 s. La consulta arma el
+  detalle completo solo para contar por mes y crece con lo que está sin confirmar. Con 600 envíos diarios (unos 18.000 al mes) pasaría
+  de 2 s: es extrapolación, sin medir. Propuesta: contar por mes en SQL.
+- **La API de dev se cae con muchas lecturas a la vez:** unas 550 peticiones simultáneas a las tarifas agotaron las conexiones (3 más 2
+  de reserva), dieron 500 y 502, y la API volvió a arrancar. Fue un guion de medición, no uso real. Propuesta: responder 503 con espera
+  corta y revisar por qué reinicia. Quedan abiertos en Sentry los asuntos `API-D` y `API-E`.
+- **Copias nocturnas de dev perdidas el 29, 30 y 31 de diciembre** (monitor `respaldo`). Es de la 4.4. Coincide con los días en que Railway
+  estuvo sin plan, pero la causa no se investigó: confirmar que la próxima corrida sale bien.
+- **D-16 en el pipeline:** ya existen en dev usuarios «E2E» de bodega y de consulta, con sus claves en el llavero de jaras97. Falta pasarlos
+  a los secretos de dev de GitHub y al workflow para que `tarifas.spec` lo compruebe en cada despliegue.
+
+Menores de `05.1-REVIEW.md` y avisos de `05.1-SECURITY.md`, sin corregir:
+
+- **MN-01:** un envío que falle al completar su precio deshace el lote y se vuelve a elegir en cada vuelta. No se encontró un caso real.
+- **MN-02:** los envíos creados entre la migración y el despliegue de la API quedan sin `servicio` y su ficha no muestra el peso. En dev, 0.
+  Contarlos en prod después de promover.
+- **MN-03:** una tarifa programada no se puede editar si uno de sus destinos se desactivó.
+- **MN-04:** la migración da por aceptado un envío de aliado cuya entrega se deshizo. Contar en prod los provisionales sin estado terminal.
+- **UF-5:** `app.idempotencia` guarda el precio en la respuesta de corregir el peso; hoy la API lo quita al repetir.
+- **UF-7:** los motivos son texto libre en tablas que solo agregan: un dato personal escrito ahí no se puede suprimir sin una migración.
+- **UF-8:** la migración 0034 no fija `lock_timeout` y bloquea `app.envios` mientras corre. Aprobar prod fuera de una importación o del
+  cierre de rutas.
+
+Aplazados de `05.1-CONTEXT.md`, sin fase nueva:
+
+- Peso volumétrico; recargo por recaudo (6.1) y por valor declarado (póliza y abogado); cobro del intento fallido; servicio exprés;
+  almacenamiento y alistamiento.
+- Origen y trayectos en la tarifa: 5.3. Solicitud de cotización fuera de cobertura: 5.2 o 5.6 (R65). Rol de facturación y cartera: H6.
+- Indemnización legal: con servicio propio habilitado.
+- Simulador de precio, aviso de tarifas por vencer y carga de tarifas desde Excel: mencionados, sin discutir.
+
+Para la 5.2:
+
+- Abrir el peso y el precio a las cuentas: hoy ningún rol externo los recibe.
+- Revisar que un rol externo pueda registrar envíos.
