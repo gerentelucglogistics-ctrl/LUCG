@@ -266,8 +266,9 @@ Tiempos en dev: **una de las medidas pasó de 2 s** (tope 2 s). Tres por consult
 | Facturables de la cuenta de prueba 2026-11, envíos | 0,20 | 0,16 | 0,17 |
 
 Todas respondieron 200. La consulta de meses se repitió diez veces después, sin cambiar nada: 1,51, 0,97, 1,04, 1,09, 1,40,
-1,00, 1,53, 1,71, 1,13 y 1,56; ninguna pasó de 2 s. La medida de 2,08 sigue contando. Causa probable, sin probar:
-`facturables.meses` arma la historia completa de la cuenta en cada llamada (`panorama`), y crece con sus envíos.
+1,00, 1,53, 1,71, 1,13 y 1,56; ninguna pasó de 2 s. La medida de 2,08 sigue contando. Causa, leída en el
+código: `facturables.meses` arma el `panorama` completo solo para contar por mes, y crece con lo que está sin confirmar. El tope de 2 s
+es de este plan; ningún requisito lo pide para esta consulta. No frena la fase: queda en `deferred-items.md`.
 
 Lighthouse /consola/tarifas: pestaña «Tarifas» de una cuenta: móvil performance=98 accessibility=100 best-practices=100; escritorio
 performance=96 accessibility=100 best-practices=100. «Precios por resolver»: móvil performance=98 accessibility=100

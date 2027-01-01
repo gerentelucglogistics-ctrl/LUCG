@@ -218,11 +218,17 @@ por municipio:**
   Turbo, paga el de todos los destinos. ADR-040 §2 no lo contempla. En dev no hay ningún envío así (0 de 2.915, el 2026-12-31).
   Propuesta: si el envío tiene zona, usar el municipio de la zona, y anotarlo en ADR-040.
 
+**Conviene decidir a la vez:** un envío con un bulto entregado y otro siniestrado no se cobra nunca. Viene de la 2.2 y sigue abierto en
+`docs/dominio/riesgos-abiertos.md`; D-20 no nombra el siniestro.
+
+De la trazabilidad, sin prueba propia: crear la tarifa **general con excepciones** por la API o la pantalla, que el **intento fallido** no
+se cobra, y que el envío no pasa a PREFACTURADO. El repartidor sin precios se comprobó solo en local.
+
 De las comprobaciones en dev:
 
-- **Meses facturables de IMILE, una medida de 2,08 s** (tope del plan: 2 s); otras doce, de 0,97 a 1,71 s. La consulta parece armar la
-  historia completa de la cuenta en cada llamada y crecería con sus envíos. Propuesta: medirla con el volumen de un año y, si hace
-  falta, leer los meses confirmados de su lista guardada.
+- **Meses facturables de IMILE, una medida de 2,08 s** (tope del plan: 2 s); otras doce, de 0,97 a 1,71 s. La consulta arma el
+  detalle completo solo para contar por mes y crece con lo que está sin confirmar. Con 600 envíos diarios (unos 18.000 al mes) pasaría
+  de 2 s: es extrapolación, sin medir. Propuesta: contar por mes en SQL.
 - **La API de dev se cae con muchas lecturas a la vez:** unas 550 peticiones simultáneas a las tarifas agotaron las conexiones (3 más 2
   de reserva), dieron 500 y 502, y la API volvió a arrancar. Fue un guion de medición, no uso real. Propuesta: responder 503 con espera
   corta y revisar por qué reinicia. Quedan abiertos en Sentry los asuntos `API-D` y `API-E`.

@@ -5,10 +5,10 @@ current_phase: "5.1"
 current_phase_name: Tarifas con historial
 current_plan: 25
 status: executing
-stopped_at: "Fase 5.1, ola 15 completa: plan 24 cerrado, ciclo 1 en dev (PR #139). Sigue la ola 16: /gsd:execute-phase 5.1 --wave 16"
-last_updated: "2026-12-31T20:50:00.000Z"
-last_activity: 2026-12-31
-last_activity_desc: "Fase 5.1: ciclo 1 en dev; 25 de 26 planes"
+stopped_at: "Fase 5.1, ola 16: plan 25 con las tareas 1 y 2 hechas; falta promover (espera el run de prod 52258765671). Retomar: /gsd:execute-phase 5.1 --wave 16"
+last_updated: "2027-01-01T10:30:00.000Z"
+last_activity: 2027-01-01
+last_activity_desc: "Fase 5.1: comprobada en dev y verificada (30 de 30); falta la promoción"
 state_head: 6f35f04623d3b2f92903a9de89f6e7944f971b77
 progress:
   total_phases: 40
@@ -23,18 +23,28 @@ milestone_name: milestone
 
 ## Dónde vamos
 
+**Fase 5.1 (Tarifas con historial) cerrada en dev el 2027-01-01; falta promoverla** (ADR-040): 26 planes en 16 olas, con la migración
+0034; ciclo 1 en el PR #139. El plan 25 queda abierto hasta la promoción, que espera a que jaras97 resuelva el run de prod
+52258765671 de la 4.4. Siguiente fase: 5.2.
+
+- R60 completo para última milla. H5 sigue sin marcar: pide un mes de un cliente directo sin ayuda.
+- `05.1-VERIFICATION.md`: 30 de 30, sin huecos, en `human_needed` por la decisión de cobro de abajo. `05.1-SECURITY.md`: 63 de 65
+  amenazas cerradas; las otras dos se cierran al promover.
+- Trazabilidad en `verificacion.md` de la fase y revisión en `05.1-REVIEW.md`; lo aplazado, en su `deferred-items.md`.
+
+Pendientes de personas (no bloquean):
+
+- **jaras97, con LUCG:** qué precio paga un envío cuya zona se corrige a otro municipio, y si se cobra uno con un bulto entregado y
+  otro siniestrado. Antes de confirmar en prod un mes con una tarifa que tenga excepciones por municipio.
+- **LUCG:** cargar las tarifas reales de cada cuenta y la general, y asignarlas en «Precios por resolver», **antes** de confirmar un
+  mes: lo confirmado sin precio queda sin valor para siempre.
+- **LUCG:** decir si la tarifa de IMILE cobra kilo adicional: su archivo trae peso 0 y todos saldrían «sin peso».
+- **jaras97:** aprobar el run de prod de la 5.1 fuera de una importación o del cierre de rutas; la 0034 bloquea los envíos mientras corre.
+
 **Fase 4.4 (Inventario inicial, capacitación y operación en paralelo) completada en dev y promovida el 2026-12-28**
 (ADR-038 y ADR-039): 30 planes en 17 olas, con las migraciones 0032 (cruce) y 0033 (rol de copias); ciclos en los PR #134 y #135;
 promoción en el #136 (merge `eb70e80`). Prod: run 52258765671, en espera de la aprobación de jaras97 (leído el
-2026-12-28). Sigue la 5.1: planeada el 2026-12-28, 26 planes en 16 olas; olas 1 a 15 ejecutadas y en dev desde el
-2026-12-31 (PR #139) (migración 0034, ADR-040, fórmula del precio, medida base de la importación, primera tarifa de una cuenta, precio
-visible en el envío, precio de los aliados, vigencias, tarifa general, peso declarado,
-corrección de una tarifa, corrección del peso, facturables con valores, precios por resolver, asignación de tarifa, confirmación con valores
-medidas de volumen, con S-8 cerrado como síncrono, precio oculto por rol, contrato de API, carreras de candados, textos y
-consultas de la consola, pantallas de tarifas, de precio y peso en el envío y de facturables con valores, formulario de
-tarifa con revisión y corrección, pantalla «Precios por resolver», y recorrido de tarifas en el navegador).
-Las olas se lanzan con `--wave`
-por el cambio de modelo del ejecutor (ROADMAP, Phase 5.1).
+2026-12-28). Siguió la 5.1 (arriba).
 
 - **H4 no está cumplido.** Pide diez días reales sin diferencias por explicar, y LUCG no tiene fecha de arranque (D-01, D-20).
 - N03 y N07 parciales; N01 sigue pendiente, con el cruce medido en local.
