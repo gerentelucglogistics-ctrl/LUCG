@@ -246,7 +246,8 @@ fusión y release `76cbe14b270d3b266e1bf48bbeb1a56d86c33731`.
 ## Comprobaciones en dev
 
 2026-12-31, de 22:00 a 22:12 de Bogotá, versión `76cbe14`, con el coordinador del simulacro (ve tarifas y no las cambia) y desde
-una Mac. No quedó completo: el punto 3 no se comprobó, falta el formulario en el punto 2 y una medida del punto 1 pasó de 2 s.
+una Mac. El punto 3 y el formulario se completaron el 2027-01-01 con usuarios «E2E» creados para eso. Una medida del punto 1 pasó
+de 2 s.
 
 Tiempos en dev: **una de las medidas pasó de 2 s** (tope 2 s). Tres por consulta, en segundos:
 
@@ -270,15 +271,18 @@ Todas respondieron 200. La consulta de meses se repitió diez veces después, si
 
 Lighthouse /consola/tarifas: pestaña «Tarifas» de una cuenta: móvil performance=98 accessibility=100 best-practices=100; escritorio
 performance=96 accessibility=100 best-practices=100. «Precios por resolver»: móvil performance=98 accessibility=100
-best-practices=100; escritorio performance=99 accessibility=100 best-practices=100. **El formulario no se midió**: solo lo abre un
-superadministrador y en esta sesión no había uno. `lighthouse-consola.spec` admite ya las tres pantallas; la del formulario no se
-ha corrido. Los JSON quedaron fuera del repositorio.
+best-practices=100; escritorio performance=99 accessibility=100 best-practices=100. Formulario de tarifa nueva (2027-01-01, como
+superadministrador): móvil performance=98 accessibility=100 best-practices=100; escritorio performance=96 accessibility=100
+best-practices=100. Los JSON quedaron fuera del repositorio.
 
-Precio por rol en dev: **no comprobado** con bodega ni con un usuario de cuenta. Dev no tiene usuarios de e2e de bodega a los que
-esta sesión pueda entrar, y el control de permisos del agente negó crear usuarios con la clave de servicio de dev, así que no hay
-respuesta ni estado de esas dos sesiones. Solo se midió la mitad de control: con `tarifas.ver`, cinco envíos de las cuentas de
-prueba responden 200 con su precio (cuatro de $ 8.000 y uno de $ 1.000.000.000). D-16 como bodega y como cuenta sigue probado
-solo en las pruebas automáticas y en local.
+Precio por rol en dev: bodega y una cuenta reciben el envío sin precio. El mismo envío, de una cuenta «IMILE E2E Tarifas», se pidió
+a la API con tres sesiones reales el 2027-01-01 y se miró el JSON completo:
+
+| Sesión | Envío | `precio` | Otros campos de dinero con valor | Tarifas de la cuenta y general |
+|---|---|---|---|---|
+| Superadministrador (control) | 200 | con desglose y total | solo los de `precio` | 200 y 200 |
+| Bodega | 200 | `null` | ninguno | 403 y 403 |
+| Consulta, de la cuenta dueña del envío | 200 | `null` | ninguno | 403 y 403 |
 
 Sentry y registros (solo lectura, últimas 24 h de `dev`, versión `76cbe14`):
 
@@ -301,5 +305,7 @@ Sentry y registros (solo lectura, últimas 24 h de `dev`, versión `76cbe14`):
 las 22:12 en la base de dev (MCP, solo lectura): 2.915 envíos, todos con su fila de precio; 7 con precio y 2.908 sin tarifa.
 
 Tarifa general en dev: ninguna; la API responde `SIN_GENERAL`, sin vigente y con el historial vacío, así que las pruebas no
-crearon ninguna; la base también da 0 a las 22:12. Las cinco tarifas de cuenta vistas son de cuentas «E2E Tarifas» e «IMILE E2E Tarifas»; IMILE no tiene. Esta
-comprobación no creó usuarios, envíos ni tarifas.
+crearon ninguna; la base también da 0 a las 22:12. Las cinco tarifas de cuenta vistas son de cuentas «E2E Tarifas» e «IMILE E2E Tarifas»; IMILE no tiene. Estas
+comprobaciones no crearon envíos ni tarifas. Crearon tres usuarios «E2E» en dev, autorizados por jaras97: bodega y consulta quedan
+activos para repetir D-16, con sus claves en el llavero; el superadministrador temporal se desactivó por la API al terminar (su
+sesión anterior responde 403 y no puede volver a entrar).
