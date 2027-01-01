@@ -27,11 +27,20 @@ const ESPERA: Record<string, (p: Page) => Locator> = {
   "/consola/operacion": (p) => p.getByRole("heading", { name: "Pide atención", exact: true }),
   "/consola/imile/cruce": (p) => p.getByRole("table", { name: "Días del cruce" }),
   "/consola/imile/cruce/:dia": (p) => p.getByRole("table", { name: "Comparación del día" }),
+  // La pestaña «Tarifas» (`?pestana=tarifas`) de una cuenta con tarifa vigente.
+  "/consola/cuentas/:id": (p) => p.getByRole("table", { name: "Valores de la tarifa" }),
+  // El formulario pide la sesión de quien puede cambiar tarifas (superadministrador).
+  "/consola/cuentas/:id/tarifas/nueva": (p) =>
+    p.getByRole("textbox", { name: "Precio base por envío ($)", exact: true }),
+  "/consola/reportes/precios": (p) => p.getByRole("table", { name: "Precios por resolver" }),
 };
 /** Puede llevar `?cuenta=<id>`. */
 const RUTA = process.env.LIGHTHOUSE_RUTA || "/consola/imile";
 const CAMINO = RUTA.split("?")[0]!;
-const PANTALLA = CAMINO.replace(/\/\d{4}-\d{2}-\d{2}$/, "/:dia");
+const PANTALLA = CAMINO.replace(/\/\d{4}-\d{2}-\d{2}$/, "/:dia").replace(
+  /\/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}(?=\/|$)/,
+  "/:id",
+);
 const LIGHTHOUSE = "lighthouse@13.7.0";
 const CATEGORIAS = ["performance", "accessibility", "best-practices"] as const;
 
