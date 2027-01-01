@@ -13,6 +13,7 @@ const FECHA_HORA = new Intl.DateTimeFormat("es-CO", {
   hourCycle: "h23",
 });
 const PESOS = new Intl.NumberFormat("es-CO", { maximumFractionDigits: 0 });
+const KILOS = new Intl.NumberFormat("es-CO", { maximumFractionDigits: 3 });
 
 function partes(f: Intl.DateTimeFormat, iso: string): Record<string, string> {
   return Object.fromEntries(f.formatToParts(new Date(iso)).map((p) => [p.type, p.value]));
@@ -27,6 +28,25 @@ export function fechaHora(iso: string): string {
 /** `$ 1.234.567`: separador de miles es-CO, sin decimales. */
 export function pesos(valor: number | string): string {
   return `$ ${PESOS.format(Number(valor))}`;
+}
+
+/** Día en Bogotá de un instante de la API: `12 dic 2026` (solo presentación). */
+export const diaBogota = (iso: string) => fechaCorta(fechaHora(iso).slice(0, 10));
+
+/** `30000` → `30.000`: como queda un campo de pesos al salir de él. */
+export function conMiles(valor: number): string {
+  return PESOS.format(valor);
+}
+
+/** «30000» o «30.000» → 30000. Con decimales, letras, signos o vacío, null: «3.00» no se lee como 300 (D-17). */
+export function leerPesos(texto: string): number | null {
+  const limpio = texto.trim();
+  return /^(\d+|\d{1,3}(\.\d{3})+)$/.test(limpio) ? Number(limpio.replaceAll(".", "")) : null;
+}
+
+/** `4.5` → `4,5 kg`: coma decimal, hasta 3 decimales y sin ceros al final. */
+export function kilos(valor: number | string): string {
+  return `${KILOS.format(Number(valor))} kg`;
 }
 
 const MESES = [

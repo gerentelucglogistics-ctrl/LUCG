@@ -31,6 +31,7 @@ from app.modules.envios.esquemas import HoraDispositivo
 from app.modules.envios.estados import EstadoOperativo, TipoEvento
 from app.modules.envios.plazos import BOGOTA
 from app.modules.envios.servicio import registrar_evento
+from app.modules.liquidacion.repartidores import hoy_bogota
 from app.modules.pqr import router as router_pqr
 from app.modules.recepcion import router as router_recepcion
 from app.modules.recepcion.esquemas import RelacionOut
@@ -39,13 +40,14 @@ from tests.devoluciones.ayudas_recibo import JPEG, Consola, consola_de, crear_lo
 from tests.dispositivos.conftest import actores, cabeceras_telefono, principal_de, telefono_registrado
 from tests.entregas.conftest import EntregaLista, FabricaEntrega, en_poder, entrega_lista, registrar_salida
 from tests.envios.conftest import datos_envio, de_usuario
-from tests.fabricas import fijar_contexto
+from tests.fabricas import apartar_tarifa_general, crear_cuenta, crear_tarifa_cuenta, fijar_contexto
 from tests.fabricas_bodega import crear_envio_bultos
 from tests.fabricas_devoluciones import sembrar_por_devolver
 from tests.recepcion.conftest import fila_csv, importar_relacion
 from tests.sync.conftest import URL as URL_SYNC
 from tests.sync.conftest import (
     contexto,
+    contexto_coordinador,
     cuenta_directo,
     enviar,
     hoja_a,
@@ -824,6 +826,7 @@ _RUTAS_4_2: list[tuple[str, str]] = [
     ("GET", f"{_FACTURABLES}/{{cuenta_id}}/meses"),
     ("GET", f"{_FACTURABLES}/{{cuenta_id}}/{{periodo}}"),
     ("GET", f"{_FACTURABLES}/{{cuenta_id}}/{{periodo}}/por-revisar"),
+    ("GET", f"{_FACTURABLES}/{{cuenta_id}}/{{periodo}}/envios"),
     ("GET", f"{_FACTURABLES}/{{cuenta_id}}/{{periodo}}/excel"),
     ("POST", f"{_FACTURABLES}/{{cuenta_id}}/{{periodo}}/confirmacion"),
 ]
@@ -1411,3 +1414,324 @@ def test_clave_extrema_en_el_cruce_4xx(
     ajena = ruta.endswith("/correccion") and esperado == 422
     assert r.status_code == (404 if ajena else esperado), r.text
     assert "MARCA-SECRETA" not in r.text
+
+
+# --- tarifas, precio y peso (fase 5.1) --------------------------------------------------------------------
+
+_TARIFAS = "/api/v1/tarifas"
+_DE_CUENTA = "/api/v1/cuentas/{cuenta_id}/tarifas"
+_UNA_TARIFA = f"{_TARIFAS}/{{tarifa_id}}"
+_PESOS = "/api/v1/bodega/pesos"
+_ENVIOS_FACTURABLES = f"{_FACTURABLES}/{{cuenta_id}}/{{periodo}}/envios"
+
+_RUTAS_5_1: list[tuple[str, str]] = [
+    ("GET", _DE_CUENTA),
+    ("POST", _DE_CUENTA),
+    ("GET", f"{_TARIFAS}/general"),
+    ("POST", f"{_TARIFAS}/general"),
+    ("GET", f"{_TARIFAS}/destinos"),
+    ("GET", f"{_TARIFAS}/por-resolver"),
+    ("GET", f"{_TARIFAS}/asignacion/opciones"),
+    ("POST", f"{_TARIFAS}/asignacion/efecto"),
+    ("POST", f"{_TARIFAS}/asignacion"),
+    ("GET", _UNA_TARIFA),
+    ("PATCH", _UNA_TARIFA),
+    ("POST", f"{_UNA_TARIFA}/correccion/efecto"),
+    ("POST", f"{_UNA_TARIFA}/correccion"),
+    ("POST", _PESOS),
+    ("GET", _ENVIOS_FACTURABLES),
+]
+
+_VALORES = {
+    "base": 8000,
+    "kilos_incluidos": 5,
+    "kilo_adicional": 500,
+    "bulto_adicional": 2000,
+    "devolucion": 4000,
+}
+_EXCEPCION = {**_VALORES, "municipio_codigo": "05045"}
+_DE_VALORES: dict[str, Any] = {"valores": _VALORES, "excepciones": [_EXCEPCION]}
+_CON_MOTIVO = {"motivo": "Motivo de diez caracteres o más", "huella": _HUELLA}
+
+
+def _alta(dias: int = 0) -> dict[str, Any]:
+    return {**_DE_VALORES, "vigente_desde": (hoy_bogota() + timedelta(days=dias)).isoformat()}
+
+
+#: Las cinco escrituras de valores de una tarifa, con un cuerpo válido.
+_CON_VALORES: dict[tuple[str, str], Callable[[], dict[str, Any]]] = {
+    ("POST", _DE_CUENTA): _alta,
+    ("POST", f"{_TARIFAS}/general"): _alta,
+    ("PATCH", _UNA_TARIFA): lambda: {**_alta(1), "revision_vista": 1},
+    ("POST", f"{_UNA_TARIFA}/correccion/efecto"): lambda: dict(_DE_VALORES),
+    ("POST", f"{_UNA_TARIFA}/correccion"): lambda: {**_DE_VALORES, **_CON_MOTIVO, "revision_vista": 1},
+}
+_CON_FECHA = [ruta for ruta, cuerpo in _CON_VALORES.items() if "vigente_desde" in cuerpo()]
+
+
+@pytest.fixture
+def superadmin(cabeceras: Cabeceras) -> Callable[[], dict[str, str]]:
+    return lambda: cabeceras("superadministrador")
+
+
+def _pedir_5_1(
+    api: TestClient,
+    h: dict[str, str],
+    ruta: tuple[str, str],
+    cuerpo: Any = None,
+    *,
+    cuenta: uuid.UUID | str = _NADIE,
+    tarifa: uuid.UUID | str = _NADIE,
+    consulta: str = "",
+) -> httpx.Response:
+    metodo, plantilla = ruta
+    url = plantilla.format(cuenta_id=cuenta, tarifa_id=tarifa, periodo="2026-11") + consulta
+    if cuerpo is None:
+        r: httpx.Response = api.request(metodo, url, headers=h)
+        return r
+    return _enviar_json(api, metodo, url, h, cuerpo)
+
+
+def test_la_tabla_cubre_todas_las_rutas_de_la_fase_5_1() -> None:
+    from app.main import app
+
+    rutas = {
+        (metodo.upper(), ruta)
+        for ruta, metodos in app.openapi()["paths"].items()
+        if ruta.startswith((_TARIFAS, _DE_CUENTA, _PESOS)) or ruta == _ENVIOS_FACTURABLES
+        for metodo in metodos
+    }
+    assert rutas == set(_RUTAS_5_1)
+
+
+@pytest.fixture
+def tarifas_5_1(sesion_lucg: Session, cuenta_directo: uuid.UUID) -> dict[tuple[str, str], Any]:
+    """Los ids de cada escritura: la cuenta sin tarifa para el alta, una programada para editar y una vigente
+    para corregir. Sin tarifa general."""
+    s = sesion_lucg
+    apartar_tarifa_general(s)
+    contexto_coordinador(s)
+    programada = crear_tarifa_cuenta(s, crear_cuenta(s), hoy_bogota() + timedelta(days=5), _VALORES)
+    vigente = crear_tarifa_cuenta(s, crear_cuenta(s), hoy_bogota(), _VALORES)
+    s.commit()
+    return {
+        ruta: {
+            "cuenta": cuenta_directo,
+            "tarifa": programada if ruta[0] == "PATCH" else vigente,
+        }
+        for ruta in _CON_VALORES
+    }
+
+
+@pytest.mark.parametrize("ruta", _CON_VALORES, ids=str)
+def test_el_cuerpo_normal_de_una_tarifa_pasa(
+    api: TestClient,
+    superadmin: Callable[[], dict[str, str]],
+    tarifas_5_1: dict[tuple[str, str], Any],
+    ruta: tuple[str, str],
+) -> None:
+    """Sin esto, un 422 de abajo podría ser de un cuerpo mal armado. La corrección lleva una huella de
+    relleno: su 409 ya pasó la validación."""
+    r = _pedir_5_1(api, superadmin(), ruta, _CON_VALORES[ruta](), **tarifas_5_1[ruta])
+
+    esperado = {"POST": 201, "PATCH": 200}[ruta[0]]
+    if "/correccion" in ruta[1]:
+        esperado = 200 if ruta[1].endswith("/efecto") else 409
+    assert r.status_code == esperado, r.text
+
+
+@pytest.mark.parametrize("campo", _VALORES)
+@pytest.mark.parametrize("ruta", _CON_VALORES, ids=str)
+def test_valor_de_tarifa_extremo_422(
+    api: TestClient,
+    superadmin: Callable[[], dict[str, str]],
+    tarifas_5_1: dict[tuple[str, str], Any],
+    ruta: tuple[str, str],
+    campo: str,
+) -> None:
+    for malo in (10**30, -1, 1.5, "1e400", float("inf"), NUL):
+        valido = _CON_VALORES[ruta]()
+        for cuerpo in (
+            {**valido, "valores": {**_VALORES, campo: malo}},
+            {**valido, "excepciones": [{**_EXCEPCION, campo: malo}]},
+        ):
+            r = _pedir_5_1(api, superadmin(), ruta, cuerpo, **tarifas_5_1[ruta])
+
+            assert r.status_code == 422, f"{campo}={malo!r}: {r.status_code} {r.text[:300]}"
+            assert MARCA not in r.text
+
+
+@pytest.mark.parametrize("ruta", _CON_FECHA, ids=str)
+def test_fecha_de_tarifa_extrema_422(
+    api: TestClient,
+    superadmin: Callable[[], dict[str, str]],
+    tarifas_5_1: dict[tuple[str, str], Any],
+    ruta: tuple[str, str],
+) -> None:
+    for fecha in ("0001-01-01", "9999-12-31", "10000-01-01", "2026-02-30", 10**30, -1, 1.5, NUL):
+        cuerpo = {**_CON_VALORES[ruta](), "vigente_desde": fecha}
+
+        r = _pedir_5_1(api, superadmin(), ruta, cuerpo, **tarifas_5_1[ruta])
+
+        assert r.status_code == 422, f"{fecha!r}: {r.status_code} {r.text[:300]}"
+
+
+@pytest.mark.parametrize(
+    "ruta", [r for r in _CON_VALORES if r[0] == "PATCH" or "/correccion" in r[1]], ids=str
+)
+def test_revision_motivo_y_huella_extremos_422(
+    api: TestClient,
+    superadmin: Callable[[], dict[str, str]],
+    tarifas_5_1: dict[tuple[str, str], Any],
+    ruta: tuple[str, str],
+) -> None:
+    valido = _CON_VALORES[ruta]()
+    malos: dict[str, tuple[Any, ...]] = {
+        "revision_vista": (10**30, 2**31, 0, -1, 1.5),
+        "motivo": ("corto", "x" * 1001),
+        "huella": (NUL, SUSTITUTO, "x" * 64, "a" * 65),
+    }
+    for campo, valores in malos.items():
+        if campo not in valido:
+            continue
+        for malo in valores:
+            r = _pedir_5_1(api, superadmin(), ruta, {**valido, campo: malo}, **tarifas_5_1[ruta])
+
+            assert r.status_code == 422, f"{campo}={malo!r:.80}: {r.status_code} {r.text[:300]}"
+            assert MARCA not in r.text
+
+
+@pytest.mark.parametrize("que", ["correccion", "asignacion"])
+def test_motivo_que_no_se_puede_guardar_con_la_huella_buena_422(
+    api: TestClient,
+    superadmin: Callable[[], dict[str, str]],
+    sesion_lucg: Session,
+    cuenta_directo: uuid.UUID,
+    que: str,
+) -> None:
+    """Con una huella de relleno el texto no llega a la base: va la del efecto que la API acaba de dar."""
+    s = sesion_lucg
+    apartar_tarifa_general(s)
+    contexto_coordinador(s)
+    envio = crear_envio_bultos(s, cuenta_directo).envio_id  # antes de la tarifa: queda sin precio
+    tarifa = crear_tarifa_cuenta(s, cuenta_directo, hoy_bogota(), _VALORES)
+    s.commit()
+    if que == "correccion":
+        url = f"{_TARIFAS}/{tarifa}/correccion"
+        cuerpo: dict[str, Any] = dict(_DE_VALORES)
+        extra = {"revision_vista": 1}
+    else:
+        url = f"{_TARIFAS}/asignacion"
+        cuerpo = {"alcance": {"envio_id": str(envio)}, "tarifa_id": str(tarifa)}
+        extra = {}
+    efecto = _enviar_json(api, "POST", f"{url}/efecto", superadmin(), cuerpo)
+    assert efecto.status_code == 200, efecto.text
+    completo = {**cuerpo, **extra, "huella": efecto.json()["huella"]}
+
+    for texto in (NUL, SUSTITUTO):
+        r = _enviar_json(api, "POST", url, superadmin(), {**completo, "motivo": texto})
+
+        assert r.status_code == 422, r.text
+        assert MARCA not in r.text
+    r = _enviar_json(api, "POST", url, superadmin(), {**completo, "motivo": _MOTIVO})
+    assert r.status_code == 200, r.text
+
+
+@pytest.mark.parametrize(
+    "ruta", [r for r in _RUTAS_5_1 if "{cuenta_id}" in r[1] or "{tarifa_id}" in r[1]], ids=str
+)
+def test_id_de_la_ruta_en_la_fase_5_1(
+    api: TestClient, superadmin: Callable[[], dict[str, str]], ruta: tuple[str, str]
+) -> None:
+    cuerpo = _CON_VALORES[ruta]() if ruta in _CON_VALORES else None
+    for malo, esperado in (("abc", 422), ("%00", 422), ("%ED%A0%80", 422), (_NADIE, 404)):
+        r = _pedir_5_1(api, superadmin(), ruta, cuerpo, cuenta=malo, tarifa=malo)
+
+        assert r.status_code == esperado, f"{malo}: {r.status_code} {r.text[:300]}"
+
+
+@pytest.mark.parametrize("ruta", [("GET", f"{_TARIFAS}/por-resolver"), ("GET", _ENVIOS_FACTURABLES)], ids=str)
+@pytest.mark.parametrize(
+    "consulta",
+    ["posicion=-1", f"posicion={2**63}", f"posicion={'9' * 5000}", "limite=0", "limite=501", "aviso=%00"],
+    ids=["negativa", "bigint", "enorme", "limite-0", "limite-501", "aviso-nul"],
+)
+def test_filtro_extremo_en_la_fase_5_1_422(
+    api: TestClient,
+    superadmin: Callable[[], dict[str, str]],
+    cuenta_directo: uuid.UUID,
+    ruta: tuple[str, str],
+    consulta: str,
+) -> None:
+    r = _pedir_5_1(api, superadmin(), ruta, cuenta=cuenta_directo, consulta=f"?{consulta}")
+
+    assert r.status_code == 422, r.text
+
+
+@pytest.mark.parametrize("ruta", ["por-resolver", "asignacion/opciones"])
+@pytest.mark.parametrize("cuenta", ["abc", "%00", "%ED%A0%80", "x" * 2000])
+def test_cuenta_ilegible_en_el_filtro_de_tarifas_422(
+    api: TestClient, superadmin: Callable[[], dict[str, str]], ruta: str, cuenta: str
+) -> None:
+    r = api.get(f"{_TARIFAS}/{ruta}?cuenta_id={cuenta}", headers=superadmin())
+
+    assert r.status_code == 422, r.text
+
+
+@pytest.mark.parametrize("ruta", [f"{_TARIFAS}/asignacion/efecto", f"{_TARIFAS}/asignacion"])
+def test_asignacion_extrema_4xx(api: TestClient, superadmin: Callable[[], dict[str, str]], ruta: str) -> None:
+    extra = {} if ruta.endswith("/efecto") else _CON_MOTIVO
+    valido = {"alcance": {"envio_id": _NADIE}, "tarifa_id": _NADIE, **extra}
+    assert _pedir_5_1(api, superadmin(), ("POST", ruta), valido).status_code == 404
+    for malo in (10**30, -1, 1.5, "abc", NUL, SUSTITUTO):
+        for cuerpo in (
+            {**valido, "tarifa_id": malo},
+            {**valido, "alcance": {"envio_id": malo}},
+            {**valido, "alcance": {"cuenta_id": malo, "aviso": "SIN_TARIFA"}},
+            {**valido, **dict.fromkeys(extra, malo)},
+        ):
+            if cuerpo == valido:
+                continue
+            r = _pedir_5_1(api, superadmin(), ("POST", ruta), cuerpo)
+
+            assert r.status_code == 422, f"{cuerpo!r:.200}: {r.status_code} {r.text[:300]}"
+            assert MARCA not in r.text
+
+
+@pytest.mark.parametrize(
+    "peso",
+    ["1e400", "-1", "0", "4.500", "1001", "0,0001", "9" * 30, "9" * 41, 10**30, -1, 1.5, NUL, SUSTITUTO],
+    ids=lambda v: repr(v)[:20],
+)
+def test_peso_extremo_422(api: TestClient, superadmin: Callable[[], dict[str, str]], peso: Any) -> None:
+    r = _pedir_5_1(api, superadmin(), ("POST", _PESOS), {"envio_id": _NADIE, "peso": peso})
+
+    assert r.status_code == 422, r.text
+    assert MARCA not in r.text
+
+
+@pytest.mark.parametrize("envio", ["abc", NUL, SUSTITUTO, 10**30])
+def test_envio_ilegible_al_pesar_422(
+    api: TestClient, superadmin: Callable[[], dict[str, str]], envio: Any
+) -> None:
+    r = _pedir_5_1(api, superadmin(), ("POST", _PESOS), {"envio_id": envio, "peso": "4"})
+
+    assert r.status_code == 422, r.text
+
+
+@pytest.mark.parametrize("peso", ["1e400", "9" * 30, "-1"])
+def test_peso_extremo_en_la_captura_422(
+    api: TestClient,
+    cabeceras: Cabeceras,
+    sesion_lucg: Session,
+    cuenta_directo: uuid.UUID,
+    storage_falso: Any,
+    peso: str,
+) -> None:
+    cuerpo = {"cuenta_id": str(cuenta_directo), "caja_aqui": True, **_datos_captura(HORA), "peso": peso}
+    antes = _contar(sesion_lucg, "envios")
+
+    r = api.post("/api/v1/capturas", json=cuerpo, headers=cabeceras("coordinador"))
+
+    assert r.status_code == 422, r.text
+    assert _contar(sesion_lucg, "envios") == antes

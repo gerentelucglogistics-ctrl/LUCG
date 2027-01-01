@@ -265,3 +265,8 @@ sigue entrando por «Buscar envío».
 + Ninguna cifra del tablero puede separarse de su lista.
 − La excepción a la regla 1 obliga a recordar `cuenta_id is null` en cada consulta de PQR.
 − La comparación del semáforo vive en dos lenguajes (API y app), atada por los mismos casos de prueba.
+
+## Enmienda 2026-12-28 (fase 5.1, D-19): la indemnización no llega en una fase fija
+
+El texto anterior no se reescribe. Donde el Contexto y §5 dicen que la indemnización va «desde 5.1», vale: **cuando LUCG
+tenga servicio propio habilitado**. La fase 5.1 entrega las tarifas y el precio del envío (ADR-040), no la indemnización.

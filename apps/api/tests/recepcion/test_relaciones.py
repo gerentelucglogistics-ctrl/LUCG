@@ -7,6 +7,7 @@ savepoints. Datos sintéticos de tests/fixtures/relaciones.
 import hashlib
 import uuid
 from datetime import UTC, date, datetime
+from decimal import Decimal
 from typing import Any
 
 import pytest
@@ -349,6 +350,37 @@ def test_con_errores_reporta_codigos_por_fila(
         8: "MUNICIPIO_OBLIGATORIO",
         9: "RECAUDO_INVALIDO",
     }
+
+
+def test_con_peso_guarda_el_declarado_y_reporta_el_ambiguo(
+    sesion_lucg: Session,
+    storage_falso: StorageFalso,
+    cuenta_directo: uuid.UUID,
+    usuario_coordinador: uuid.UUID,
+) -> None:
+    rel = _importar(sesion_lucg, usuario_coordinador, cuenta_directo, fixture_bytes("con_peso.xlsx"))
+
+    assert (rel.estado, rel.filas_total, rel.envios_creados, rel.filas_error) == ("ABIERTA", 4, 3, 1)
+    assert _resultados(sesion_lucg, rel.id) == {
+        2: ("creada", None),
+        3: ("creada", None),
+        4: ("creada", None),
+        5: ("error", "PESO_INVALIDO"),
+    }
+    pesos = sesion_lucg.execute(
+        text(
+            "select r.valor, e.peso_kg, p.nuevo, p.origen from app.envios e"
+            " join app.referencias_externas r on r.envio_id = e.id"
+            " left join app.pesos_envio p on p.envio_id = e.id"
+            " where e.cuenta_id = :c order by r.valor"
+        ),
+        {"c": cuenta_directo},
+    ).all()
+    assert [tuple(p) for p in pesos] == [
+        ("PESO-0001", Decimal("4.5"), Decimal("4.5"), "DECLARADO"),
+        ("PESO-0002", Decimal("7.25"), Decimal("7.25"), "DECLARADO"),
+        ("PESO-0003", None, None, None),
+    ]
 
 
 def test_codigo_repetido_entre_relaciones_se_importa(
@@ -752,6 +784,7 @@ def test_armar_datos_envio_igual_que_la_fila(cuenta_directo: uuid.UUID) -> None:
             "municipio": "Apartadó",
             "recaudo": "10.000",
             "observaciones": "Portón verde",
+            "peso_kg": "7,2",
         },
         referencia="REF-1",
     )
@@ -774,6 +807,7 @@ def test_armar_datos_envio_igual_que_la_fila(cuenta_directo: uuid.UUID) -> None:
     }
     assert envio.remitente == {"nombre": "Quien Envía", "telefono": "3001112233"}
     assert envio.monto_recaudo == 10000
+    assert envio.peso_kg == Decimal("7.2")
 
     for municipios, recaudo, motivo in (
         ({clave_catalogo("Apartadó"): "05045"}, False, "RECAUDO_NO_PERMITIDO"),

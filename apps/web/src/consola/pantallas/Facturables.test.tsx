@@ -21,6 +21,7 @@ const MESES = "/api/v1/facturables/{cuenta_id}/meses";
 const LISTA = "/api/v1/facturables/{cuenta_id}/{periodo}";
 const POR_REVISAR = "/api/v1/facturables/{cuenta_id}/{periodo}/por-revisar";
 const EXCEL = "/api/v1/facturables/{cuenta_id}/{periodo}/excel";
+const ENVIOS = "/api/v1/facturables/{cuenta_id}/{periodo}/envios";
 
 const ok = (data: unknown) => ({ data, response: new Response() });
 const falla = (title: string, status: number, extra: Record<string, unknown> = {}) => ({
@@ -42,13 +43,14 @@ const item = (codigo: string, extra: Partial<Item> = {}): Item => ({
   ...extra,
 });
 
-function lista(extra: Record<string, unknown> = {}, totales: Record<string, number> = {}) {
+function lista(extra: Record<string, unknown> = {}, totales: Record<string, number | null> = {}) {
   return {
     cuenta: UNO,
     periodo: "2026-11",
     estado: "BORRADOR",
     huella: "a".repeat(64),
     hecho_facturado: { codigo: "ENTREGADO", nombre: "Entregado", es_entrega: true },
+    con_valores: true,
     totales: {
       envios: 40,
       bultos_totales: 55,
@@ -56,11 +58,17 @@ function lista(extra: Record<string, unknown> = {}, totales: Record<string, numb
       de_periodo_anterior: 3,
       por_revisar: 0,
       devueltos: 2,
+      total: 1234000,
+      total_entregas: 1234000,
+      total_devoluciones: 0,
+      devueltos_cobrados: 0,
+      sin_tarifa: 0,
+      sin_peso: 0,
       ...totales,
     },
     por_municipio: [
-      { municipio: "Apartadó", envios: 30, bultos_entregados: 41 },
-      { municipio: "", envios: 10, bultos_entregados: 11 },
+      { municipio: "Apartadó", envios: 30, bultos_entregados: 41, valor_entregas: 1234000 },
+      { municipio: "", envios: 10, bultos_entregados: 11, valor_entregas: null },
     ],
     verificacion: [] as unknown[],
     puede_confirmar: true,
@@ -83,7 +91,22 @@ const revision = (extra: Record<string, unknown> = {}) => ({
   ...extra,
 });
 
+const envio = (extra: Record<string, unknown> = {}) => ({
+  envio_id: "e1",
+  guia_lucg: "LUCG-000101",
+  referencia: "REF-1",
+  concepto: "ENTREGA",
+  hecho_en: HORA,
+  municipio: "Apartadó",
+  bultos: 2,
+  peso_kg: "7.200",
+  valor: 11500,
+  aviso: null,
+  ...extra,
+});
+
 let permisos: string[];
+let envios: ReturnType<typeof envio>[];
 let cuentas: (typeof UNO)[];
 let actual: ReturnType<typeof lista>;
 let respuestaLista: () => unknown;
@@ -97,6 +120,7 @@ beforeEach(() => {
   permisos = ["facturables.ver", "facturables.confirmar"];
   cuentas = [UNO, DOS];
   actual = lista();
+  envios = [envio()];
   respuestaLista = () => ok(actual);
   meses = {
     periodo_inicial: "2026-11",
@@ -114,6 +138,7 @@ beforeEach(() => {
       return ok({ total: 1, posicion: 0, limite: 50, items: [revision({ referencia: null, hecho_en: null })] });
     }
     if (ruta === EXCEL) return ok(new Blob());
+    if (ruta === ENVIOS) return ok({ total: envios.length, posicion: 0, limite: 50, items: envios });
     return falla("NO_ESPERADA", 500);
   });
 });
@@ -288,7 +313,8 @@ describe("refrescos fallidos (WR-04, IN-01)", () => {
 });
 
 describe("cifras y secciones", () => {
-  it("cinco tarjetas con sus detalles, «Por municipio» y el aviso de borrador", async () => {
+  it("sin valores: cinco tarjetas, «Por municipio», «Sin valores.» y nada de precios", async () => {
+    actual = lista({ con_valores: false });
     await cargada();
     for (const texto of [
       "Envíos facturables",
@@ -313,6 +339,11 @@ describe("cifras y secciones", () => {
     expect(screen.queryByRole("heading", { name: /Corregidos después/ })).not.toBeInTheDocument();
     expect(llamadas(POR_REVISAR)).toHaveLength(0);
     expect(document.body.textContent).not.toContain("$");
+    for (const texto of ["Total", "Sin tarifa", "Sin peso", "Valor de entregas"]) {
+      expect(screen.queryByText(texto)).not.toBeInTheDocument();
+    }
+    expect(screen.queryByRole("heading", { name: /^Envíos/ })).not.toBeInTheDocument();
+    expect(llamadas(ENVIOS)).toHaveLength(0);
   });
 
   it("«Por revisar ({n})» con enlace al envío", async () => {
@@ -375,7 +406,7 @@ describe("cifras y secciones", () => {
 
   it("un hecho que no es la entrega usa la descripción y el vacío neutros", async () => {
     actual = lista(
-      { hecho_facturado: { codigo: "EN_RUTA", nombre: "En ruta", es_entrega: false }, por_municipio: [] },
+      { con_valores: false, hecho_facturado: { codigo: "EN_RUTA", nombre: "En ruta", es_entrega: false }, por_municipio: [] },
       { envios: 0, devueltos: 0 },
     );
     await cargada();
@@ -582,7 +613,8 @@ describe("confirmar la lista", () => {
     expect(dialogo().getByRole("heading", { name: "Confirmar facturables de noviembre de 2026" })).toBeInTheDocument();
     expect(
       dialogo().getByText(
-        "Tienda Uno: 40 envíos y 52 bultos entregados. La lista queda fija y no se puede cambiar ni volver a abrir. " +
+        "Tienda Uno: 40 envíos y 52 bultos entregados. Total: $ 1.234.000, antes de impuestos. " +
+          "La lista queda fija y no se puede cambiar ni volver a abrir. " +
           "Lo que llegue después entra en el siguiente mes por confirmar.",
       ),
     ).toBeInTheDocument();
@@ -595,7 +627,7 @@ describe("confirmar la lista", () => {
   it.each([
     [{ envios: 1, bultos_entregados: 1, por_revisar: 1 }, true, /^Tienda Uno: 1 envío y 1 bulto entregado\. .*1 envío por revisar queda por fuera\.$/],
     [{ por_revisar: 2 }, true, /2 envíos por revisar quedan por fuera\.$/],
-    [{}, false, /^Tienda Uno: 40 envíos\. La lista queda fija/],
+    [{}, false, /^Tienda Uno: 40 envíos\. Total: \$ 1\.234\.000, antes de impuestos\. La lista queda fija/],
   ])("cuerpo con %o y entrega=%s", async (totales, esEntrega, cuerpo) => {
     actual = lista({ hecho_facturado: { codigo: "X", nombre: "En ruta", es_entrega: esEntrega } }, totales);
     await conBoton();
@@ -758,5 +790,232 @@ describe("confirmar la lista", () => {
     await screen.findByText(/^No pudimos confirmar la lista/);
     await elegir("Mes", "octubre de 2026 (confirmada)");
     expect(screen.queryByText(/^No pudimos confirmar la lista/)).not.toBeInTheDocument();
+  });
+});
+
+/** La cifra y el detalle de una tarjeta, por su etiqueta. */
+const tarjeta = (etiqueta: string) => screen.getByText(etiqueta, { selector: "div > span" }).parentElement!.textContent;
+
+describe("facturables con valores (5.1)", () => {
+  it("«Total» primero, «Sin tarifa», «Sin peso», «Valor de entregas» y la descripción con valores", async () => {
+    await cargada();
+    expect(tarjeta("Total")).toBe("Total$ 1.234.000Antes de impuestos");
+    expect(tarjeta("Devueltos")).toBe("Devueltos2No se cobran");
+    expect(tarjeta("Sin tarifa")).toBe("Sin tarifa0Sin valor");
+    expect(tarjeta("Sin peso")).toBe("Sin peso0Con el precio base");
+    expect(
+      screen.getByText(
+        "Envíos que se cobran a una cuenta en un mes, por la fecha real de la entrega. Valores antes de impuestos; no es una factura.",
+      ),
+    ).toBeInTheDocument();
+    expect(textos("Por municipio")).toEqual(["Apartadó", "30", "41", "$ 1.234.000", "Sin municipio", "10", "11", "—"]);
+  });
+
+  it("sin ningún valor el total es «—»; con sin tarifa dice cuántos no incluye", async () => {
+    actual = lista({}, { total: null, total_entregas: null, total_devoluciones: null, sin_tarifa: 1 });
+    await cargada();
+    expect(tarjeta("Total")).toBe("Total—Antes de impuestos. No incluye 1 envío sin tarifa");
+  });
+
+  it("con devoluciones cobradas: las dos cifras, las que da la API", async () => {
+    actual = lista({}, { total: 999, total_entregas: 1200000, total_devoluciones: 34000, devueltos_cobrados: 1 });
+    await cargada();
+    expect(tarjeta("Total")).toBe("Total$ 999Antes de impuestos. Entregas $ 1.200.000 · Devoluciones $ 34.000");
+    expect(tarjeta("Devueltos")).toBe("Devueltos21 se cobra");
+  });
+
+  it("un mes con solo devoluciones cobradas no está vacío y se puede confirmar", async () => {
+    actual = lista({ por_municipio: [] }, { envios: 0, bultos_entregados: 0, devueltos: 2, devueltos_cobrados: 2 });
+    await conBoton();
+    expect(screen.queryByText(/^No hay envíos facturables en/)).not.toBeInTheDocument();
+    expect(confirmar()).toBeEnabled();
+    expect(await screen.findByRole("table", { name: "Envíos" })).toBeInTheDocument();
+  });
+
+  it("avisos sin tarifa y sin peso, con su enlace a la cuenta elegida aquí", async () => {
+    actual = lista({
+      verificacion: [
+        item("ENVIOS_SIN_TARIFA", { cumplido: false, conteo: 1, bloquea: false }),
+        item("ENVIOS_SIN_PESO", { cumplido: false, conteo: 2, bloquea: false }),
+      ],
+    });
+    await conBoton();
+    const items = within(screen.getByRole("list", { name: "Verificación previa" })).getAllByRole("listitem");
+    expect(items.map((li) => li.textContent)).toEqual([
+      "Pendiente: 1 envío sin tarifa va sin valorVer precios por resolver",
+      "Pendiente: 2 envíos sin peso van con el precio baseVer precios por resolver",
+    ]);
+    expect(screen.getAllByRole("link", { name: "Ver precios por resolver" }).map((a) => a.getAttribute("href"))).toEqual([
+      "/consola/reportes/precios?cuenta=c9&cuenta_id=c1&aviso=SIN_TARIFA",
+      "/consola/reportes/precios?cuenta=c9&cuenta_id=c1&aviso=SIN_PESO",
+    ]);
+    expect(confirmar()).toBeEnabled();
+  });
+
+  it("el diálogo dice el total y cuántos quedan sin valor", async () => {
+    actual = lista({}, { sin_tarifa: 1 });
+    await conBoton();
+    await userEvent.click(confirmar());
+    expect(
+      dialogo().getByText(
+        /Total: \$ 1\.234\.000, antes de impuestos\. 1 envío sin tarifa queda sin valor en esta lista y no se podrá corregir después\./,
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it.each([
+    ["LISTA_CAMBIO", "La lista cambió mientras la revisabas y no se confirmó. Revisa las cifras nuevas y confirma otra vez."],
+    ["LISTA_OCUPADA", "Hay envíos de esta lista cambiando en este momento. Intenta de nuevo."],
+  ])("%s: su mensaje y nada confirmado", async (codigo, texto) => {
+    POST.mockResolvedValue(falla(codigo, 409));
+    await conBoton();
+    await confirmarEnElDialogo();
+    expect(await screen.findByText(texto)).toBeInTheDocument();
+    expect(screen.getByText(/^Borrador:/)).toBeInTheDocument();
+  });
+
+  it("YA_COBRADO_EN_OTRA_LISTA sale en «Por revisar» con el texto de la API", async () => {
+    const motivo_texto = "Ya se cobró su devolución en la lista de octubre de 2026";
+    actual = lista({}, { por_revisar: 1 });
+    const base = GET.getMockImplementation()!;
+    GET.mockImplementation(async (ruta: string, o: unknown) =>
+      ruta === POR_REVISAR
+        ? ok({ total: 1, posicion: 0, limite: 50, items: [revision({ motivo: "YA_COBRADO_EN_OTRA_LISTA", motivo_texto })] })
+        : base(ruta, o),
+    );
+    await cargada();
+    expect(await screen.findByText(motivo_texto, { selector: "td" })).toBeInTheDocument();
+  });
+});
+
+describe("carga y textos largos (5.1)", () => {
+  const pendiente = (ruta: string) => {
+    const base = GET.getMockImplementation()!;
+    GET.mockImplementation(async (r: string, o: unknown) => (r === ruta ? new Promise(() => {}) : base(r, o)));
+  };
+
+  it("mientras carga el mes sale el esqueleto y ningún monto", async () => {
+    pendiente(LISTA);
+    abrir();
+    await waitFor(() => expect(llamadas(LISTA)).toHaveLength(1));
+    expect(await screen.findByText("Cargando…")).toBeInTheDocument();
+    expect(screen.queryByText(/\$/)).not.toBeInTheDocument();
+  });
+
+  it("mientras carga «Envíos» sale su esqueleto, sin filas ni conteo", async () => {
+    pendiente(ENVIOS);
+    await cargada();
+    const seccion = (await screen.findByRole("heading", { level: 2, name: "Envíos" })).parentElement!;
+    expect(within(seccion).getByText("Cargando…")).toBeInTheDocument();
+    expect(within(seccion).queryByText(/\$/)).not.toBeInTheDocument();
+  });
+
+  it("una referencia y un municipio largos parten línea en todas las tablas del mes", async () => {
+    const referencia = "R".repeat(80);
+    const municipio = "San Juan de ".repeat(8).trim();
+    envios = [envio({ referencia, municipio })];
+    actual = lista(
+      { por_municipio: [{ municipio, envios: 1, bultos_entregados: 2, valor_entregas: 11500 }] },
+      { por_revisar: 1 },
+    );
+    const base = GET.getMockImplementation()!;
+    GET.mockImplementation(async (ruta: string, o: unknown) =>
+      ruta === POR_REVISAR ? ok({ total: 1, posicion: 0, limite: 50, items: [revision({ referencia })] }) : base(ruta, o),
+    );
+    await cargada();
+    for (const [tabla, textosLargos] of [
+      ["Envíos", [referencia, municipio]],
+      ["Por municipio", [municipio]],
+      ["Por revisar", [referencia]],
+    ] as const) {
+      const pintada = await screen.findByRole("table", { name: tabla });
+      for (const texto of textosLargos) expect(within(pintada).getByText(texto)).toHaveClass("wrap-anywhere");
+    }
+  });
+});
+
+describe("«Envíos» con su valor (5.1)", () => {
+  const AVISO_LARGO = { envio_id: "e2", guia_lucg: "LUCG-000102", referencia: null, concepto: "DEVOLUCION", peso_kg: null };
+
+  it("cada envío con su valor, su peso y su aviso", async () => {
+    envios = [envio(), envio({ ...AVISO_LARGO, municipio: "", valor: null, aviso: "SIN_TARIFA" })];
+    await cargada();
+    expect(await screen.findByRole("heading", { level: 2, name: "Envíos (2)" })).toBeInTheDocument();
+    expect(textos("Envíos")).toEqual([
+      "LUCG-000101", "REF-1", "Entrega", "2026-12-02 09:15", "Apartadó", "2", "7,2 kg", "$ 11.500", "—",
+      "LUCG-000102", "—", "Devolución", "2026-12-02 09:15", "Sin municipio", "2", "—", "—", "Sin tarifa",
+    ]);
+    expect(within(screen.getByRole("table", { name: "Envíos" })).getByRole("link", { name: "LUCG-000101" })).toHaveAttribute(
+      "href",
+      "/consola/envios/e1?cuenta=c9",
+    );
+    expect(parametros(ENVIOS)).toEqual([{ path: { cuenta_id: "c1", periodo: "2026-11" }, query: { posicion: 0, limite: 50 } }]);
+  });
+
+  it("sin envíos la sección no sale", async () => {
+    envios = [];
+    await cargada();
+    await waitFor(() => expect(llamadas(ENVIOS)).toHaveLength(1));
+    await waitFor(() => expect(screen.queryByRole("heading", { name: /^Envíos/ })).not.toBeInTheDocument());
+  });
+
+  it("el filtro va a la URL y limpia la página; con filtro y sin filas, lo dice", async () => {
+    await cargada("?cuenta_id=c1&periodo=2026-11&pagina_envios=50&posicion=50");
+    await screen.findByRole("table", { name: "Envíos" });
+    envios = [];
+    await elegir("Aviso", "Sin peso");
+    expect(await screen.findByText("Ningún envío coincide")).toBeInTheDocument();
+    const url = screen.getByTestId("url");
+    expect(url).toHaveTextContent("aviso_envios=SIN_PESO");
+    expect(url).not.toHaveTextContent("pagina_envios");
+    expect(url).toHaveTextContent("posicion=50");
+    expect(parametros(ENVIOS).at(-1)).toEqual({
+      path: { cuenta_id: "c1", periodo: "2026-11" },
+      query: { aviso: "SIN_PESO", posicion: 0, limite: 50 },
+    });
+  });
+
+  it("la página sale de la URL y un aviso desconocido se ignora", async () => {
+    envios = Array.from({ length: 2 }, (_, i) => envio({ envio_id: `e${i}` }));
+    await cargada("?cuenta_id=c1&periodo=2026-11&pagina_envios=50&aviso_envios=OTRO");
+    await waitFor(() =>
+      expect(parametros(ENVIOS)[0]).toEqual({ path: { cuenta_id: "c1", periodo: "2026-11" }, query: { posicion: 50, limite: 50 } }),
+    );
+  });
+
+  const VIEJOS = "&posicion=50&pagina_envios=50&aviso_envios=SIN_PESO";
+  const limpia = () => {
+    for (const clave of ["posicion", "pagina_envios", "aviso_envios"]) {
+      expect(screen.getByTestId("url")).not.toHaveTextContent(clave);
+    }
+  };
+
+  it.each([
+    ["Mes", "octubre de 2026 (confirmada)", "periodo=2026-10"],
+    ["Cuenta", "Aliado Dos", "cuenta_id=c2"],
+  ])("cambiar %s limpia las tres claves", async (campo, opcion, queda) => {
+    await cargada(`?cuenta_id=c1&periodo=2026-11${VIEJOS}`);
+    await elegir(campo, opcion);
+    await waitFor(() => expect(screen.getByTestId("url")).toHaveTextContent(queda));
+    limpia();
+  });
+
+  it("el enlace a un mes anterior también las limpia", async () => {
+    actual = lista({
+      verificacion: [item("MES_ANTERIOR_SIN_CONFIRMAR", { cumplido: false, conteo: 1, periodo: "2026-10" })],
+    });
+    await cargada(`?cuenta_id=c1&periodo=2026-11${VIEJOS}`);
+    await userEvent.click(screen.getByRole("link", { name: "Ir a octubre de 2026" }));
+    await waitFor(() => expect(screen.getByTestId("url")).toHaveTextContent("periodo=2026-10"));
+    limpia();
+  });
+
+  it("si falla, ofrece «Reintentar»", async () => {
+    const base = GET.getMockImplementation()!;
+    GET.mockImplementation(async (ruta: string, o: unknown) => (ruta === ENVIOS ? falla("ERROR", 500) : base(ruta, o)));
+    await cargada();
+    expect(
+      await screen.findByText("No pudimos cargar los envíos. Revisa la conexión y toca «Reintentar»."),
+    ).toBeInTheDocument();
   });
 });

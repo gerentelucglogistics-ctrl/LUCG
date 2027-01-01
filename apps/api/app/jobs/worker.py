@@ -27,6 +27,7 @@ from app.modules.liquidacion import cargos_servicio
 from app.modules.recepcion import actas, notificaciones, relaciones
 from app.modules.reportes import archivo, diario
 from app.modules.reportes.errores import IntegridadReporte
+from app.modules.tarifas import completar
 
 _log = logging.getLogger(__name__)
 
@@ -878,6 +879,26 @@ def encolar_reporte(reporte_id: uuid.UUID) -> bool:
     except AlreadyEnqueued:
         return False
     return True
+
+
+# --- precios que faltan (D-21 de 5.1, ADR-040 §10) ---------------------------------------------------------
+
+
+@app.periodic(cron="*/10 * * * *")
+@app.task(name="completar_precios", queueing_lock="completar_precios")
+def completar_precios(timestamp: int) -> None:
+    """Un lote de los envíos sin precio que ya lo pueden tener (`completar.completar`): los que creó o recibió
+    la API anterior durante un despliegue. Así se completa prod, sin paso manual. Lo que quede, en la vuelta
+    siguiente."""
+
+    def completar_lote() -> int:
+        with SessionLocal() as s:
+            fijar_contexto(s, None)
+            return completar.completar(s)
+
+    _, fallo = _sin_valores(completar_lote)
+    if fallo is not None:
+        raise fallo
 
 
 # Evidencias y demás jobs llegan con sus fases; el acta y su correo siguen ADR-024 y ADR-025.

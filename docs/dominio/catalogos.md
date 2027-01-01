@@ -130,6 +130,16 @@ Nota: valores adoptados «por confirmar: coordinación»; se agregan en la 0029;
 | FUERA_COBERTURA | Fuera de cobertura |
 | OTRO | Otro motivo |
 
+### servicios
+
+Servicio que LUCG presta por un envío y que la tarifa de la cuenta cobra (ADR-040, D-04).
+
+Nota: se agrega en la 0034 con un solo código; recogidas y envíos salientes agregan los suyos en sus fases. El código es estable y el nombre, editable por migración.
+
+| código | nombre |
+|---|---|
+| ULTIMA_MILLA | Última milla |
+
 ### roles
 
 Roles de usuario con su ámbito (ADR-020). Un usuario interno (`lucg`) solo recibe roles de ámbito `lucg`; uno de cuenta solo roles de ámbito `cuenta`. Los códigos son estables (los valida un trigger en `app.usuarios`); un rol nuevo es una migración nueva.

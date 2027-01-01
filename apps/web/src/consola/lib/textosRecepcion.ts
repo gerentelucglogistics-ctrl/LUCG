@@ -46,6 +46,7 @@ const TEXTO_MOTIVO: Record<string, string> = {
   TELEFONO_INVALIDO: "El teléfono no es válido",
   VALOR_INVALIDO: "El valor declarado no es un número válido",
   RECAUDO_INVALIDO: "El recaudo no es un número válido",
+  PESO_INVALIDO: "El peso no es un número válido, mayor que 0",
   RECAUDO_NO_PERMITIDO: "La cuenta no tiene recaudo contratado",
   OBSERVACIONES_INVALIDAS: "Las observaciones son muy largas",
   ENVIO_YA_ANUNCIADO: "El envío ya fue anunciado en otra relación de la cuenta",

@@ -1,4 +1,5 @@
-"""Borrador de la lista de facturables de una cuenta y un mes (D-10..D-13, D-15, D-16 de 4.2, ADR-036).
+"""Borrador de la lista de facturables de una cuenta y un mes (D-10..D-13, D-15 de 4.2, ADR-036; D-13, D-15 y
+D-20 de 5.1, ADR-040 §11).
 
 Los hechos se registran con `registrar_en` en 2040; la preparación (llegada, ruta, lote) va con la hora real,
 que es anterior.
@@ -7,6 +8,7 @@ que es anterior.
 import json
 import uuid
 from datetime import datetime
+from decimal import Decimal
 from typing import Any
 
 import pytest
@@ -17,10 +19,11 @@ from app.modules.envios.estados import ActorTipo, EstadoOperativo, TipoEvento
 from app.modules.envios.plazos import BOGOTA
 from app.modules.envios.servicio import registrar_evento
 from app.modules.recepcion.contenido import huella
-from app.modules.reportes.contenido_facturables import CodigoRevision, ContenidoFacturables
+from app.modules.reportes.contenido_facturables import CodigoRevision, ContenidoConValores, texto_kilos
 from app.modules.reportes.facturables import calcular_lista, meses, panorama
 from app.modules.reportes.meses import MES_VALIDO
 from tests.envios.conftest import (
+    PAYLOAD_SINIESTRO,
     UBICACION,
     Actores,
     bultos_detalle,
@@ -34,7 +37,7 @@ from tests.envios.conftest import (
 from tests.fabricas import crear_cuenta
 from tests.fabricas_devoluciones import sembrar_lote
 from tests.recepcion.conftest import REGLAS_RELACION
-from tests.reportes.conftest import contratos_en_tramos, registrar_en
+from tests.reportes.conftest import contratos_en_tramos, registrar_en, tarifa_hoy
 
 T = TipoEvento
 E = EstadoOperativo
@@ -47,7 +50,9 @@ def _en(mes: int, dia: int, hora: int = 10, minuto: int = 0, anio: int = 2040) -
     return datetime(anio, mes, dia, hora, minuto, tzinfo=BOGOTA)
 
 
-def _llegada(s: Session, cuenta: uuid.UUID, bultos: int = 1) -> tuple[uuid.UUID, list[uuid.UUID]]:
+def _llegada(
+    s: Session, cuenta: uuid.UUID, bultos: int = 1, **datos: Any
+) -> tuple[uuid.UUID, list[uuid.UUID]]:
     guia = f"GUIA{uuid.uuid4().hex[:10].upper()}"
     r = registrar_evento(
         s,
@@ -56,9 +61,12 @@ def _llegada(s: Session, cuenta: uuid.UUID, bultos: int = 1) -> tuple[uuid.UUID,
             cuenta,
             guia,
             bultos=[f"{guia}-{i}" for i in range(bultos)],
-            municipio_codigo="05045",
-            direccion=CENTINELAS[2],
-            destinatario={"nombre": CENTINELAS[0], "telefono": CENTINELAS[1]},
+            **{
+                "municipio_codigo": "05045",
+                "direccion": CENTINELAS[2],
+                "destinatario": {"nombre": CENTINELAS[0], "telefono": CENTINELAS[1]},
+                **datos,
+            },
         ),
     )
     return r.envio_id, [b["id"] for b in bultos_detalle(s, r.envio_id)]
@@ -70,18 +78,26 @@ def _entrega_imile(s: Session, envio: uuid.UUID, hecho: datetime, registrado: da
 
 
 def _entregado(
-    s: Session, cuenta: uuid.UUID, hecho: datetime, registrado: datetime | None = None
+    s: Session, cuenta: uuid.UUID, hecho: datetime, registrado: datetime | None = None, **datos: Any
 ) -> uuid.UUID:
-    envio, _ = _llegada(s, cuenta)
+    envio, _ = _llegada(s, cuenta, **datos)
     _entrega_imile(s, envio, hecho, registrado)
     return envio
 
 
-def _corregir(s: Session, actores: Actores, envio: uuid.UUID, destino: E, cuando: datetime) -> None:
+def _corregir(
+    s: Session,
+    actores: Actores,
+    envio: uuid.UUID,
+    destino: E,
+    cuando: datetime,
+    bulto: uuid.UUID | None = None,
+) -> None:
     ev = de_usuario(
         actores,
         T.CORRECCION,
         envio_id=envio,
+        bulto_id=bulto,
         payload={"estado_destino": destino.value, "motivo": CENTINELAS[3]},
     )
     registrar_en(s, ev, hecho_en=cuando, registrado_en=cuando)
@@ -144,8 +160,8 @@ def _evento_crudo(s: Session, envio: uuid.UUID, cuando: datetime, hecho: datetim
 
 def _confirmar(
     s: Session, actores: Actores, cuenta: uuid.UUID, periodo: str, en: datetime
-) -> ContenidoFacturables:
-    """Congela el borrador como lo hará la confirmación (plan 10)."""
+) -> ContenidoConValores:
+    """Congela el borrador con el valor de cada renglón, como la confirmación."""
     lista = calcular_lista(s, cuenta, periodo)
     contenido = lista.model_dump(mode="json")
     lista_id = s.execute(
@@ -169,10 +185,10 @@ def _confirmar(
     for clase, fila in renglones:
         s.execute(
             text(
-                "insert into app.lista_facturable_envios (lista_id, cuenta_id, envio_id, clase, hecho_en)"
-                " values (:l, :c, :e, :k, :h)"
+                "insert into app.lista_facturable_envios"
+                " (lista_id, cuenta_id, envio_id, clase, hecho_en, valor) values (:l, :c, :e, :k, :h, :v)"
             ),
-            {"l": lista_id, "c": cuenta, "e": fila.envio_id, "k": clase, "h": fila.hecho_en},
+            {"l": lista_id, "c": cuenta, "e": fila.envio_id, "k": clase, "h": fila.hecho_en, "v": fila.valor},
         )
     return lista
 
@@ -531,10 +547,207 @@ def test_periodo_inicial_es_el_mas_antiguo_con_facturables(
     ]
 
 
-# --- sin datos personales ni montos (D-16) ----------------------------------------------------------------
+# --- valores (D-13, D-15 y D-20 de 5.1) -------------------------------------------------------------------
 
 
-def test_sin_datos_personales_ni_montos_y_huella_estable(
+def _valores(filas: Any) -> dict[uuid.UUID, tuple[int | None, bool]]:
+    return {f.envio_id: (f.valor, f.sin_tarifa) for f in filas}
+
+
+def _totales(lista: ContenidoConValores) -> tuple[int | None, int | None, int | None]:
+    t = lista.totales
+    return t.total_entregas, t.total_devoluciones, t.total
+
+
+def test_el_total_suma_los_que_tienen_valor_y_cuenta_los_que_no(
+    sesion_lucg: Session, cuenta: uuid.UUID
+) -> None:
+    s = sesion_lucg
+    sin_tarifa = _entregado(s, cuenta, _en(11, 4))
+    lista = calcular_lista(s, cuenta, NOV)
+    assert _totales(lista) == (None, None, None)  # nadie tiene valor: nulo, no 0
+    assert lista.por_municipio[0].valor_entregas is None
+
+    tarifa_hoy(s, cuenta, base=8000, bulto_adicional=1500)
+    uno = _entregado(s, cuenta, _en(11, 5))
+    dos = _entregado(s, cuenta, _en(11, 6), bultos=2, municipio_codigo="05837")
+    lista = calcular_lista(s, cuenta, NOV)
+
+    assert lista.version == 2
+    assert _valores(lista.facturables) == {sin_tarifa: (None, True), uno: (8000, False), dos: (9500, False)}
+    assert _totales(lista) == (17500, None, 17500)
+    assert (lista.totales.sin_tarifa, lista.totales.sin_peso) == (1, 0)
+    assert {m.municipio: m.valor_entregas for m in lista.por_municipio} == {"APARTADÓ": 8000, "TURBO": 9500}
+
+
+def test_cada_fila_lleva_sus_sumandos_y_el_peso_normalizado(sesion_lucg: Session, cuenta: uuid.UUID) -> None:
+    s = sesion_lucg
+    tarifa_hoy(s, cuenta, base=8000, kilos_incluidos=5, kilo_adicional=700, bulto_adicional=1500)
+    pesado = _entregado(s, cuenta, _en(11, 5), bultos=3, peso_kg=Decimal("7.200"))
+    sin_peso = _entregado(s, cuenta, _en(11, 6))
+
+    lista = calcular_lista(s, cuenta, NOV)
+
+    con, sin = lista.facturables
+    assert (con.envio_id, sin.envio_id) == (pesado, sin_peso)
+    assert (con.peso_kg, con.kilos_adicionales, con.bultos_adicionales) == ("7.2", 3, 2)
+    assert (con.base, con.valor_kilos, con.valor_bultos, con.valor) == (8000, 2100, 3000, 13100)
+    assert (sin.peso_kg, sin.valor, sin.sin_peso, sin.sin_tarifa) == (None, 8000, True, False)
+    assert (con.sin_peso, lista.totales.sin_peso, lista.totales.sin_tarifa) == (False, 1, 0)
+
+
+@pytest.mark.parametrize(
+    ("kilos", "texto"), [("7.200", "7.2"), ("7.2", "7.2"), ("10.000", "10"), ("0.050", "0.05"), (None, None)]
+)
+def test_los_kilos_no_dependen_de_como_se_escriban(kilos: str | None, texto: str | None) -> None:
+    assert texto_kilos(None if kilos is None else Decimal(kilos)) == texto
+
+
+def test_la_devolucion_suma_solo_si_su_tarifa_la_cobra(sesion_lucg: Session, actores: Actores) -> None:
+    s = sesion_lucg
+    cobra, no_cobra = crear_cuenta(s), crear_cuenta(s)
+    tarifa_hoy(s, cobra, base=8000, bulto_adicional=1500, devolucion=4000)
+    tarifa_hoy(s, no_cobra, base=8000)
+    for cuenta in (cobra, no_cobra):
+        _entregado(s, cuenta, _en(11, 5))
+        _devuelto(s, actores, cuenta, _en(11, 9))
+    _entregado(s, cobra, _en(11, 6), bultos=2)
+
+    lista = calcular_lista(s, cobra, NOV)
+    assert [(f.valor, f.sin_tarifa) for f in lista.devueltos] == [(4000, False)]
+    assert _totales(lista) == (17500, 4000, 21500)
+    assert (lista.totales.envios, lista.totales.devueltos_cobrados) == (2, 1)
+    assert sum(m.valor_entregas or 0 for m in lista.por_municipio) == lista.totales.total_entregas
+
+    lista = calcular_lista(s, no_cobra, NOV)
+    assert [(f.valor, f.sin_tarifa) for f in lista.devueltos] == [(None, False)]
+    assert _totales(lista) == (8000, None, 8000)
+    assert (lista.totales.devueltos, lista.totales.devueltos_cobrados, lista.totales.sin_tarifa) == (1, 0, 0)
+
+
+def test_un_devuelto_sin_tarifa_cuenta_en_sin_tarifa(
+    sesion_lucg: Session, actores: Actores, cuenta: uuid.UUID
+) -> None:
+    s = sesion_lucg
+    envio = _devuelto(s, actores, cuenta, _en(11, 9))
+
+    lista = calcular_lista(s, cuenta, NOV)
+
+    assert _valores(lista.devueltos) == {envio: (None, True)}
+    assert (lista.totales.sin_tarifa, lista.totales.total) == (1, None)
+
+
+def test_con_entrega_parcial_se_cobra_el_precio_completo_y_ninguna_devolucion(
+    sesion_lucg: Session, actores: Actores, cuenta: uuid.UUID
+) -> None:
+    s = sesion_lucg
+    tarifa_hoy(s, cuenta, base=8000, bulto_adicional=1500, devolucion=4000)
+    envio, (b1, b2) = _llegada(s, cuenta, bultos=2)
+    sembrar_lote(s, cuenta, [b2], "CON_SALIDA", actor=actores["coordinador"])
+    _entrega_propia(s, actores, envio, _en(11, 5), _en(11, 5), bulto=b1)
+    _recibir_devolucion(s, actores, envio, b2, _en(11, 8), _en(11, 8))
+
+    lista = calcular_lista(s, cuenta, NOV)
+
+    assert _valores(lista.facturables) == {envio: (9500, False)}
+    assert (lista.devueltos, _totales(lista)) == ([], (9500, None, 9500))
+
+
+def test_entregado_devuelto_y_siniestrado_no_cobra_la_devolucion(
+    sesion_lucg: Session, actores: Actores, cuenta: uuid.UUID
+) -> None:
+    """D-20: con algo entregado nunca se cobra la devolución. Sale en devueltos, sin valor."""
+    s = sesion_lucg
+    tarifa_hoy(s, cuenta, base=8000, devolucion=4000)
+    envio, (b1, b2, b3) = _llegada(s, cuenta, bultos=3)
+    sembrar_lote(s, cuenta, [b2], "CON_SALIDA", actor=actores["coordinador"])
+    _entrega_propia(s, actores, envio, _en(11, 5), _en(11, 5), bulto=b1)
+    perdido = de_usuario(actores, T.SINIESTRO, envio_id=envio, bulto_id=b3, payload=PAYLOAD_SINIESTRO)
+    registrar_en(s, perdido, hecho_en=_en(11, 6), registrado_en=_en(11, 6))
+    _recibir_devolucion(s, actores, envio, b2, _en(11, 8), _en(11, 8))
+
+    lista = calcular_lista(s, cuenta, NOV)
+
+    assert _valores(lista.devueltos) == {envio: (None, False)}
+    assert (lista.facturables, _totales(lista)) == ([], (None, None, None))
+
+
+@pytest.mark.parametrize("entrega", [8000, None], ids=["con_tarifa", "sin_tarifa"])
+def test_cobrado_como_entrega_y_luego_devuelto_va_en_devueltos_sin_valor(
+    sesion_lucg: Session, actores: Actores, cuenta: uuid.UUID, entrega: int | None
+) -> None:
+    s = sesion_lucg
+    if entrega:
+        tarifa_hoy(s, cuenta, base=entrega, devolucion=4000)
+    envio, (bulto,) = _llegada(s, cuenta)
+    _entrega_imile(s, envio, _en(11, 5))
+    assert _totales(_confirmar(s, actores, cuenta, NOV, _en(12, 2))) == (entrega, None, entrega)
+    _corregir(s, actores, envio, E.RECIBIDO_BODEGA, _en(12, 3))
+    sembrar_lote(s, cuenta, [bulto], "CON_SALIDA", actor=actores["coordinador"])
+    _recibir_devolucion(s, actores, envio, bulto, _en(12, 9), _en(12, 9))
+
+    lista = calcular_lista(s, cuenta, DIC)
+
+    assert _valores(lista.devueltos) == {envio: (None, False)}
+    assert (lista.facturables, _totales(lista), lista.totales.sin_tarifa) == ([], (None, None, None), 0)
+
+
+def test_cobrado_como_devolucion_y_luego_entregado_va_a_por_revisar_y_no_suma(
+    sesion_lucg: Session, actores: Actores, cuenta: uuid.UUID
+) -> None:
+    s = sesion_lucg
+    tarifa_hoy(s, cuenta, base=8000, devolucion=4000)
+    envio = _devuelto(s, actores, cuenta, _en(11, 9))
+    _confirmar(s, actores, cuenta, NOV, _en(12, 2))
+    _corregir(s, actores, envio, E.ENTREGADO, _en(12, 5))
+
+    lista = calcular_lista(s, cuenta, DIC)
+
+    assert (lista.facturables, lista.devueltos, lista.totales.total) == ([], [], None)
+    (fila,) = lista.por_revisar
+    assert (fila.envio_id, fila.motivo, fila.periodo_listado, fila.hecho_en) == (
+        envio,
+        CodigoRevision.YA_COBRADO_EN_OTRA_LISTA,
+        NOV,
+        _en(12, 5),
+    )
+    # Avisado en una lista confirmada, no se repite.
+    _confirmar(s, actores, cuenta, DIC, _en(1, 2, anio=2041))
+    p = panorama(s, cuenta)
+    assert (dict(p.facturables), dict(p.por_revisar)) == ({}, {})
+
+
+def test_una_devolucion_listada_sin_valor_no_impide_cobrar_la_entrega(
+    sesion_lucg: Session, actores: Actores, cuenta: uuid.UUID
+) -> None:
+    s = sesion_lucg
+    tarifa_hoy(s, cuenta, base=8000)
+    envio = _devuelto(s, actores, cuenta, _en(11, 9))
+    _confirmar(s, actores, cuenta, NOV, _en(12, 2))
+    _corregir(s, actores, envio, E.ENTREGADO, _en(12, 5))
+
+    lista = calcular_lista(s, cuenta, DIC)
+
+    assert (_valores(lista.facturables), lista.por_revisar) == ({envio: (8000, False)}, [])
+
+
+def test_un_precio_que_cambia_cambia_la_huella(sesion_lucg: Session, cuenta: uuid.UUID) -> None:
+    s = sesion_lucg
+    tarifa_hoy(s, cuenta, base=8000)
+    envio = _entregado(s, cuenta, _en(11, 5))
+    antes = huella(calcular_lista(s, cuenta, NOV).model_dump(mode="json"))
+
+    s.execute(
+        text("update app.precios_envio set total = 8001, base = 8001 where envio_id = :e"), {"e": envio}
+    )
+
+    assert huella(calcular_lista(s, cuenta, NOV).model_dump(mode="json")) != antes
+
+
+# --- sin datos personales ---------------------------------------------------------------------------------
+
+
+def test_sin_datos_personales_y_huella_estable(
     sesion_lucg: Session, actores: Actores, cuenta: uuid.UUID
 ) -> None:
     s = sesion_lucg
@@ -549,5 +762,5 @@ def test_sin_datos_personales_ni_montos_y_huella_estable(
     assert huella(una) == huella(otra)
     assert (len(una["facturables"]), len(una["por_revisar"]), len(una["devueltos"])) == (1, 1, 1)
     crudo = json.dumps(una, ensure_ascii=False).lower()
-    for prohibido in (*CENTINELAS, "flete", "monto", "valor"):
+    for prohibido in (*CENTINELAS, "flete", "recaudo"):
         assert prohibido.lower() not in crudo

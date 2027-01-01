@@ -140,6 +140,13 @@ describe("FormularioContrato", () => {
     expect(screen.getByLabelText("Vigente desde")).toHaveAccessibleDescription("El contrato no puede empezar en el pasado");
   });
 
+  it("la ayuda del flete aclara que no es la tarifa", () => {
+    abrir();
+    expect(screen.getByLabelText("Flete por envío")).toHaveAccessibleDescription(
+      "Base para calcular la multa; no es la tarifa. Vacío si el contrato no define flete.",
+    );
+  });
+
   it("envía las claves de la API y multa y flete vacíos como null", async () => {
     const alEnviar = abrir();
     await userEvent.type(screen.getByLabelText("Vigente desde"), "2027-01-15");

@@ -445,7 +445,7 @@ export function FormularioContrato({
             error={err("multa.tipo") ?? err("multa")}
           />
           {e.multaTipo !== SIN_MULTA ? numeroCampo("Valor de la multa", e.multaValor, "multaValor", "multa.valor") : null}
-          {numeroCampo("Flete por envío", e.flete, "flete", "flete_por_envio", "Vacío si el contrato no define flete.")}
+          {numeroCampo("Flete por envío", e.flete, "flete", "flete_por_envio", "Base para calcular la multa; no es la tarifa. Vacío si el contrato no define flete.")}
         </Seccion>
 
         <Seccion titulo="PQR">

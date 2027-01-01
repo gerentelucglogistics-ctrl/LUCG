@@ -29,6 +29,18 @@ describe("verificación previa", () => {
       "2 conflictos abiertos pueden cambiar esta lista",
     ],
     ["ENVIOS_POR_REVISAR", "No hay envíos por revisar", "1 envío por revisar no suma", "2 envíos por revisar no suman"],
+    [
+      "ENVIOS_SIN_TARIFA",
+      "Todos los envíos tienen tarifa",
+      "1 envío sin tarifa va sin valor",
+      "2 envíos sin tarifa van sin valor",
+    ],
+    [
+      "ENVIOS_SIN_PESO",
+      "No hay envíos sin peso",
+      "1 envío sin peso va con el precio base",
+      "2 envíos sin peso van con el precio base",
+    ],
   ] as const)("%s", (codigo, cumplido, uno, dos) => {
     expect(textoVerificacion({ codigo, cumplido: true, conteo: 0 })).toBe(cumplido);
     expect(textoVerificacion({ codigo, cumplido: false, conteo: 1 })).toBe(uno);
@@ -70,6 +82,8 @@ describe("textos con contador", () => {
 
   const cuerpo = (envios: number, bultos: number, porRevisar: number, hecho = ENTREGA) =>
     textoConfirmacion({ cuenta: "Aliado A", envios, bultos, porRevisar, hecho });
+  const conValores = (total: number | null, sinTarifa: number) =>
+    textoConfirmacion({ cuenta: "Aliado A", envios: 2, bultos: 2, porRevisar: 0, hecho: ENTREGA, total, sinTarifa });
   const FIJA =
     "La lista queda fija y no se puede cambiar ni volver a abrir. Lo que llegue después entra en el siguiente mes por confirmar.";
 
@@ -80,10 +94,39 @@ describe("textos con contador", () => {
     expect(cuerpo(2, 2, 2)).toContain(" 2 envíos por revisar quedan por fuera.");
   });
 
+  it("con valores dice el total y cuántos quedan sin valor", () => {
+    const INICIO = "Aliado A: 2 envíos y 2 bultos entregados.";
+    expect(conValores(34000, 0)).toBe(`${INICIO} Total: $ 34.000, antes de impuestos. ${FIJA}`);
+    expect(conValores(34000, 1)).toBe(
+      `${INICIO} Total: $ 34.000, antes de impuestos. 1 envío sin tarifa queda sin valor en esta lista y no se podrá ` +
+        `corregir después. ${FIJA}`,
+    );
+    // Sin ningún valor no se anuncia un total.
+    expect(conValores(null, 2)).toBe(
+      `${INICIO} 2 envíos sin tarifa quedan sin valor en esta lista y no se podrán corregir después. ${FIJA}`,
+    );
+  });
+
+  it("tarjetas con valores", () => {
+    expect(T.detalleTotal({ sin_tarifa: 0, devueltos_cobrados: 0, total_entregas: 10, total_devoluciones: 0 })).toBe("Antes de impuestos");
+    expect(T.detalleTotal({ sin_tarifa: 2, devueltos_cobrados: 1, total_entregas: 1200000, total_devoluciones: 34000 })).toBe(
+      "Antes de impuestos. No incluye 2 envíos sin tarifa. Entregas $ 1.200.000 · Devoluciones $ 34.000",
+    );
+    expect([0, 1, 2].map(T.devueltosCobrados)).toEqual(["No se cobran", "1 se cobra", "2 se cobran"]);
+  });
+
+  it("descripción con valores, y sin la frase mientras no se sabe", () => {
+    const BASE = "Envíos que se cobran a una cuenta en un mes, por la fecha real de la entrega.";
+    expect(textosSegunHecho(ENTREGA, true).descripcion).toBe(`${BASE} Valores antes de impuestos; no es una factura.`);
+    expect(textosSegunHecho(ENTREGA, false).descripcion).toBe(`${BASE} Sin valores.`);
+    expect(textosSegunHecho(undefined).descripcion).toBe(BASE);
+    expect(textosSegunHecho(OTRO, true).descripcion).toContain("Recibido en bodega. Valores antes de impuestos;");
+  });
+
   it("si no se factura la entrega, los textos son neutros", () => {
     expect(cuerpo(1, 1, 0, OTRO)).toBe(`Aliado A: 1 envío. ${FIJA}`);
     expect(cuerpo(2, 3, 0, OTRO)).toBe(`Aliado A: 2 envíos. ${FIJA}`);
-    expect(textosSegunHecho(OTRO)).toEqual({
+    expect(textosSegunHecho(OTRO, false)).toEqual({
       descripcion:
         "Envíos que se cobran a una cuenta en un mes, por la fecha real del hecho que se factura: Recibido en bodega. Sin valores.",
       vacioInstruccion: "Aparecen aquí cuando ocurre en ese mes el hecho que se factura. Prueba con otro mes.",
@@ -95,8 +138,8 @@ describe("textos con contador", () => {
       descripcion: "Envíos que se cobran a una cuenta en un mes, por la fecha real de la entrega. Sin valores.",
       vacioInstruccion: "Aparecen aquí cuando se registran entregas de ese mes. Prueba con otro mes.",
     };
-    expect(textosSegunHecho(ENTREGA)).toEqual(deEntrega);
-    expect(textosSegunHecho(undefined)).toEqual(deEntrega);
+    expect(textosSegunHecho(ENTREGA, false)).toEqual(deEntrega);
+    expect(textosSegunHecho(undefined, false)).toEqual(deEntrega);
   });
 });
 
@@ -128,6 +171,9 @@ describe("textos fijos y mes", () => {
       "De periodo anterior",
       "Por revisar",
       "Devueltos",
+      "Total",
+      "Sin tarifa",
+      "Sin peso",
     ]);
     expect([T.incluidos, T.noSuman, T.seInforman]).toEqual([
       "Incluidos en los facturables",
@@ -152,6 +198,8 @@ describe("rechazos de la API", () => {
     ["LISTA_CAMBIO", "La lista cambió mientras la revisabas y no se confirmó. Revisa las cifras nuevas y confirma otra vez."],
     ["LISTA_BLOQUEADA", "Resuelve los bloqueos de la verificación para poder confirmar la lista."],
     ["LISTA_SIN_FACTURABLES", "No hay envíos facturables para confirmar en este mes."],
+    ["LISTA_SIN_VALORES", "Esta lista se confirmó sin valores."],
+    ["LISTA_OCUPADA", "Hay envíos de esta lista cambiando en este momento. Intenta de nuevo."],
     ["INTEGRIDAD_REPORTE", "El documento no coincide con su huella. Avisa a soporte."],
     ["CUENTA_NO_ENCONTRADA", "No encontramos esa cuenta."],
     ["EXPORTACION_DEMASIADO_GRANDE", "El mes tiene demasiadas filas para un solo archivo. Avisa a soporte."],

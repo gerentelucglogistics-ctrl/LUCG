@@ -104,3 +104,8 @@ enabled = false
 [[operations]]
 include-name = "POST /api/v1/pqr"
 enabled = false
+
+# Motivo: crea la tarifa general, única y sin borrado, que cambia el precio de todas las cuentas
+[[operations]]
+include-name = "POST /api/v1/tarifas/general"
+enabled = false

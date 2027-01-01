@@ -69,6 +69,13 @@ describe("Ficha de cuenta", () => {
     expect(screen.getByLabelText("Correo de contacto")).toHaveValue("ana@imile.test");
   });
 
+  it("un nombre largo parte línea en el título", async () => {
+    const nombre = "Comercializadora ".repeat(8).trim();
+    responder({ data: { ...ALIADA, nombre } });
+    renderFicha();
+    expect(await screen.findByRole("heading", { level: 1, name: nombre })).toHaveClass("wrap-anywhere");
+  });
+
   it("el PATCH lleva solo lo que cambió", async () => {
     PATCH.mockResolvedValue({ data: ALIADA });
     renderFicha();
@@ -237,5 +244,55 @@ describe("Ficha de cuenta", () => {
       expect(screen.queryByRole("button", { name: "Agregar correo" })).toBeNull();
       expect(screen.queryByRole("button", { name: "Guardar correos" })).toBeNull();
     });
+  });
+});
+
+describe("Ficha de cuenta: pestaña «Tarifas» (5.1, D-16)", () => {
+  it("con tarifas.ver sale después de «Contratos» y abre las tarifas de la cuenta", async () => {
+    permisos = ["cuentas.ver", "tarifas.ver"];
+    GET.mockImplementation(async (ruta: string) => {
+      if (ruta === "/api/v1/yo") return { data: { usuario: "ana", permisos } };
+      if (ruta === "/api/v1/cuentas/{cuenta_id}/tarifas") {
+        return { data: { situacion: "ALIADO_SIN_TARIFA", envios_sin_tarifa: 0, vigente: null, historial: [] } };
+      }
+      return { data: ALIADA };
+    });
+    renderFicha("?pestana=tarifas");
+    expect(await screen.findByText("Sin tarifas")).toBeInTheDocument();
+    const nombres = screen.getAllByRole("tab").map((t) => t.textContent);
+    expect(nombres).toEqual(["Datos", "Contratos", "Tarifas", "Usuarios"]);
+    expect(GET).toHaveBeenCalledWith("/api/v1/cuentas/{cuenta_id}/tarifas", { params: { path: { cuenta_id: "c1" } } });
+  });
+
+  it("sin tarifas.ver (bodega) no sale, ni escribiendo la pestaña en la URL", async () => {
+    renderFicha("?pestana=tarifas");
+    expect(await screen.findByRole("tab", { name: "Datos" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.queryByRole("tab", { name: "Tarifas" })).not.toBeInTheDocument();
+    expect(GET).not.toHaveBeenCalledWith("/api/v1/cuentas/{cuenta_id}/tarifas", expect.anything());
+  });
+});
+
+describe("Ficha de cuenta: pestaña «Tarifas» (5.1, D-16)", () => {
+  it("con tarifas.ver sale después de «Contratos» y abre las tarifas de la cuenta", async () => {
+    permisos = ["cuentas.ver", "tarifas.ver"];
+    GET.mockImplementation(async (ruta: string) => {
+      if (ruta === "/api/v1/yo") return { data: { usuario: "ana", permisos } };
+      if (ruta === "/api/v1/cuentas/{cuenta_id}/tarifas") {
+        return { data: { situacion: "ALIADO_SIN_TARIFA", envios_sin_tarifa: 0, vigente: null, historial: [] } };
+      }
+      return { data: ALIADA };
+    });
+    renderFicha("?pestana=tarifas");
+    expect(await screen.findByText("Sin tarifas")).toBeInTheDocument();
+    const nombres = screen.getAllByRole("tab").map((t) => t.textContent);
+    expect(nombres).toEqual(["Datos", "Contratos", "Tarifas", "Usuarios"]);
+    expect(GET).toHaveBeenCalledWith("/api/v1/cuentas/{cuenta_id}/tarifas", { params: { path: { cuenta_id: "c1" } } });
+  });
+
+  it("sin tarifas.ver (bodega) no sale, ni escribiendo la pestaña en la URL", async () => {
+    renderFicha("?pestana=tarifas");
+    expect(await screen.findByRole("tab", { name: "Datos" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.queryByRole("tab", { name: "Tarifas" })).not.toBeInTheDocument();
+    expect(GET).not.toHaveBeenCalledWith("/api/v1/cuentas/{cuenta_id}/tarifas", expect.anything());
   });
 });

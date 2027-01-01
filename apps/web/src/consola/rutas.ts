@@ -3,6 +3,7 @@ import {
   CalendarClock,
   ChartColumn,
   CircleAlert,
+  CircleDollarSign,
   ClipboardCheck,
   ClipboardList,
   FileCheck,
@@ -22,6 +23,7 @@ import {
   Shapes,
   ShieldAlert,
   Stethoscope,
+  Tag,
   Truck,
   Upload,
   UserCog,
@@ -38,6 +40,8 @@ import CierreMes from "./pantallas/CierreMes";
 import CruceDiario from "./pantallas/CruceDiario";
 import CrucesDiarios from "./pantallas/CrucesDiarios";
 import { DetalleActa } from "./pantallas/Acta";
+import DetalleTarifa from "./pantallas/DetalleTarifa";
+import { CorregirTarifa, EditarTarifa, NuevaTarifaCuenta, NuevaTarifaGeneral } from "./pantallas/FormularioTarifa";
 import { ListaActas } from "./pantallas/Actas";
 import Carga from "./pantallas/Carga";
 import Clasificar from "./pantallas/Clasificar";
@@ -63,6 +67,7 @@ import Operacion from "./pantallas/Operacion";
 import Pendientes from "./pantallas/Pendientes";
 import Pqr from "./pantallas/Pqr";
 import Pqrs from "./pantallas/Pqrs";
+import PreciosPorResolver from "./pantallas/PreciosPorResolver";
 import Recepcion from "./pantallas/Recepcion";
 import ReciboDevolucion from "./pantallas/ReciboDevolucion";
 import Relacion from "./pantallas/Relacion";
@@ -72,6 +77,7 @@ import ReportesDiarios from "./pantallas/ReportesDiarios";
 import { ListaRepartidores, TarifasRepartidor } from "./pantallas/Repartidores";
 import Retenidos from "./pantallas/Retenidos";
 import Tablero from "./pantallas/Tablero";
+import TarifaGeneral from "./pantallas/TarifaGeneral";
 import Usuarios from "./pantallas/Usuarios";
 import { Vehiculos } from "./pantallas/Vehiculos";
 
@@ -283,6 +289,8 @@ export const rutasConsola: RutaConsola[] = [
     permiso: "reportes.ver",
     oculta: true,
   },
+  // Antes de «Facturables» (5.1, D-12): se atiende antes de confirmar el mes.
+  { path: "reportes/precios", texto: "Precios por resolver", Icono: CircleDollarSign, seccion: "Reportes", Pantalla: PreciosPorResolver, permiso: "tarifas.ver" },
   { path: "reportes/facturables", texto: "Facturables", Icono: ReceiptText, seccion: "Reportes", Pantalla: Facturables, permiso: "facturables.ver" },
   { path: "cuentas", texto: "Cuentas", Icono: Building2, seccion: "Administración", Pantalla: Cuentas, permiso: "cuentas.ver" },
   {
@@ -292,6 +300,55 @@ export const rutasConsola: RutaConsola[] = [
     seccion: "Administración",
     Pantalla: Cuenta,
     permiso: "cuentas.ver",
+    oculta: true,
+  },
+  {
+    path: "cuentas/:id/tarifas/nueva",
+    texto: "Nueva tarifa",
+    Icono: Building2,
+    seccion: "Administración",
+    Pantalla: NuevaTarifaCuenta,
+    permiso: "tarifas.editar",
+    oculta: true,
+  },
+  // Tarifas de cuenta (5.1, D-05): la general no pertenece a ninguna cuenta, por eso tiene entrada propia.
+  { path: "tarifas/general", texto: "Tarifa general", Icono: Tag, seccion: "Administración", Pantalla: TarifaGeneral, permiso: "tarifas.ver" },
+  // Ruta propia para la general: sin cuenta en una ruta compartida se crearía una tarifa para todos (T-5.1-44).
+  {
+    path: "tarifas/general/nueva",
+    texto: "Nueva tarifa general",
+    Icono: Tag,
+    seccion: "Administración",
+    Pantalla: NuevaTarifaGeneral,
+    permiso: "tarifas.editar",
+    oculta: true,
+  },
+  // `tarifas/general` va antes: el path fijo gana al parámetro.
+  {
+    path: "tarifas/:id",
+    texto: "Detalle de la tarifa",
+    Icono: Tag,
+    seccion: "Administración",
+    Pantalla: DetalleTarifa,
+    permiso: "tarifas.ver",
+    oculta: true,
+  },
+  {
+    path: "tarifas/:id/editar",
+    texto: "Editar tarifa programada",
+    Icono: Tag,
+    seccion: "Administración",
+    Pantalla: EditarTarifa,
+    permiso: "tarifas.editar",
+    oculta: true,
+  },
+  {
+    path: "tarifas/:id/corregir",
+    texto: "Corregir tarifa",
+    Icono: Tag,
+    seccion: "Administración",
+    Pantalla: CorregirTarifa,
+    permiso: "tarifas.editar",
     oculta: true,
   },
   { path: "usuarios", texto: "Usuarios", Icono: UserCog, seccion: "Administración", Pantalla: Usuarios, permiso: "usuarios.ver" },

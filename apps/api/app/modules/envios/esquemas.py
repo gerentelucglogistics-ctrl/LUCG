@@ -35,8 +35,10 @@ from app.modules.envios.estados import (
     TipoCustodia,
     TipoEvento,
 )
+from app.modules.envios.pesos import OrigenPeso
 from app.modules.envios.plazos import BOGOTA
 from app.modules.envios.vencimientos import Nivel
+from app.modules.tarifas.esquemas import PrecioEnvioOut
 
 MAX_PAYLOAD_BYTES = 8192
 # Clave del payload reservada para lo que agrega el servidor (motivo de un conflicto, D-12; Pitfall 4).
@@ -138,12 +140,13 @@ class DatosEnvioNuevo(BaseModel):
     bultos: list[str] = Field(min_length=1)
     municipio_codigo: str | None = None
     direccion: str | None = None
-    servicio: str | None = None
     destinatario: dict[str, Any] = Field(default_factory=dict)
     # D-04 de 2.4: quien envía (la cuenta OCASIONAL lo exige en la captura); vacío si no aplica.
     remitente: dict[str, Any] = Field(default_factory=dict)
     monto_recaudo: Decimal | None = None
     valor_declarado: Decimal | None = None
+    #: Del envío completo, con todos sus bultos (D-10 de 5.1); los límites son los de `envios.peso_kg`.
+    peso_kg: Annotated[Decimal, Field(gt=0, max_digits=10, decimal_places=3)] | None = None
 
     @field_validator("destinatario", "remitente")
     @classmethod
@@ -343,6 +346,13 @@ class ZonaRef(BaseModel):
     nombre: str
 
 
+class ServicioRef(BaseModel):
+    """Servicio del envío, del catálogo `app.servicios` (D-04 de 5.1)."""
+
+    codigo: str
+    nombre: str
+
+
 class EnvioOut(ConEstadoPresentado):
     """Envío con su proyección, bultos, referencias y eventos en orden (hora_servidor, id) (D-03)."""
 
@@ -376,6 +386,15 @@ class EnvioOut(ConEstadoPresentado):
     pqr_sin_cerrar: int | None = None
     #: D-03 de 4.3: solo con `pqr.gestionar`; también null si no se declaró.
     valor_declarado: Decimal | None = None
+    #: D-16 de 5.1: precio con su desglose; null sin `tarifas.ver`.
+    precio: PrecioEnvioOut | None = None
+    #: D-10 de 5.1: del envío completo. Peso, origen y servicio, solo para el personal de LUCG hasta la 5.2;
+    #: `peso_kg` y `peso_origen` también son null sin peso registrado.
+    peso_kg: Decimal | None = None
+    peso_origen: OrigenPeso | None = None
+    servicio: ServicioRef | None = None
+    #: Si se ofrece «Corregir peso»: con `envios.corregir_peso` y el envío sin anular.
+    puede_corregir_peso: bool = False
 
 
 # --- cadena de custodia (D-14, D-15 de 2.2) ---------------------------------------------------------

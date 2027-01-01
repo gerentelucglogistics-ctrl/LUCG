@@ -95,6 +95,17 @@ describe("escrituras de bodega: Idempotency-Key e invalidación", () => {
     expect(lista).toContainEqual(["resolver"]);
   });
 
+  it("corregir la zona refresca además los precios por resolver y los facturables (5.1)", async () => {
+    POST.mockResolvedValue(ok({ evento_id: "ev1", zona: { id: "z2" } }));
+    const { envoltura, invalidar } = preparar();
+    const { result } = renderHook(() => useCorregirZona(), { wrapper: envoltura });
+    const correccion = { envio_id: "e1", zona_id: "z2", motivo: "Municipio mal escrito", hora_dispositivo: HORA };
+    await act(() => result.current.mutateAsync({ ...correccion, clave: "k" }));
+    const lista = invalidadas(invalidar);
+    expect(lista).toContainEqual(claves.tarifasCuenta.porResolverTodo);
+    expect(lista).toContainEqual(["facturables"]);
+  });
+
   it("retener un bulto no ubicado invalida el envío que devuelve la API", async () => {
     POST.mockResolvedValue(ok({ envio_id: "e9", eventos: ["ev"], retenidos: 1, total_bultos: 2 }));
     const { envoltura, invalidar } = preparar();

@@ -134,6 +134,12 @@ PERMISOS: dict[str, frozenset[str]] = {
     "cruce.ver": frozenset({_S, _C}),
     "cruce.anotar": frozenset({_S, _C}),
     "cruce.corregir_error": frozenset({_S}),
+    # Fase 5.1, tarifas, precio y peso (ADR-040 §12, D-16). Solo el superadministrador cambia tarifas; bodega
+    # solo corrige el peso y no ve precios.
+    "tarifas.ver": frozenset({_S, _C}),
+    "tarifas.editar": frozenset({_S}),
+    "precios.resolver": frozenset({_S, _C}),
+    "envios.corregir_peso": frozenset({_S, _C, _B}),
 }
 
 

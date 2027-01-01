@@ -43,8 +43,15 @@ class ListaCambio(ErrorDominio):
         super().__init__("LISTA_CAMBIO", "La lista cambió y no se confirmó")
 
 
+class ListaOcupada(ErrorDominio):
+    """Otra operación tiene un envío de la lista: no se confirma nada y se puede repetir (ADR-040 §8). 409."""
+
+    def __init__(self) -> None:
+        super().__init__("LISTA_OCUPADA", "Hay envíos de la lista en uso y no se confirmó")
+
+
 class ListaSinFacturables(ErrorDominio):
-    """El mes no tiene envíos facturables que confirmar. 409."""
+    """El mes no tiene entregas ni devoluciones que cobrar. 409."""
 
     def __init__(self) -> None:
         super().__init__("LISTA_SIN_FACTURABLES", "No hay envíos facturables para confirmar")
@@ -59,6 +66,13 @@ class ListaBloqueada(ErrorDominio):
             "La lista no se puede confirmar todavía",
             extra={"bloqueos": [{"codigo": codigo, "conteo": conteo} for codigo, conteo in bloqueos]},
         )
+
+
+class ListaSinValores(ErrorDominio):
+    """La lista se confirmó antes de la fase 5.1 y no guarda el valor de cada envío. 409."""
+
+    def __init__(self) -> None:
+        super().__init__("LISTA_SIN_VALORES", "Esta lista se confirmó sin valores")
 
 
 class IntegridadReporte(ErrorDominio):

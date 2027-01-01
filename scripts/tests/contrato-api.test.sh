@@ -58,6 +58,7 @@ ESPERADAS = {
         "/vehiculos",
         "/dispositivos",
         "/pqr",
+        "/tarifas/general",
     )
 }
 operaciones = cfg.get("operations", [])
@@ -69,7 +70,7 @@ exigir(
 nombres = [o.get("include-name") for o in operaciones]
 exigir(all(isinstance(n, str) for n in nombres), "include-name debe ser un único nombre exacto")
 exigir(len(nombres) == len(set(map(str, nombres))), "hay exclusiones repetidas")
-exigir(set(map(str, nombres)) == ESPERADAS, f"exclusiones distintas de las 16 de D-02: {set(map(str, nombres)) ^ ESPERADAS}")
+exigir(set(map(str, nombres)) == ESPERADAS, f"exclusiones distintas de las 17 de D-02: {set(map(str, nombres)) ^ ESPERADAS}")
 
 rutas = json.loads(leer("packages/api-client/openapi.json"))["paths"]
 en_openapi = {f"{m.upper()} {p}" for p, v in rutas.items() for m in v}

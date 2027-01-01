@@ -35,12 +35,14 @@ from app.core.auth import Principal, requiere_permiso
 from app.core.db import SesionDep, SessionLocal, fijar_contexto
 from app.core.idempotency import ClaveIdempotencia, idempotente_sin_datos
 from app.core.paginacion import DesdeFila, Limite, Posicion
+from app.core.permisos import permisos_de
 from app.jobs.worker import encolar_acta, encolar_notificacion_async, encolar_relacion
 from app.modules.conectores.imile.columnas import MIME_XLSX
 from app.modules.conectores.imile.errores import ArchivoDemasiadoGrande, ArchivoInvalido
 
 # Mismo tope que IMILE (10 MB + margen multipart): 413 antes de parsear el multipart (T-2.3-32).
 from app.modules.conectores.imile.router import RutaConTope
+from app.modules.envios.plazos import BOGOTA
 from app.modules.recepcion import actas, captura, lecturas, notificaciones, relaciones
 from app.modules.recepcion.esquemas import (
     ActaDetalleOut,
@@ -72,6 +74,7 @@ from app.modules.recepcion.esquemas import (
     UrlPdfActaOut,
 )
 from app.modules.recepcion.plantilla import Formato, plantilla_xlsx
+from app.modules.tarifas.consulta import precio_de_envio
 
 # Una sola instancia: FastAPI la resuelve una vez por petición aunque la usen el router y las rutas.
 _puede_ver = requiere_permiso("relaciones.ver")
@@ -236,7 +239,8 @@ def envio_de_sobrante(
     clave: ClaveIdempotencia,
 ) -> CapturaOut:
     """Sobrante con envío (D-02): el envío se crea en la relación y se recibe; en el acta sigue siendo
-    sobrante. La cuenta es la de la relación; reenviar la misma `Idempotency-Key` devuelve el mismo envío."""
+    sobrante. La cuenta es la de la relación; reenviar la misma `Idempotency-Key` devuelve el mismo envío.
+    Nunca trae precio, para ningún rol (D-16 de 5.1)."""
     return captura.capturar_sobrante(
         s,
         principal=p,
@@ -378,9 +382,19 @@ def capturar(datos: CapturaIn, p: CapturadorDep, s: SesionDep, clave: ClaveIdemp
     """«Nuevo envío»: el envío entra en la relación de captura de la cuenta y, con `caja_aqui`, se recibe.
 
     Reenviar la misma `Idempotency-Key` devuelve el mismo envío (sin otro); la respuesta lleva las etiquetas
-    de los bultos y nunca datos del destinatario.
+    de los bultos y nunca datos del destinatario. El precio va solo a quien tiene `tarifas.ver` (D-16 de 5.1),
+    también al reenviar.
     """
-    return captura.capturar(s, principal=p, datos=datos, ahora=hora_actual(), clave=clave)
+    salida = captura.capturar(s, principal=p, datos=datos, ahora=hora_actual(), clave=clave)
+    permisos = permisos_de(p.roles)
+    if "tarifas.ver" in permisos:
+        salida.precio = precio_de_envio(
+            s,
+            salida.id,
+            hoy=hora_actual().astimezone(BOGOTA).date(),
+            asigna_tarifa="precios.resolver" in permisos,
+        )
+    return salida
 
 
 # --- actas de recepción (D-11, D-12, D-13) ----------------------------------------------------------
