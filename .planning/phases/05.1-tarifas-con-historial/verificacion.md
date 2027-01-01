@@ -242,3 +242,65 @@ fusión y release `76cbe14b270d3b266e1bf48bbeb1a56d86c33731`.
   bytes al azar; es anterior a la fase y no toca la aplicación. Corregido con su prueba en `2b7aae26`.
 - **Prueba inestable:** `driver-sin-red.spec.ts`, caso 2, en WebKit; pasó al repetir. En `deferred-items.md`.
 - La rama de la fase se recreó desde `dev` después de la fusión.
+
+## Comprobaciones en dev
+
+2026-12-31, de 22:00 a 22:12 de Bogotá, versión `76cbe14`, con el coordinador del simulacro (ve tarifas y no las cambia) y desde
+una Mac. No quedó completo: el punto 3 no se comprobó, falta el formulario en el punto 2 y una medida del punto 1 pasó de 2 s.
+
+Tiempos en dev: **una de las medidas pasó de 2 s** (tope 2 s). Tres por consulta, en segundos:
+
+| Consulta | 1 | 2 | 3 |
+|---|---|---|---|
+| Tarifas de la cuenta, cuenta de prueba con tarifa | 0,38 | 0,19 | 0,18 |
+| Tarifas de la cuenta, IMILE | 0,34 | 0,20 | 0,20 |
+| Tarifa general | 0,19 | 0,19 | 0,21 |
+| Detalle de una tarifa | 0,20 | 0,18 | 0,19 |
+| Por resolver, todas (2.908 envíos) | 0,25 | 0,24 | 0,28 |
+| Por resolver, IMILE | 0,27 | 0,27 | 0,25 |
+| Facturables, meses de IMILE | 1,43 | **2,08** | 1,17 |
+| Facturables de IMILE 2026-10, resumen (1.586 envíos) | 1,04 | 1,51 | 1,10 |
+| Facturables de IMILE 2026-10, envíos | 1,29 | 1,13 | 1,21 |
+| Facturables de la cuenta de prueba 2026-11, resumen | 0,18 | 0,19 | 0,19 |
+| Facturables de la cuenta de prueba 2026-11, envíos | 0,20 | 0,16 | 0,17 |
+
+Todas respondieron 200. La consulta de meses se repitió diez veces después, sin cambiar nada: 1,51, 0,97, 1,04, 1,09, 1,40,
+1,00, 1,53, 1,71, 1,13 y 1,56; ninguna pasó de 2 s. La medida de 2,08 sigue contando. Causa probable, sin probar:
+`facturables.meses` arma la historia completa de la cuenta en cada llamada (`panorama`), y crece con sus envíos.
+
+Lighthouse /consola/tarifas: pestaña «Tarifas» de una cuenta: móvil performance=98 accessibility=100 best-practices=100; escritorio
+performance=96 accessibility=100 best-practices=100. «Precios por resolver»: móvil performance=98 accessibility=100
+best-practices=100; escritorio performance=99 accessibility=100 best-practices=100. **El formulario no se midió**: solo lo abre un
+superadministrador y en esta sesión no había uno. `lighthouse-consola.spec` admite ya las tres pantallas; la del formulario no se
+ha corrido. Los JSON quedaron fuera del repositorio.
+
+Precio por rol en dev: **no comprobado** con bodega ni con un usuario de cuenta. Dev no tiene usuarios de e2e de bodega a los que
+esta sesión pueda entrar, y el control de permisos del agente negó crear usuarios con la clave de servicio de dev, así que no hay
+respuesta ni estado de esas dos sesiones. Solo se midió la mitad de control: con `tarifas.ver`, cinco envíos de las cuentas de
+prueba responden 200 con su precio (cuatro de $ 8.000 y uno de $ 1.000.000.000). D-16 como bodega y como cuenta sigue probado
+solo en las pruebas automáticas y en local.
+
+Sentry y registros (solo lectura, últimas 24 h de `dev`, versión `76cbe14`):
+
+- **Errores causados por esta comprobación:** 102 `TimeoutError` de la cola de conexiones (`QueuePool limit of size 3 overflow
+  2`) en la ruta de tarifas de cuenta, entre las 22:02 y las 22:03. Un guion mío pidió las tarifas de las 553 cuentas de dev a la
+  vez; la API respondió 500 y 502 y volvió a arrancar, y a las 22:04 ya respondía bien. No se cambió código. Quedan los dos
+  asuntos abiertos en Sentry.
+- Fuera de esos: ningún error de las rutas de tarifas, precio o facturables. `sw.js load failed` en la app del repartidor, ya
+  conocido. Seis avisos de consultas repetidas (novedades, devoluciones, operación, verificación del cierre de IMILE y los dos
+  exportables de liquidación).
+- **Aviso ajeno a la fase, por mirar:** «Cron failure: respaldo». El monitor marca como perdidas las copias nocturnas de dev del
+  29, 30 y 31 de diciembre; la última buena es la del 28. Causa sin investigar.
+- Datos personales: en el último evento de cada asunto no hay tokens; los correos que aparecen están en los datos del commit de la
+  versión (autor y mensajes), no en los del evento. El usuario va sin correo, nombre ni id; tres eventos traen ubicación
+  aproximada (`geo`).
+- Registros de Railway dev: `worker`, 3.630 líneas, 0 trazas y 0 errores; en las últimas 4.000 de `api`, las 27 respuestas 500 son
+  las de la carga descrita arriba.
+
+`completar_precios`: 42 vueltas entre las 15:10 y las 22:00, las 42 en `Success`, la más larga de 0,65 s. **Los pendientes no se
+volvieron a contar** (esta sesión no tuvo lectura de la base); el último conteo es el de las 15:42, hecho antes de esta tarea: 0
+envíos sin fila de precio.
+
+Tarifa general en dev: ninguna; la API responde `SIN_GENERAL`, sin vigente y con el historial vacío, así que las pruebas no
+crearon ninguna. Las cinco tarifas de cuenta vistas son de cuentas «E2E Tarifas» e «IMILE E2E Tarifas»; IMILE no tiene. Esta
+comprobación no creó usuarios, envíos ni tarifas.
