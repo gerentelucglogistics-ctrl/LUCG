@@ -377,3 +377,19 @@ fusión y release `93949d2d60c3d028bf98bfa6c10d903f777376ba`.
   respondió (https://github.com/gerentelucglogistics-ctrl/LUCG/actions/runs/53019842229). Ese día Railway estuvo apagado. Dev ya
   responde; prod no se comprobó desde aquí.
 - La rama de la fase se recreó desde `dev` después de la fusión.
+
+## Cierre
+
+`just promover-prod "Fase 5.1: tarifas con historial"` el 2027-01-01, sin otro run de prod en espera ni PR abiertos hacia `main`.
+
+PR de promoción: #141 (https://github.com/gerentelucglogistics-ctrl/LUCG/pull/141), `dev` → `main`, fusionado por
+`lucglogisticsbot` a las 13:20 de Bogotá; merge `a251e32e7d559cb7630f373bbb1df9cc94c8b556`.
+
+- **Run de prod de la 5.1:** https://github.com/gerentelucglogistics-ctrl/LUCG/actions/runs/53179639855, en `waiting` al escribir esto. Lo aprueba jaras97.
+- **Migraciones que lleva:** solo `20261229000000_0034_tarifas.sql`. Bloquea los envíos mientras corre: conviene aprobarlo fuera de
+  una importación o del cierre de rutas.
+- **Run de la 4.4 (52258765671):** aprobado por una persona, terminó en success a las 12:51 de Bogotá. Aplicó la 0032 y la 0033 y
+  prod volvió a responder: versión `eb70e80`, `db: true`, leído en el registro del run. El paso de las copias se saltó porque
+  `RESPALDO_ACTIVO` no está activa; es un pendiente de la 4.4.
+- El agente no aprobó, canceló ni relanzó ningún run de prod.
+- Sin comprobar: la 5.1 en prod, que depende de esa aprobación.
