@@ -24,7 +24,7 @@ milestone_name: milestone
 ## Dónde vamos
 
 **Fase 5.1 (Tarifas con historial) cerrada en dev el 2027-01-01; falta promoverla** (ADR-040): 26 planes en 16 olas, con la migración
-0034; ciclo 1 en el PR #139. El plan 25 queda abierto hasta la promoción, que espera a que jaras97 resuelva el run de prod
+0034; ciclo 1 en el PR #139 y ciclo 2 en el #140. El plan 25 queda abierto hasta la promoción, que espera a que jaras97 resuelva el run de prod
 52258765671 de la 4.4. Siguiente fase: 5.2.
 
 - R60 completo para última milla. H5 sigue sin marcar: pide un mes de un cliente directo sin ayuda.
@@ -34,6 +34,7 @@ milestone_name: milestone
 
 Pendientes de personas (no bloquean):
 
+- **jaras97:** confirmar que la API de prod responde; la «Salud diaria» falló en prod del 28 al 31 de diciembre.
 - **jaras97, con LUCG:** qué precio paga un envío cuya zona se corrige a otro municipio, y si se cobra uno con un bulto entregado y
   otro siniestrado. Antes de confirmar en prod un mes con una tarifa que tenga excepciones por municipio.
 - **LUCG:** cargar las tarifas reales de cada cuenta y la general, y asignarlas en «Precios por resolver», **antes** de confirmar un
